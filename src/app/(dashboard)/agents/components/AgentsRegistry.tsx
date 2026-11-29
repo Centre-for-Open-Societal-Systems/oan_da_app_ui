@@ -15,7 +15,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, BulkImportsPanel, apiAgentToAgent, describeAgentError, importStatusLabel, listMyTeam, type Agent, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, BulkImportsPanel, apiAgentToAgent, describeAgentError, fetchTodayAttendance, importStatusLabel, listMyTeam, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
@@ -34,6 +34,9 @@ const CSV_COLUMNS: CsvColumn<Agent>[] = [
   { header: "Woreda", value: (a) => a.woreda },
   { header: "Farmer Count", value: (a) => a.farmerCount },
 ];
+
+/** Today's attendance per DA-ID: undefined while loading, null when it could not be read (or the DA has no portal user). */
+type AttendanceMap = Record<string, TodayAttendance | null | undefined>;
 
 const importNotice = (imported: AgentImport) =>
   `${imported.file_name ?? "The file"} was handed to the DA Registry (${imported.rows ?? "?"} agents, ${importStatusLabel(imported.status).toLowerCase()}${imported.registry_import_id ? `, registry import ${imported.registry_import_id}` : ""}). Rows it accepts wait for its two-stage approval; rows it refuses appear under Import exceptions.`;
@@ -83,6 +86,8 @@ export function AgentsRegistry() {
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
   const canImport = role === "Admin";
   const isDA = role === "DA";
+  // The Supervisor's My Teams shows each DA's check-in and check-out time today.
+  const showAttendance = role === "Supervisor";
   const myDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -163,6 +168,58 @@ export function AgentsRegistry() {
   // The backend has already applied the filters.
   const rows = source;
 
+  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA).
+  const [attendance, setAttendance] = useState<AttendanceMap>({});
+  useEffect(() => {
+    if (!showAttendance || rows.length === 0) return;
+    let current = true;
+    // A DA without a portal user has no punches to read; the cells show "—" for them.
+    for (const a of rows) {
+      if (!a.user) continue;
+      fetchTodayAttendance(a.user).then(
+        (today) => current && setAttendance((prev) => ({ ...prev, [a.daId]: today })),
+        () => current && setAttendance((prev) => ({ ...prev, [a.daId]: null })),
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [showAttendance, rows]);
+
+  const attendanceColumns: Column<Agent>[] = showAttendance
+    ? [
+        {
+          key: "checkIn",
+          header: "Check in",
+          align: "center",
+          className: "px-2 sm:px-3 text-center whitespace-nowrap",
+          cell: (a) => {
+            const today = a.user ? attendance[a.daId] : null;
+            if (today === undefined) return <span className="text-[12.5px] text-muted">…</span>;
+            return (
+              <span className="text-[13px] text-slate-700" title={today ? undefined : a.user ? "Attendance could not be loaded" : "No portal user for this DA"}>
+                {today?.checkIn ?? "—"}
+              </span>
+            );
+          },
+        },
+        {
+          key: "checkOut",
+          header: "Check out",
+          align: "center",
+          className: "px-2 sm:px-3 text-center whitespace-nowrap",
+          cell: (a) => {
+            const today = attendance[a.daId];
+            return (
+              <span className="text-[13px] text-slate-700" title={today?.hours ? `${today.hours} logged` : undefined}>
+                {today?.checkOut ?? "—"}
+              </span>
+            );
+          },
+        },
+      ]
+    : [];
+
   const columns: Column<Agent>[] = [
     {
       key: "sNo",
@@ -233,6 +290,7 @@ export function AgentsRegistry() {
       className: "px-2 sm:px-3 text-center whitespace-nowrap",
       cell: (a) => <span className="text-[13px] text-slate-700">{a.farmerCount.toLocaleString()}</span>,
     },
+    ...attendanceColumns,
     // A DA cannot open the /agents pages, so their grid has no Action column.
     ...(isDA
       ? []
@@ -301,7 +359,6 @@ export function AgentsRegistry() {
               <span className="inline-flex h-9 sm:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] sm:text-[13.5px] text-muted shadow-xs">
                 Reports to <span className="font-semibold text-ink">{boss.full_name || boss.user || boss.name}</span>
                 {boss.designation && <span>({boss.designation})</span>}
-                {boss.user && boss.user !== boss.full_name && <span className="text-subtle">· {boss.user}</span>}
               </span>
             )}
           </div>
