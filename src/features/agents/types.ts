@@ -8,6 +8,8 @@ export type ApprovalStatus = "Draft" | "Awaiting review" | "Changes requested" |
 
 export interface Agent {
   daId: string;
+  /** The portal User (email) bound to this DA record; absent when the registry has none. */
+  user?: string;
   fullName: string;
   faydaId: string;
   faydaStatus: FaydaStatus;

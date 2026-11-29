@@ -1,5 +1,6 @@
 // Public API of the agents feature. Import from "@/features/agents", never from files inside it.
 export * from "./api";
+export * from "./attendance";
 export * from "./approvals";
 export * from "./data";
 export * from "./team";

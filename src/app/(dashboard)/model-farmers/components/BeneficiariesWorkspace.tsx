@@ -33,6 +33,8 @@ import {
 } from "@/features/beneficiaries";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
+import { useAuthStore } from "@/store/useAuthStore";
 import { AreaPicker, EMPTY_AREA, useAreaNames, useGeoChildren, useScopeKebeles, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
@@ -50,7 +52,7 @@ const SEGMENT_ICONS: Record<SegmentIcon, ReactNode> = {
   people: <><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" /></>,
 };
 
-const SEARCH_PLACEHOLDER = searchPlaceholder(["Farmer", "Kebele", "Woreda", "Package", "Added by"]);
+const SEARCH_PLACEHOLDER = searchPlaceholder(["Farmer", "Kebele", "Woreda", "Package", "Assigned by"]);
 
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
@@ -74,7 +76,10 @@ interface Row {
   woreda: string;
   segment: string;
   linkedAt: string;
-  addedBy: string;
+  /** Name of the user who assigned the farmer to the package (the link's `user`); "—" when it cannot be named. */
+  assignedBy: string;
+  /** The link's `user` as sent (login id), shown on hover. */
+  assignedById: string;
 }
 
 interface BeneficiaryFilters extends FilterSelection {
@@ -88,6 +93,44 @@ const EMPTY: BeneficiaryFilters = { farmer: new Set(), kebele: new Set(), segmen
 
 type Loaded<T> = { data: T; error: null } | { data: null; error: string };
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
+
+/** A login id people can read (a real email) as it is; a generated one ("…@iam.internal") reads "—". */
+const readableUser = (user: string) => (!user || /.internal$/i.test(user) ? "—" : user);
+
+/** Login id (lower case) → name for everyone in the team tree (GET /agents/my-team/tree). */
+function collectNames(node: TeamTreeNode | null, into: Map<string, string>) {
+  if (!node) return;
+  if (node.user && node.full_name) into.set(node.user.toLowerCase(), node.full_name);
+  for (const r of node.reports ?? []) collectNames(r, into);
+}
+
+/**
+ * Names for the "Assigned by" column. The farmer-beneficiaries rows carry only the login id of the user who assigned the
+ * farmer, so it is named from the signed-in user and their team tree; a name not found there shows "—".
+ */
+function useUserNames(): Map<string, string> {
+  const me = useAuthStore((s) => s.user);
+  const [team, setTeam] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    let live = true;
+    fetchMyTeamTree()
+      .then(({ tree }) => {
+        if (!live) return;
+        const names = new Map<string, string>();
+        collectNames(tree, names);
+        setTeam(names);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return useMemo(() => {
+    const names = new Map(team);
+    if (me?.name) for (const id of [me.id, me.email]) if (id) names.set(id.toLowerCase(), me.name);
+    return names;
+  }, [team, me]);
+}
 
 export function BeneficiariesWorkspace() {
   const [filters, setFilters] = useState<BeneficiaryFilters>(EMPTY);
@@ -106,6 +149,7 @@ export function BeneficiariesWorkspace() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
   const [reload, setReload] = useState(0);
+  const userNames = useUserNames();
 
   const [segments, setSegments] = useState<Loaded<ApiSegment[]> | null>(null);
   const [links, setLinks] = useState<Loaded<ApiFarmerBeneficiary[]> | null>(null);
@@ -193,10 +237,11 @@ export function BeneficiariesWorkspace() {
         woreda: f?.woreda || b.woreda,
         segment: b.beneficiary_segment,
         linkedAt: formatDate(b.creation),
-        addedBy: b.user,
+        assignedBy: userNames.get(b.user.toLowerCase()) ?? readableUser(b.user),
+        assignedById: b.user,
       };
     });
-  }, [links, farmers]);
+  }, [links, farmers, userNames]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
   const setFilter = (key: keyof BeneficiaryFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
@@ -229,7 +274,7 @@ export function BeneficiariesWorkspace() {
 
   const visible = rows.filter((b) => {
     const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
-    return has(filters.farmer, b.name) && has(filters.kebele, b.kebeleCode) && has(filters.segment, b.segment) && matchesQuery(query, b.name, b.kebele, b.woreda, b.addedBy, titleOf(b.segment));
+    return has(filters.farmer, b.name) && has(filters.kebele, b.kebeleCode) && has(filters.segment, b.segment) && matchesQuery(query, b.name, b.kebele, b.woreda, b.assignedBy, titleOf(b.segment));
   });
 
   const pickerMatches = (pickerFarmers ?? []).filter((f) => matchesQuery(farmerQuery, f.name, f.regId, f.kebele, f.woreda, f.phone));
@@ -313,7 +358,7 @@ export function BeneficiariesWorkspace() {
       },
     },
     { key: "linked", header: "Linked", align: "center", cell: (b) => <span className="whitespace-nowrap">{b.linkedAt}</span> },
-    { key: "addedBy", header: "Added by", cell: (b) => <span className="whitespace-nowrap text-[13px] text-muted">{b.addedBy}</span> },
+    { key: "assignedBy", header: "Assigned by", cell: (b) => <span title={b.assignedById} className="whitespace-nowrap text-[13px] text-muted">{b.assignedBy}</span> },
   ];
 
   const loadError = links?.error ?? null;
