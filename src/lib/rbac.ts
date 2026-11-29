@@ -58,7 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "Farmer Management",
     items: [
-      { title: "My Farmers", href: "/farmers", roles: ["DA", "Supervisor", "Executive"], part: 1 },
+      { title: "My Farmers", href: "/farmers", roles: ["DA", "Supervisor", "Executive", "Admin"], part: 1 },
       { title: "Model Farmers", href: "/model-farmers", roles: ["DA", "Supervisor", "Admin"], part: 1 },
       { title: "Grievances", href: "/grievances", roles: ["DA", "Supervisor", "Admin"], part: 1 },
     ],

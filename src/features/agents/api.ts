@@ -190,6 +190,7 @@ export function apiAgentToAgent(a: ApiAgent): Agent {
   const approvalStatus = toApprovalStatus(a.approval_status);
   return {
     daId: a.da_id,
+    user: a.user || undefined,
     fullName: a.full_name || a.da_id,
     faydaId: a.fayda_id || UNASSIGNED,
     faydaStatus: toFaydaStatus(a.fayda_status),
