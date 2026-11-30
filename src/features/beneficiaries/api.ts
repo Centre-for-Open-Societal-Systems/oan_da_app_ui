@@ -6,12 +6,14 @@ import { ApiError } from "@/lib/api";
 // DA Services "4. Beneficiary": Beneficiary Segments (the packages) and Farmer Beneficiaries (which farmer is in which
 // package). Frappe's DocType permissions and the caller's area decide what is read and who may add.
 
-/** One active Beneficiary Segment from GET /beneficiary-segments. */
+/** One Beneficiary Segment from GET /beneficiary-segments (active ones only, unless inactive ones are asked for). */
 export interface ApiSegment {
   name: string;
   title: string;
   short_desc: string | null;
   long_desc: string | null;
+  /** Frappe check field (1 / 0). Not sent by the active-only list, where every row is active. */
+  is_active?: number | boolean | null;
   /** With get_count: Farmer Beneficiaries in it that the caller may read; null when they may not read any. */
   farmer_beneficiary_count?: number | null;
 }
@@ -49,10 +51,73 @@ const query = (params: Record<string, string | number | boolean | undefined>) =>
   return s ? `?${s}` : "";
 };
 
-/** GET /beneficiary-segments: the active packages, newest first, with their member counts. */
-export async function listBeneficiarySegments(p: { search?: string; limit?: number; start?: number } = {}): Promise<ApiSegment[]> {
-  const res = await authRequest<{ data: ApiSegment[] }>(`/da-services/beneficiary-segments${query({ limit: 500, ...p, get_count: true })}`);
+/**
+ * GET /beneficiary-segments: the packages, newest first, with their member counts. Active ones only, unless
+ * `includeInactive` asks for the switched-off ones too (the admin's package list).
+ */
+export async function listBeneficiarySegments({ includeInactive, ...p }: { search?: string; limit?: number; start?: number; includeInactive?: boolean } = {}): Promise<ApiSegment[]> {
+  const res = await authRequest<{ data: ApiSegment[] }>(`/da-services/beneficiary-segments${query({ limit: 500, ...p, get_count: true, include_inactive: includeInactive ? true : undefined })}`);
+  return res.data ?? [];
+}
+
+/** A package is active unless the backend says otherwise: the active-only list sends no `is_active`. */
+export const segmentIsActive = (s: Pick<ApiSegment, "is_active">) => s.is_active === undefined || s.is_active === null || Boolean(Number(s.is_active));
+
+/** Frappe "Data" fields hold at most 140 characters (Title, Short Description). */
+export const SEGMENT_TEXT_MAX = 140;
+
+/** POST body for a new package: the fields of the Beneficiary Segment DocType. Its id ("BS-00001") is set by the backend. */
+export interface SegmentRequest {
+  title: string;
+  is_active: boolean;
+  short_desc?: string;
+  long_desc?: string;
+}
+
+/** What is wrong with a package form, by field; empty when it can be sent. */
+export function validateSegment(values: { title: string; short_desc: string }): Partial<Record<"title" | "short_desc", string>> {
+  const errors: Partial<Record<"title" | "short_desc", string>> = {};
+  const title = values.title.trim();
+  if (!title) errors.title = "Title is required.";
+  else if (title.length > SEGMENT_TEXT_MAX) errors.title = `Title can be at most ${SEGMENT_TEXT_MAX} characters.`;
+  if (values.short_desc.trim().length > SEGMENT_TEXT_MAX) errors.short_desc = `Short description can be at most ${SEGMENT_TEXT_MAX} characters.`;
+  return errors;
+}
+
+/** POST /beneficiary-segments: creates a package (Admin only). Empty descriptions are left out. */
+export async function createBeneficiarySegment(values: { title: string; is_active: boolean; short_desc?: string; long_desc?: string }): Promise<ApiSegment> {
+  const short = values.short_desc?.trim();
+  const long = values.long_desc?.trim();
+  const body: SegmentRequest = { title: values.title.trim(), is_active: values.is_active, ...(short ? { short_desc: short } : {}), ...(long ? { long_desc: long } : {}) };
+  const res = await authRequest<{ data: ApiSegment }>("/da-services/beneficiary-segments", { method: "POST", body });
   return res.data;
+}
+
+/**
+ * PATCH /beneficiary-segments/{id}: changes a package's title and descriptions (Admin only). An emptied description
+ * is sent as "", so it is cleared on the backend too. The on / off state is not touched.
+ */
+export async function updateBeneficiarySegment(id: string, values: { title: string; short_desc?: string; long_desc?: string }): Promise<ApiSegment | undefined> {
+  const body = { title: values.title.trim(), short_desc: values.short_desc?.trim() ?? "", long_desc: values.long_desc?.trim() ?? "" };
+  const res = await authRequest<{ data?: ApiSegment }>(`/da-services/beneficiary-segments/${encodeURIComponent(id)}`, { method: "PATCH", body });
+  return res.data;
+}
+
+/** PATCH /beneficiary-segments/{id}: switches a package on or off (Admin only). */
+export async function setBeneficiarySegmentActive(id: string, active: boolean): Promise<ApiSegment | undefined> {
+  const res = await authRequest<{ data?: ApiSegment }>(`/da-services/beneficiary-segments/${encodeURIComponent(id)}`, { method: "PATCH", body: { is_active: active } });
+  return res.data;
+}
+
+/** The text to show when creating or switching a package fails. */
+export function describeSegmentError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    // A backend without the create / update routes answers a bare 404, or 405 on the list route. A 404 with the
+    // NOT_FOUND code is the route itself saying the package does not exist, so its own message is shown.
+    if ((err.status === 404 && err.code !== "NOT_FOUND") || err.status === 405) return "The server cannot save packages yet. The package API is not available on this backend.";
+    if (err.status === 403) return "Only an administrator can create or change packages.";
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 /** GET /farmer-beneficiaries: the links the caller may read, newest first (exact-match filters). */

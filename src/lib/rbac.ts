@@ -157,6 +157,7 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/visits/", title: "Visit Planner" },
   { prefix: "/visits", title: "Visits" },
   { prefix: "/assignments", title: "Agent Assignment" },
+  { prefix: "/model-farmers/packages", title: "Packages" },
   { prefix: "/model-farmers", title: "Model Farmers" },
   { prefix: "/grievances", title: "Grievances" },
   { prefix: "/knowledge", title: "Knowledge Base" },
