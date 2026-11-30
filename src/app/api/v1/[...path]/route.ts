@@ -3,7 +3,7 @@ import https from "node:https";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
 
-// Forwards /api/v1/* to the DA Services API (API_BASE_URL; Crop Sown routes to CROP_SOWN_BASE_URL when it is set).
+// Forwards /api/v1/* to the DA Services API as API_BASE_URL + /v1/... (Crop Sown routes use CROP_SOWN_BASE_URL when set).
 // It uses node:http(s) rather than a Next rewrite or fetch because both lowercase header names, and the backend wants
 // X-CSRF-Token exactly in that spelling. Also adds ngrok-skip-browser-warning (ngrok's free tunnels otherwise answer a
 // browser's request with an interstitial page) and sends the target's own Host.
@@ -29,19 +29,19 @@ const EXACT_CASE: Record<string, string> = { "x-csrf-token": "X-CSRF-Token" };
 /** IAM's session cookies, read under any login-option prefix (e.g. `agent-X-Access-Token`). */
 const IAM_COOKIES = ["X-Access-Token", "X-ID-Token", "X-Session-Id", "X-CSRF-Token"] as const;
 
-const apiBase = () => process.env.API_BASE_URL ?? "http://127.0.0.1:8200";
-
 /**
- * The path on API_BASE_URL for this app's `/api/v1/...`: API_PATH_PREFIX takes the place of `/api`. The default `/api`
- * suits Frappe itself; the APISIX gateway publishes the API without it (`/v1/...`), so it is set to "" there.
+ * The backend URL up to and including its API prefix, e.g. `https://da-backend-development.oanstaging.com/api` for
+ * Frappe itself, or `https://da-services.development.oanstaging.com` for the APISIX gateway (which has no `/api`).
  */
-const apiPath = (pathname: string) => `${process.env.API_PATH_PREFIX ?? "/api"}${pathname.slice("/api".length)}`;
+const apiBase = () => process.env.API_BASE_URL ?? "http://127.0.0.1:8200/api";
+
+/** This app's `/api/v1/...` on a backend base URL: the base, then the path from `/v1` on. */
+const upstream = (base: string, pathname: string, search = "") => new URL(`${base.replace(/\/+$/, "")}${pathname.slice("/api".length)}${search}`);
 
 function targetFor(request: NextRequest): URL {
   const { pathname, search } = request.nextUrl;
   const cropSown = CROP_SOWN.test(pathname) ? process.env.CROP_SOWN_BASE_URL : undefined;
-  if (cropSown) return new URL(`${pathname}${search}`, cropSown);
-  return new URL(`${apiPath(pathname)}${search}`, apiBase());
+  return upstream(cropSown || apiBase(), pathname, search);
 }
 
 /** The value of IAM cookie `base`, under its plain name or a login-option prefix. */
@@ -97,7 +97,7 @@ const drain = (res: http.IncomingMessage) => new Promise<Buffer>((resolve) => {
 /** POST /api/v1/auth/refresh for the cookie session: the new access token (or null) and IAM's Set-Cookie headers. */
 async function refreshIam(request: NextRequest, accessToken: string): Promise<{ token: string | null; setCookies: string[] }> {
   const body = Buffer.from(JSON.stringify({ access_token: accessToken }));
-  const up = await send(new URL(apiPath("/api/v1/auth/refresh"), apiBase()), "POST", { "content-type": "application/json", accept: "application/json", cookie: iamCookieHeader(request) }, body);
+  const up = await send(upstream(apiBase(), "/api/v1/auth/refresh"), "POST", { "content-type": "application/json", accept: "application/json", cookie: iamCookieHeader(request) }, body);
   if (!up) return { token: null, setCookies: [] };
   await drain(up.res);
   const ok = (up.res.statusCode ?? 0) < 300;

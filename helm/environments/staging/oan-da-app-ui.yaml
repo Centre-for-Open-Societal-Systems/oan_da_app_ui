@@ -19,8 +19,7 @@ ui:
     # The DA services API through APISIX on QA (oan_da_app_services helm/environments/staging/oan-da-services-gateway.yaml),
     # served with the QA wildcard certificate.
     API_BASE_URL: https://da-services.qa.oanstaging.com
-    # APISIX publishes the API without Frappe's /api and puts it back itself.
-    API_PATH_PREFIX: ""
+    # No /api: APISIX publishes the API as /v1/... and puts Frappe's /api back itself.
 
   ingress:
     enabled: true

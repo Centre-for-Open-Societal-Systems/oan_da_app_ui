@@ -38,7 +38,7 @@ pipeline {
                     env.TARGET_ENV    = 'develop'
                     env.K8S_NAMESPACE = 'develop'
                     env.VERIFY_URL    = 'https://da-registry-development.oanstaging.com/login'
-                    env.API_BASE_URL  = 'http://da-backend-development.oanstaging.com'
+                    env.API_BASE_URL  = 'http://da-backend-development.oanstaging.com/api'
 
                     def sha = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
                     env.IMAGE_TAG_BUILD = "${env.TARGET_ENV}-${env.BUILD_NUMBER}-${sha}"
@@ -154,7 +154,7 @@ ENDSSH
         // ---- develop -> Helm release `da-app-ui` on the oan_dev k3s node ----
         // Runs after the DA node deploy above, so a problem here never blocks it. The image built above is
         // pushed again under eoan/oan-da-app-ui/da-app-ui:<package.json version>-develop.<build>. The chart sets
-        // API_BASE_URL and API_PATH_PREFIX at runtime: the DA services API through APISIX.
+        // API_BASE_URL at runtime: the DA services API through APISIX.
         stage('Push image (helm)') {
             when { branch 'develop' }
             steps {
