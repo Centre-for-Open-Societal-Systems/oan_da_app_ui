@@ -4,16 +4,18 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import type { PlannerVisit } from "@/features/visits";
 import { longDate, VISIT_STYLES } from "./calendar";
+import { CompleteGatheringButton, GatheringTag, type GatheringActions } from "./CompleteGatheringButton";
 
 interface SelectedDayPanelProps {
   visits: PlannerVisit[];
   day: number;
   selectedVisit: string | null;
   onClear: () => void;
+  gatherings: GatheringActions;
 }
 
 // Summary of the day picked in the week grid.
-export function SelectedDayPanel({ visits, day, selectedVisit, onClear }: SelectedDayPanelProps) {
+export function SelectedDayPanel({ visits, day, selectedVisit, onClear, gatherings }: SelectedDayPanelProps) {
   return (
     <div className="mt-4 w-full rounded-lg border border-line bg-white px-3.5 py-3 sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -44,12 +46,24 @@ export function SelectedDayPanel({ visits, day, selectedVisit, onClear }: Select
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className={cn("h-2 w-2 rounded-full shrink-0", VISIT_STYLES[v.status].dot)} />
                 <span className={cn("font-semibold shrink-0", VISIT_STYLES[v.status].time)}>{v.time}</span>
-                <span className="font-semibold text-ink" title={v.farmerName}>{v.farmerName}</span>
+                {v.gathering && <GatheringTag />}
+                {v.gathering ? (
+                  <button type="button" onClick={() => gatherings.onOpen(v.id)} className="font-semibold text-ink hover:text-brand-green hover:underline" title="View gathering">
+                    {v.farmerName}
+                  </button>
+                ) : (
+                  <span className="font-semibold text-ink" title={v.farmerName}>{v.farmerName}</span>
+                )}
                 <span className="text-muted">· {v.kebele} kebele</span>
               </div>
-              <span className={cn("shrink-0 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium capitalize", VISIT_STYLES[v.status].card)}>
-                {v.status}
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                {v.gathering && v.completable && gatherings.canComplete && (
+                  <CompleteGatheringButton busy={gatherings.completingId === v.id} onClick={() => gatherings.onComplete(v)} />
+                )}
+                <span className={cn("shrink-0 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium capitalize", VISIT_STYLES[v.status].card)}>
+                  {v.status}
+                </span>
+              </div>
             </li>
           ))}
         </ul>

@@ -47,3 +47,69 @@ export async function planGathering(body: PlanGatheringRequest): Promise<Planned
   const res = await authRequest<{ data: PlannedGathering }>("/da-services/gatherings", { method: "POST", body });
   return res.data;
 }
+
+/** One row of GET /api/v1/da-services/gatherings: the gathering plus the visit-shaped keys the Visit Planner reads. */
+export interface ApiGathering {
+  /** Gathering id. */
+  name: string;
+  /** The card name on the planner (a gathering has no farmer_name). */
+  title: string;
+  purpose?: string | null;
+  /** Planned / Completed / Cancelled. */
+  status: string;
+  /** "2026-11-20T09:00:00", server local time. */
+  scheduled_at: string;
+  da_id?: string | null;
+  kebele?: string | null;
+  visit_type: "Gathering";
+  /** Same as status. */
+  physical_status: string;
+  /** Same as status. */
+  ui_status: string;
+  /** completed / overdue (Planned and past) / scheduled. */
+  planner_status?: "scheduled" | "completed" | "overdue";
+  location?: { name?: string | null; address?: string | null; landmark?: string | null; lat?: number | null; lng?: number | null };
+}
+
+export interface GatheringQuery {
+  /** One day, "2026-11-20". Wins over from/to. */
+  date?: string;
+  /** Sent together with `to`; the backend ignores a single one. */
+  from?: string;
+  to?: string;
+  status?: string;
+  da_id?: string;
+  limit?: number;
+  start?: number;
+}
+
+/** GET /api/v1/da-services/gatherings: gatherings the caller may see, earliest first. List rows carry no attendees. */
+export async function listGatherings(q: GatheringQuery = {}): Promise<ApiGathering[]> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(q)) if (value !== undefined && value !== "") query.set(key, String(value));
+  if (!query.has("from") || !query.has("to")) {
+    query.delete("from");
+    query.delete("to");
+  }
+  const res = await authRequest<{ data: ApiGathering[] | null }>(`/da-services/gatherings?${query}`);
+  return res.data ?? [];
+}
+
+/** GET /gatherings/{id}: the gathering with its invitees (list rows carry none). */
+export interface ApiGatheringDetail extends ApiGathering {
+  completed_at?: string | null;
+  /** sms_status: Queued until the SMS gateway is wired. */
+  attendees?: { farmer_id: string; farmer_name: string; phone: string; sms_status?: string | null }[];
+}
+
+/** GET /api/v1/da-services/gatherings/{id}: one gathering with its attendees. */
+export async function fetchGathering(id: string): Promise<ApiGatheringDetail> {
+  const res = await authRequest<{ data: ApiGatheringDetail }>(`/da-services/gatherings/${encodeURIComponent(id)}`);
+  return res.data;
+}
+
+/** POST /api/v1/da-services/gatherings/{id}/complete: Planned -> Completed (400 when already Completed or Cancelled). */
+export async function completeGathering(id: string): Promise<ApiGathering> {
+  const res = await authRequest<{ data: ApiGathering }>(`/da-services/gatherings/${encodeURIComponent(id)}/complete`, { method: "POST" });
+  return res.data;
+}

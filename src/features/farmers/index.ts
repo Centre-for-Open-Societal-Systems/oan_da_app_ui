@@ -15,6 +15,7 @@ export * from "./components/PlanVisitModal";
 export * from "./components/ProfilePhotoUpload";
 export * from "./components/StatusPill";
 export * from "./farmersApi";
+export * from "./gatheringsApi";
 export * from "./registryApi";
 export * from "./livestockReport";
 export * from "./livestockApi";
