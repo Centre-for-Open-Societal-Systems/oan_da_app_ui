@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import type { PlannerVisit } from "@/features/visits";
 import { VISIT_STYLES } from "./calendar";
+import { GatheringTag } from "./CompleteGatheringButton";
 
 export function VisitCard({ visit, onClick, active }: { visit: PlannerVisit; onClick?: () => void; active?: boolean }) {
   const style = VISIT_STYLES[visit.status];
@@ -19,7 +20,10 @@ export function VisitCard({ visit, onClick, active }: { visit: PlannerVisit; onC
     >
       <div className="flex items-center justify-between gap-1">
         <span className={cn("text-[11.5px] sm:text-[12.5px] font-semibold tracking-tight", style.time)}>{visit.time}</span>
-        <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", style.dot)} />
+        <span className="flex min-w-0 items-center gap-1">
+          {visit.gathering && <GatheringTag />}
+          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", style.dot)} />
+        </span>
       </div>
       <p
         className="mt-1 text-[11.5px] sm:text-[12px] font-semibold text-ink truncate block"

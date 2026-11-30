@@ -54,13 +54,13 @@ describe("reads", () => {
   it("asks for segment counts", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [{ name: "BS-00001", title: "Package 1", short_desc: null, long_desc: null, farmer_beneficiary_count: 3 }] }));
     await expect(listBeneficiarySegments()).resolves.toHaveLength(1);
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/da-services/beneficiary-segments?limit=500&get_count=true");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/beneficiary-segments?limit=500&get_count=true");
   });
 
   it("returns the rows and the total", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [{ name: "FB-1", farmer_id: "uuid-1" }], meta: { total: 7 } }));
     await expect(listFarmerBeneficiaries({ beneficiary_segment: "BS-00001" })).resolves.toMatchObject({ total: 7, items: [{ name: "FB-1" }] });
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/da-services/farmer-beneficiaries?limit=500&beneficiary_segment=BS-00001");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/farmer-beneficiaries?limit=500&beneficiary_segment=BS-00001");
   });
 });
 

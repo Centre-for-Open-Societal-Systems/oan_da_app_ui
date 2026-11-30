@@ -31,7 +31,7 @@ describe("kebeleName", () => {
     await loadKebeleNames(["ET140108101008", "ET140108101008", null]);
     expect(kebeleName("ET140108101008")).toBe("Gedo 08");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toContain("/api/v1/da-services/get_master_data?data_type=geo&field_name=kebele&parent=ET140108");
+    expect(fetchMock.mock.calls[0][0]).toContain("/v1/da-services/get_master_data?data_type=geo&field_name=kebele&parent=ET140108");
   });
 
   it("keeps a name or unknown value as given and never throws", async () => {

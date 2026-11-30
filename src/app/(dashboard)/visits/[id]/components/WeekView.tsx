@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import type { PlannerVisit } from "@/features/visits";
 import { SelectedDayPanel } from "./SelectedDayPanel";
+import type { GatheringActions } from "./CompleteGatheringButton";
 import { NoVisits, VisitCard } from "./VisitCard";
 import { dateOf, isToday, longDate, weekdayLabel } from "./calendar";
 
@@ -13,9 +14,10 @@ interface WeekViewProps {
   selectedVisit: string | null;
   onSelectDay: (day: number, visitKey?: string | null) => void;
   onClearSelection: () => void;
+  gatherings: GatheringActions;
 }
 
-export function WeekView({ visitsOn, weekStart, selectedDay, selectedVisit, onSelectDay, onClearSelection }: WeekViewProps) {
+export function WeekView({ visitsOn, weekStart, selectedDay, selectedVisit, onSelectDay, onClearSelection, gatherings }: WeekViewProps) {
   const weekDays = Array.from({ length: 7 }, (_, i) => weekStart + i);
   return (
     <div className="flex flex-col p-3 sm:p-5 md:p-6">
@@ -62,7 +64,17 @@ export function WeekView({ visitsOn, weekStart, selectedDay, selectedVisit, onSe
                   {visits.length === 0 ? (
                     <NoVisits />
                   ) : (
-                    visits.map((v) => <VisitCard key={v.id} visit={v} active={selectedVisit === v.id} onClick={() => onSelectDay(day, v.id)} />)
+                    visits.map((v) => (
+                      <VisitCard
+                        key={v.id}
+                        visit={v}
+                        active={selectedVisit === v.id}
+                        onClick={() => {
+                          onSelectDay(day, v.id);
+                          if (v.gathering) gatherings.onOpen(v.id);
+                        }}
+                      />
+                    ))
                   )}
                 </div>
               </div>
@@ -78,6 +90,7 @@ export function WeekView({ visitsOn, weekStart, selectedDay, selectedVisit, onSe
           day={selectedDay}
           selectedVisit={selectedVisit}
           onClear={onClearSelection}
+          gatherings={gatherings}
         />
       )}
     </div>

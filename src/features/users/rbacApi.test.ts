@@ -32,7 +32,7 @@ describe("listRbacAssignments", () => {
     await expect(listRbacAssignments({ role: "Supervisor", active: true, limit: 50 })).resolves.toEqual({ items: [{ name: "DA-RBAC-1" }], total: 7 });
 
     const url = new URL(fetchMock.mock.calls[0][0] as string, "http://x");
-    expect(url.pathname).toBe("/api/v1/da-services/rbac-assignments");
+    expect(url.pathname).toBe("/v1/da-services/rbac-assignments");
     expect(Object.fromEntries(url.searchParams)).toEqual({ role: "Supervisor", is_active: "1", limit: "50", start: "0" });
   });
 
@@ -49,7 +49,7 @@ describe("rbac assignment changes", () => {
 
     await fetchRbacAssignment("DA-RBAC-9");
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/rbac-assignments/DA-RBAC-9");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9");
   });
 
   it("PATCHes only the scope and dates it is given", async () => {
@@ -58,7 +58,7 @@ describe("rbac assignment changes", () => {
     await updateRbacAssignment("DA-RBAC-9", { woreda_scope: "ET04-W02", effective_to: "2027-03-31" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/rbac-assignments/DA-RBAC-9");
+    expect(url).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9");
     expect(init!.method).toBe("PATCH");
     expect(sentBody(0)).toEqual({ woreda_scope: "ET04-W02", effective_to: "2027-03-31" });
   });
@@ -70,7 +70,7 @@ describe("rbac assignment changes", () => {
     await revokeRbacAssignment("DA-RBAC-9", "Transferred to another Woreda");
     await revokeRbacAssignment("DA-RBAC-9");
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/rbac-assignments/DA-RBAC-9/revoke");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9/revoke");
     expect(fetchMock.mock.calls[0][1]!.method).toBe("POST");
     expect(sentBody(0)).toEqual({ reason: "Transferred to another Woreda" });
     expect(sentBody(1)).toEqual({});

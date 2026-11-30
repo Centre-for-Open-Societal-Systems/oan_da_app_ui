@@ -1,7 +1,7 @@
 import { authRequest } from "@/features/auth";
 import type { AgentAssignment, AgentAssignStatus, AssignmentStatus, AssociationMode, Geofence } from "./data";
 
-/** One row of GET /api/v1/da-services/assignments (and the core of /assignments/me). */
+/** One row of GET /v1/da-services/assignments (and the core of /assignments/me). */
 export interface ApiAssignmentRow {
   da_id: string;
   agent: string;

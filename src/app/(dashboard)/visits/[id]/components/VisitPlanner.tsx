@@ -6,9 +6,10 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
-import { PlanVisitButton } from "@/features/farmers";
+import { completeGathering, PlanVisitButton } from "@/features/farmers";
 import { canActOnVisit, canLogOutcome, fetchVisit, LogOutcomeModal, StartVisitModal, toVisitRecord, visitFarmerLabel, type ApiVisitDetail, type VisitRecord } from "@/features/visits";
 import { useAuthStore } from "@/store/useAuthStore";
+import { GatheringDetailModal } from "./GatheringDetailModal";
 import { TodaysVisits } from "./TodaysVisits";
 import { WeekCalendar } from "./WeekCalendar";
 
@@ -19,6 +20,8 @@ type ActiveModal = { type: "start" | "outcome"; visit: VisitRecord } | null;
 export function VisitPlanner({ visitId }: { visitId: string }) {
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const isDA = useAuthStore((s) => s.role === "DA");
+  // Write permission on a gathering: DA, Supervisor and Admin. The Executive only reads.
+  const canCompleteGathering = useAuthStore((s) => s.role === "DA" || s.role === "Supervisor" || s.role === "Admin");
   const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
   // undefined while loading, null when the API has no such visit for this user.
@@ -26,6 +29,10 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
   const [reload, setReload] = useState(0);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // The gathering whose "Mark completed" call is running.
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [openGatheringId, setOpenGatheringId] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -43,9 +50,23 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
 
   const done = (message: string) => {
     setModal(null);
+    setActionError(null);
     setNotice(message);
     setReload((r) => r + 1);
   };
+
+  // POST /gatherings/{id}/complete, then the calendar and today's list are read again.
+  const markGatheringCompleted = ({ id, farmerName }: { id: string; farmerName: string }) => {
+    setCompletingId(id);
+    setActionError(null);
+    completeGathering(id)
+      .then(
+        () => done(`Gathering "${farmerName}" marked completed.`),
+        (err: unknown) => setActionError(err instanceof Error ? err.message : "Could not mark the gathering completed."),
+      )
+      .finally(() => setCompletingId(null));
+  };
+  const gatherings = { canComplete: canCompleteGathering, onComplete: markGatheringCompleted, completingId, onOpen: setOpenGatheringId };
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -64,16 +85,28 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
       </Card>
 
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
+      {actionError && <Banner tone="error" onDismiss={() => setActionError(null)}>{actionError}</Banner>}
 
       {!hasHydrated || detail === undefined ? (
         <div className="flex justify-center py-10 text-brand-green"><Spinner className="h-6 w-6" /></div>
       ) : (
         <>
-          <WeekCalendar daId={daId} reload={reload} />
-          <TodaysVisits daId={daId} reload={reload} canAct={canAct} canStart={isDA} onStart={(visit) => setModal({ type: "start", visit })} onLogOutcome={(visit) => setModal({ type: "outcome", visit })} />
+          <WeekCalendar daId={daId} reload={reload} gatherings={gatherings} />
+          <TodaysVisits
+            daId={daId}
+            reload={reload}
+            canAct={canAct}
+            canStart={isDA}
+            onStart={(visit) => setModal({ type: "start", visit })}
+            onLogOutcome={(visit) => setModal({ type: "outcome", visit })}
+            gatherings={gatherings}
+          />
         </>
       )}
 
+      {openGatheringId && (
+        <GatheringDetailModal key={openGatheringId} id={openGatheringId} reload={reload} gatherings={gatherings} onClose={() => setOpenGatheringId(null)} />
+      )}
       {modal?.type === "start" && (
         <StartVisitModal
           visit={modal.visit}

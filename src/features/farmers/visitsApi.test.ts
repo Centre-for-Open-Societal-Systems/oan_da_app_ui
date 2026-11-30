@@ -32,7 +32,7 @@ describe("planVisit", () => {
     await expect(planVisit(body)).resolves.toMatchObject({ name: "DA-VIS-0001" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits");
+    expect(url).toBe("/v1/da-services/visits");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });

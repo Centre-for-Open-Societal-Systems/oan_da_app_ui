@@ -36,7 +36,7 @@ describe("registerUser", () => {
     await expect(registerUser(base)).resolves.toBe("abc@id.openagrinet.internal");
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/auth/register");
+    expect(url).toBe("/v1/auth/register");
     expect(new Headers(init!.headers).get("Authorization")).toBe("Bearer admin-token");
     expect(sentBody(0)).toEqual({ email: "hana@moa.gov.et", full_name: "Hana Alemu", password: "Pw#12345abcd", role: "Development Agent" });
     // The new account's tokens must not replace the Admin's session.
@@ -50,7 +50,7 @@ describe("createRbacAssignment", () => {
 
     await createRbacAssignment("abc@id", base);
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/rbac-assignments");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/rbac-assignments");
     expect(sentBody(0)).toEqual({ user: "abc@id", role: "Development Agent", da_id: "DA-000003", region_scope: "Oromia", woreda_scope: "Bako Tibe", effective_from: "2026-10-15" });
   });
 

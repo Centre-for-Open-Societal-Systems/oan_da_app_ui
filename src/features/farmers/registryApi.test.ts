@@ -29,7 +29,7 @@ describe("registration form data", () => {
     const options = { farmer: { gender: [{ value: "male", label: "Male" }] }, land: { ownership: [{ value: "owner", label: "Owner" }] } };
     fetchMock.mockResolvedValueOnce(json({ status: "success", data: { registry: "farmer", options } }));
     const read = await fetchFieldOptions();
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/registries/farmer/field-options");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/registries/farmer/field-options");
     expect(optionsFor(read, "ownership")).toEqual([{ value: "owner", label: "Owner" }]);
     expect(optionsFor(read, "nope")).toBeUndefined();
   });
@@ -45,8 +45,8 @@ describe("registration form data", () => {
     await expect(fetchPlaces("region")).resolves.toEqual([{ id: "ET04", name: "Oromia" }]);
     await fetchPlaces("kebele", "ET040801");
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/v1/da-services/registries/farmer/places?level=region",
-      "/api/v1/da-services/registries/farmer/places?level=kebele&parent=ET040801",
+      "/v1/da-services/registries/farmer/places?level=region",
+      "/v1/da-services/registries/farmer/places?level=kebele&parent=ET040801",
     ]);
   });
 });
@@ -62,7 +62,7 @@ describe("the ID document", () => {
     fetchMock.mockResolvedValueOnce(json({ data: { document_id: "doc-1" } }));
     await expect(uploadIdentityDocument(new File(["%PDF"], "id.pdf", { type: "application/pdf" }))).resolves.toBe("doc-1");
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/farmers/registrations/documents");
+    expect(url).toBe("/v1/da-services/farmers/registrations/documents");
     expect(init?.method).toBe("POST");
     expect((init?.body as FormData).get("file")).toBeInstanceOf(File);
   });
@@ -80,7 +80,7 @@ describe("submitting", () => {
     fetchMock.mockResolvedValueOnce(json({ data: { submission_id: "sub-1", status: "PENDING_APPROVAL" } }));
     await expect(registerFarmer(body)).resolves.toEqual({ submission_id: "sub-1", status: "PENDING_APPROVAL" });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/farmers");
+    expect(url).toBe("/v1/da-services/farmers");
     expect(JSON.parse(String(init?.body))).toEqual(body);
   });
 
@@ -94,6 +94,6 @@ describe("submitting", () => {
   it("reads a registration's status", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { status: "APPROVED", application_reference: "2026NOV02-1" } }));
     await expect(fetchRegistrationStatus("sub-1")).resolves.toMatchObject({ status: "APPROVED" });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers/registrations/sub-1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers/registrations/sub-1");
   });
 });

@@ -41,9 +41,14 @@ export type PlannerStatus = "scheduled" | "completed" | "overdue";
 export interface PlannerVisit {
   id: string;
   time: string;
+  /** The farmer's name, or a gathering's title. */
   farmerName: string;
   kebele: string;
   status: PlannerStatus;
+  /** A farmer gathering (GET /gatherings) shown next to the visits; it has no visit detail page. */
+  gathering?: true;
+  /** A Planned gathering, which can be marked completed. */
+  completable?: boolean;
 }
 
 export type ArrivalState = "done" | "confirmed" | "tentative";
@@ -60,6 +65,10 @@ export interface TodaysVisit {
   /** Parcel coordinates (decimal degrees) for the Maps link. */
   lat?: number;
   lng?: number;
+  /** A farmer gathering, not a visit. */
+  gathering?: true;
+  /** A Planned gathering, which can be marked completed. */
+  completable?: boolean;
 }
 
 export type EvidenceBadge = "VERIFIED" | "AGRILEARN · AUTO" | "PENDING VERIFICATION";

@@ -12,13 +12,13 @@ import { toOidcTokens } from "./session";
 // portals do the same). No client, redirect URI or token exchange of our own: IAM owns the authorization-code flow and
 // the session, and this app never holds the access token.
 //
-//  1. POST /api/v1/auth/iam/login returns redirect_url, the staff-realm authorize URL.
+//  1. POST /v1/auth/iam/login returns redirect_url, the staff-realm authorize URL.
 //  2. The browser leaves for that URL as a top-level navigation (+ prompt=login). Keycloak renders its own login form
 //     and posts it itself; this app never sees or sends the credentials.
 //  3. Keycloak returns to IAM's /auth/callback, which exchanges the code, sets its session cookies (X-Access-Token,
 //     X-Session-Id, X-CSRF-Token…) on the shared parent domain and sends the browser on to return_url (/auth/callback).
-//  4. /auth/callback here asks GET /api/v1/da-services/me who is signed in. The browser sends IAM's cookies with it and
-//     the /api/v1 proxy turns them into the Bearer token and X-CSRF-Token the backend reads, renewing an expired token.
+//  4. /auth/callback here asks GET /v1/da-services/me who is signed in. The browser sends IAM's cookies with it and
+//     the /v1 proxy turns them into the Bearer token and X-CSRF-Token the backend reads, renewing an expired token.
 //
 // That needs the portal on a host under IAM's cookie domain (*.development.oanstaging.com on dev); on any other host the
 // browser never sends IAM's cookies and step 4 answers 401. Such hosts (da-registry-development.oanstaging.com,
