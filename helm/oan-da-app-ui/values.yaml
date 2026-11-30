@@ -26,7 +26,7 @@ ui:
   containerName: da-app-ui
 
   env:
-    # Read at runtime by the /api/v1 proxy (src/app/api/v1/[...path]/route.ts), so one image serves every
+    # Read at runtime by the /v1 proxy (src/app/v1/[...path]/route.ts), so one image serves every
     # environment. These override the values baked in at build time.
     # The backend up to and including its API prefix; the proxy appends /v1/... (Frappe: https://host/api).
     API_BASE_URL: ""

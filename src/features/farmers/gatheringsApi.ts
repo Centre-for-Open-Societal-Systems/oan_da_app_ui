@@ -15,7 +15,7 @@ export interface GatheringFarmer {
   phone: string;
 }
 
-/** Body of POST /api/v1/da-services/gatherings. */
+/** Body of POST /v1/da-services/gatherings. */
 export interface PlanGatheringRequest {
   /** Frappe User (email) of the DA the gathering belongs to. Required, no session fallback. */
   user: string;
@@ -42,13 +42,13 @@ export interface PlannedGathering {
   attendees?: { farmer_id: string; farmer_name: string; phone: string; sms_status?: string }[];
 }
 
-/** POST /api/v1/da-services/gatherings (201, status Planned). */
+/** POST /v1/da-services/gatherings (201, status Planned). */
 export async function planGathering(body: PlanGatheringRequest): Promise<PlannedGathering> {
   const res = await authRequest<{ data: PlannedGathering }>("/da-services/gatherings", { method: "POST", body });
   return res.data;
 }
 
-/** One row of GET /api/v1/da-services/gatherings: the gathering plus the visit-shaped keys the Visit Planner reads. */
+/** One row of GET /v1/da-services/gatherings: the gathering plus the visit-shaped keys the Visit Planner reads. */
 export interface ApiGathering {
   /** Gathering id. */
   name: string;
@@ -83,7 +83,7 @@ export interface GatheringQuery {
   start?: number;
 }
 
-/** GET /api/v1/da-services/gatherings: gatherings the caller may see, earliest first. List rows carry no attendees. */
+/** GET /v1/da-services/gatherings: gatherings the caller may see, earliest first. List rows carry no attendees. */
 export async function listGatherings(q: GatheringQuery = {}): Promise<ApiGathering[]> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(q)) if (value !== undefined && value !== "") query.set(key, String(value));
@@ -102,13 +102,13 @@ export interface ApiGatheringDetail extends ApiGathering {
   attendees?: { farmer_id: string; farmer_name: string; phone: string; sms_status?: string | null }[];
 }
 
-/** GET /api/v1/da-services/gatherings/{id}: one gathering with its attendees. */
+/** GET /v1/da-services/gatherings/{id}: one gathering with its attendees. */
 export async function fetchGathering(id: string): Promise<ApiGatheringDetail> {
   const res = await authRequest<{ data: ApiGatheringDetail }>(`/da-services/gatherings/${encodeURIComponent(id)}`);
   return res.data;
 }
 
-/** POST /api/v1/da-services/gatherings/{id}/complete: Planned -> Completed (400 when already Completed or Cancelled). */
+/** POST /v1/da-services/gatherings/{id}/complete: Planned -> Completed (400 when already Completed or Cancelled). */
 export async function completeGathering(id: string): Promise<ApiGathering> {
   const res = await authRequest<{ data: ApiGathering }>(`/da-services/gatherings/${encodeURIComponent(id)}/complete`, { method: "POST" });
   return res.data;

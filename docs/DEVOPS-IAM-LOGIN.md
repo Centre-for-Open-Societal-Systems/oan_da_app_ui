@@ -10,12 +10,12 @@
 
 The portal signs in exactly like the other OAN portals (grievance UI, crop / farmer / livestock registry staff UIs):
 
-1. `/login` calls `POST /api/v1/auth/iam/login` (oan_auth_service on the DA Services backend) with login option `agent`.
+1. `/login` calls `POST /v1/auth/iam/login` (oan_auth_service on the DA Services backend) with login option `agent`.
 2. The browser goes to Keycloak (`keycloak.development.oanstaging.com`, realm `staff`, client `staff-portal`) and the user signs in.
 3. Keycloak returns to IAM (`https://staff-iam.development.oanstaging.com/auth/callback`). IAM exchanges the code and sets its session cookies **on IAM's cookie domain `.development.oanstaging.com`**:
    `X-Access-Token` (HttpOnly), `X-ID-Token`, `X-Session-Id`, `X-CSRF-Token`.
 4. IAM sends the browser to the portal's `return_url`, `https://<portal host>/auth/callback`.
-5. From then on the browser sends IAM's cookies with every call to the portal's own `/api/v1/*`. The portal's server-side proxy turns them into `Authorization: Bearer …` + `X-CSRF-Token` for the DA Services backend, and renews an expired token through `POST /api/v1/auth/refresh`.
+5. From then on the browser sends IAM's cookies with every call to the portal's own `/v1/*`. The portal's server-side proxy turns them into `Authorization: Bearer …` + `X-CSRF-Token` for the DA Services backend, and renews an expired token through `POST /v1/auth/refresh`.
 
 The browser only sends a cookie to hosts inside the cookie's domain. **The portal therefore has to be served on a host under `.development.oanstaging.com`.** The crop registry repo states the same rule (`cropsown-regsitry/docs/dashboard-delivery.md`: *"verify … that the configured public host is under the IAM cookie domain"*), and it is served at `crop-registry.development.oanstaging.com`.
 
@@ -31,7 +31,7 @@ After a successful Keycloak sign-in the portal shows:
 
 > Keycloak signed you in, but IAM's session cookie did not reach this portal. …
 
-In DevTools → Network, `/api/v1/da-services/me` has no `X-Access-Token` in its `Cookie` request header.
+In DevTools → Network, `/v1/da-services/me` has no `X-Access-Token` in its `Cookie` request header.
 
 ## 3. Required changes
 
@@ -72,14 +72,14 @@ Either way:
 - **Keycloak:** none. The login uses the existing `staff` realm and the `staff-portal` client, whose redirect URI is IAM's own callback, not the portal.
 - **IAM / oan_auth_service:** none. The current code does not keep a list of allowed return origins. `iam_login` only checks that `return_url` is an absolute http(s) URL (`oan_auth_service/api/v1/auth.py`, `iam_tokens.start_login`: *"IAM does not check `return_url`; the gateway decides who may call this"*). The **OAN IAM Service** doctype has no such field. The portal's new host is accepted as is.
 
-> Security note for the backend team: because of the above, `POST /api/v1/auth/iam/login` accepts any `return_url` (`https://evil.example.com/auth/callback` was accepted in a test on 2026-11-03). Per the code comment, restricting callers is the gateway's job.
+> Security note for the backend team: because of the above, `POST /v1/auth/iam/login` accepts any `return_url` (`https://evil.example.com/auth/callback` was accepted in a test on 2026-11-03). Per the code comment, restricting callers is the gateway's job.
 
 ### 3.3 Backend URL in the running container (fixed in this repo)
 
-The portal's `/api/v1` proxy reads `API_BASE_URL` **at runtime**. The Docker image used to set it only in the build stage, so the live proxy fell back to `http://127.0.0.1:8200`:
+The portal's `/v1` proxy reads `API_BASE_URL` **at runtime**. The Docker image used to set it only in the build stage, so the live proxy fell back to `http://127.0.0.1:8200`:
 
 ```
-GET https://da-registry-development.oanstaging.com/api/v1/da-services/me
+GET https://da-registry-development.oanstaging.com/v1/da-services/me
 → 502 {"message":"Could not reach the server."}
 ```
 
@@ -107,13 +107,13 @@ H=https://da-portal.development.oanstaging.com
 # Portal is served on the new host
 curl -sk -o /dev/null -w "%{http_code}\n" $H/login                 # 200
 
-# The /api/v1 proxy reaches the backend (401 from the backend, NOT 502)
-curl -sk $H/api/v1/da-services/me                                  # {"message":"Authentication failed",...}
+# The /v1 proxy reaches the backend (401 from the backend, NOT 502)
+curl -sk $H/v1/da-services/me                                  # {"message":"Authentication failed",...}
 
 # IAM accepts the new return_url
 curl -sk -X POST -H 'Content-Type: application/json' \
   -d "{\"key\":\"agent\",\"return_url\":\"$H/auth/callback\"}" \
-  $H/api/v1/auth/iam/login                                         # "status": "success", data.redirect_url = Keycloak
+  $H/v1/auth/iam/login                                         # "status": "success", data.redirect_url = Keycloak
 ```
 
 In a browser:
@@ -121,7 +121,7 @@ In a browser:
 1. Open `https://<new host>/login`. It redirects to the Keycloak login form.
 2. Sign in with a staff user that has a DA Services role and an active DA RBAC assignment.
 3. You land on `/dashboard`.
-4. DevTools → Network → any `/api/v1/da-services/...` request → Request headers → `Cookie` contains `X-Access-Token=…`, and the response is `200`.
+4. DevTools → Network → any `/v1/da-services/...` request → Request headers → `Cookie` contains `X-Access-Token=…`, and the response is `200`.
 
 ## 5. Troubleshooting
 
@@ -129,8 +129,8 @@ In a browser:
 |---|---|---|
 | "IAM's session cookie did not reach this portal", no `X-Access-Token` in the `Cookie` header | Portal host is not under IAM's cookie domain | 3.1 |
 | `/login` shows "return_url is not allowed" | `return_url` is not an absolute https URL (the portal must be opened on its https host) | 3.1 |
-| `/api/v1/...` answers `502 {"message":"Could not reach the server."}` | `API_BASE_URL` missing in the running pod | 3.3 (rebuild with the fixed Dockerfile, or set the pod env) |
-| `/api/v1/...` answers `401` **with** `X-Access-Token` in the `Cookie` header | The user has no DA Services role or no active DA RBAC assignment (the backend's `check_da_assignment`) | Assign the role in Keycloak / the DA RBAC Assignment |
+| `/v1/...` answers `502 {"message":"Could not reach the server."}` | `API_BASE_URL` missing in the running pod | 3.3 (rebuild with the fixed Dockerfile, or set the pod env) |
+| `/v1/...` answers `401` **with** `X-Access-Token` in the `Cookie` header | The user has no DA Services role or no active DA RBAC assignment (the backend's `check_da_assignment`) | Assign the role in Keycloak / the DA RBAC Assignment |
 | Jenkins `Verify` stage fails after the switch | `verifyUrl` still points at the old host | 3.4 |
 
 ## 6. Rollback
@@ -139,7 +139,7 @@ Point the ingress / VirtualService back to `da-registry-development.oanstaging.c
 
 ## 7. Contacts / references
 
-- Portal code: `src/app/api/v1/[...path]/route.ts` (cookie → Bearer proxy, token renewal), `src/lib/iam.ts`, `src/features/auth/keycloak.ts`.
+- Portal code: `src/app/v1/[...path]/route.ts` (cookie → Bearer proxy, token renewal), `src/lib/iam.ts`, `src/features/auth/keycloak.ts`.
 - IAM / oan_auth_service: `github.com/Centre-for-Open-Societal-Systems/oan_auth_service` (`api/middleware.py`, `api/iam_tokens.py`).
 - DA Services backend: `DA-services-backend/docs/da-registry-integration.md` (the user's staff IAM Bearer + CSRF are forwarded to the DA Registry).
 - Same pattern: `oan_grievance_ui` (`src/lib/iamSession.ts`, `src/lib/proxyHeaders.ts`), `cropsown-regsitry` (`docs/new-dev-routing.md`).

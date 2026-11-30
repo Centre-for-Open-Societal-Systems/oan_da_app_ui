@@ -1,7 +1,7 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 
-/** Body of POST /api/v1/da-services/visits. A DA plans for themself; an officer must also send `da_id`. */
+/** Body of POST /v1/da-services/visits. A DA plans for themself; an officer must also send `da_id`. */
 export interface PlanVisitRequest {
   farmer_id: string;
   /** The farmer's display name as the UI shows it; required, stored as sent (no registry lookup on the backend). */
@@ -43,7 +43,7 @@ export interface PlannedVisit {
   priority: string;
 }
 
-/** POST /api/v1/da-services/visits (201). */
+/** POST /v1/da-services/visits (201). */
 export async function planVisit(body: PlanVisitRequest): Promise<PlannedVisit> {
   const res = await authRequest<{ data: PlannedVisit }>("/da-services/visits", { method: "POST", body });
   return res.data;
@@ -74,7 +74,7 @@ const toBatchResult = (data: RawBatch): PlanVisitsBatchResult => ({
 });
 
 /**
- * POST /api/v1/da-services/visits with `visits: [...]`: 201 when at least one visit was created (the others come back
+ * POST /v1/da-services/visits with `visits: [...]`: 201 when at least one visit was created (the others come back
  * in `failed`), 400 with the same body when none was. Both come back as a result; other errors are thrown.
  */
 export async function planVisitsBatch(body: PlanVisitsBatchRequest): Promise<PlanVisitsBatchResult> {

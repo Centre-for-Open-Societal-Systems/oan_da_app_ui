@@ -2,7 +2,7 @@ import { authRequest } from "@/features/auth";
 import type { DateRange } from "./agentSummary";
 import type { KebeleStatus } from "./supervisor";
 
-// Supervisor programme health: GET /api/v1/da-services/dashboard/summary. The same route serves the DA home; the token's
+// Supervisor programme health: GET /v1/da-services/dashboard/summary. The same route serves the DA home; the token's
 // role picks the payload, and a Supervisor / Admin without da_id gets view "woreda".
 
 /** The most kebeles the API returns in one page. A woreda has far fewer, so one page holds them all. */

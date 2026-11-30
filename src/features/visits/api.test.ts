@@ -43,7 +43,7 @@ describe("listVisits", () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: [apiVisit], meta: { total: 1, limit: 50, start: 0 } })));
 
     await expect(listVisits({ date: "2026-10-16" })).resolves.toEqual({ items: [apiVisit], total: 1 });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/visits?date=2026-10-16");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?date=2026-10-16");
   });
 
   it("passes da_id and leaves it out when there is none", async () => {
@@ -51,8 +51,8 @@ describe("listVisits", () => {
 
     await listVisits({ date: "2026-10-16", da_id: "DA-000003" });
     await listVisits({ date: "2026-10-16", da_id: undefined });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/visits?date=2026-10-16&da_id=DA-000003");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/da-services/visits?date=2026-10-16");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?date=2026-10-16&da_id=DA-000003");
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/visits?date=2026-10-16");
   });
 });
 
@@ -113,7 +113,7 @@ describe("startVisit", () => {
     await expect(startVisit("DA-VIS-2026-0000123", body)).resolves.toMatchObject({ physical_status: "In progress" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits/DA-VIS-2026-0000123/start");
+    expect(url).toBe("/v1/da-services/visits/DA-VIS-2026-0000123/start");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
@@ -140,7 +140,7 @@ describe("uploadVisitEvidence", () => {
     await expect(uploadVisitEvidence("DA-VIS-1", { file, kind: "Crop", gps: { lat: 9.1236, lng: 37.5671 } })).resolves.toMatchObject({ name: "ATT-1" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits/DA-VIS-1/attachments");
+    expect(url).toBe("/v1/da-services/visits/DA-VIS-1/attachments");
     const headers = new Headers(init!.headers);
     // The browser sets the multipart Content-Type with its boundary; a JSON one would break the upload.
     expect(headers.get("Content-Type")).toBeNull();
@@ -180,7 +180,7 @@ describe("visit detail and outcome", () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { ...apiVisit, timeline: [], attachments: [] } })));
 
     await expect(fetchVisit("DA-VIS-1")).resolves.toMatchObject({ name: "DA-VIS-2026-0000123", timeline: [] });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/visits/DA-VIS-1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits/DA-VIS-1");
   });
 
   it("submits the outcome with the next action", async () => {
@@ -190,7 +190,7 @@ describe("visit detail and outcome", () => {
     await expect(submitVisitOutcome("DA-VIS-1", body)).resolves.toMatchObject({ ui_status: "Completed" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits/DA-VIS-1/submit");
+    expect(url).toBe("/v1/da-services/visits/DA-VIS-1/submit");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
@@ -231,7 +231,7 @@ describe("listFarmerAdvisory", () => {
       { question: "Which fertiliser?", answer: "", createdAt: "2026-10-10 09:00:00.3", modifiedAt: "2026-10-10 09:00:00.3" },
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers/FRM-000103/advisory?limit=500");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers/FRM-000103/advisory?limit=500");
   });
 
   it("gives nothing for a farmer with no questions", async () => {
@@ -250,7 +250,7 @@ describe("reschedule, cancel and weekly report", () => {
     await expect(rescheduleVisit("DA-VIS-1", { date: "2026-10-18", time: "11:00", reason: "Farmer unavailable" })).resolves.toMatchObject({ name: "DA-VIS-NEW" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits/DA-VIS-1/reschedule");
+    expect(url).toBe("/v1/da-services/visits/DA-VIS-1/reschedule");
     expect(JSON.parse(init!.body as string)).toEqual({ date: "2026-10-18", time: "11:00", reason: "Farmer unavailable" });
   });
 
@@ -260,7 +260,7 @@ describe("reschedule, cancel and weekly report", () => {
     await cancelVisit("DA-VIS-1", "Farmer moved");
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/visits/DA-VIS-1/cancel");
+    expect(url).toBe("/v1/da-services/visits/DA-VIS-1/cancel");
     expect(JSON.parse(init!.body as string)).toEqual({ reason: "Farmer moved" });
   });
 
@@ -270,7 +270,7 @@ describe("reschedule, cancel and weekly report", () => {
     await fetchActivityReport("2026-W42");
     await fetchActivityReport();
 
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/da-services/reports/activity?week=2026-W42", "/api/v1/da-services/reports/activity"]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/v1/da-services/reports/activity?week=2026-W42", "/v1/da-services/reports/activity"]);
   });
 
   it("offers reschedule and cancel on visits that are still open", () => {

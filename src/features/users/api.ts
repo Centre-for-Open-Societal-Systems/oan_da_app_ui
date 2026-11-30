@@ -32,7 +32,7 @@ export interface NewUser {
   effectiveTo?: string;
 }
 
-/** POST /api/v1/auth/register as the signed-in Admin. Resolves to the backend user id, e.g. "5d69…@id.openagrinet.internal". */
+/** POST /v1/auth/register as the signed-in Admin. Resolves to the backend user id, e.g. "5d69…@id.openagrinet.internal". */
 export async function registerUser(u: Pick<NewUser, "fullName" | "email" | "password" | "role">): Promise<string> {
   // The response also carries tokens for the new account; the Admin's own session must not pick them up.
   const res = await authRequest<{ data: { user: string } }>("/auth/register", {
@@ -57,7 +57,7 @@ export interface RbacAssignmentRecord {
   assigned_by: string;
 }
 
-/** POST /api/v1/da-services/rbac-assignments: binds the role and its scope to the user. */
+/** POST /v1/da-services/rbac-assignments: binds the role and its scope to the user. */
 export async function createRbacAssignment(userId: string, u: NewUser): Promise<RbacAssignmentRecord> {
   const res = await authRequest<{ data: RbacAssignmentRecord }>("/da-services/rbac-assignments", {
     method: "POST",

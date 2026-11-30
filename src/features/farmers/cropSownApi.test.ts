@@ -29,7 +29,7 @@ describe("Crop Sown API", () => {
     fetchMock.mockResolvedValueOnce(json({ data: { form_id: "f1", sections: [] } }));
     expect((await fetchIntakeForm("planning")).form_id).toBe("f1");
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/crop-sown/intake-form?form=planning");
+    expect(url).toBe("/v1/da-services/crop-sown/intake-form?form=planning");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
 
@@ -38,8 +38,8 @@ describe("Crop Sown API", () => {
     expect(await fetchGeoLevelValues("l1")).toEqual([{ level_value_id: "ET01", level_value_mnemonic: "Tigray" }]);
     fetchMock.mockResolvedValueOnce(json({ data: { values: [] } }));
     await fetchGeoLevelValues("l2", "ET01");
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/crop-sown/geo-level-values?level_id=l1");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/da-services/crop-sown/geo-level-values?level_id=l2&parent_level_value_id=ET01");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/crop-sown/geo-level-values?level_id=l1");
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/crop-sown/geo-level-values?level_id=l2&parent_level_value_id=ET01");
   });
 
   it("posts the sections of a stage for the farmer", async () => {
@@ -47,7 +47,7 @@ describe("Crop Sown API", () => {
     const sections = [{ section_id: "crop_farmer_lookup", records: [{ farmer_id: "FR-1", fayda_fin: "123" }] }];
     expect((await saveFarmerCrop("FR-1", "planning", sections)).submission_id).toBe("s1");
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/farmers/FR-1/crops");
+    expect(url).toBe("/v1/da-services/farmers/FR-1/crops");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init?.body as string)).toEqual({ form: "planning", sections });
   });
@@ -55,7 +55,7 @@ describe("Crop Sown API", () => {
   it("lists the crops of a farmer", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { farmer_id: "FR-1", crops: [{ submission_id: "s1" }] } }));
     expect(await listFarmerCrops("FR-1")).toHaveLength(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers/FR-1/crops?source=submission");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers/FR-1/crops?source=submission");
   });
 
   it("lists submissions and register rows together; a 404 on one list means none there", async () => {
@@ -74,7 +74,7 @@ describe("Crop Sown API", () => {
   it("reads one register tab by internal_record_id and tab_id", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { internal_record_id: "r1", tab_id: "cropsown_planning_tab", tabs: [] } }));
     await fetchRegisterTab("FR-1", "r1", "cropsown_planning_tab");
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers/FR-1/crops?internal_record_id=r1&tab_id=cropsown_planning_tab");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers/FR-1/crops?internal_record_id=r1&tab_id=cropsown_planning_tab");
   });
 
   it("words the error for the status", () => {

@@ -11,7 +11,7 @@ export interface AdvisoryQa {
 /** The visit type that carries questions and answers. */
 export const ADVISORY_VISIT_TYPE = "Advisory";
 
-/** One row of GET /api/v1/da-services/visits (the fields the portal reads). */
+/** One row of GET /v1/da-services/visits (the fields the portal reads). */
 export interface ApiVisit {
   /** Visit id, e.g. "DA-VIS-2026-0000123". */
   name: string;
@@ -64,7 +64,7 @@ export interface VisitQuery {
   start?: number;
 }
 
-/** GET /api/v1/da-services/visits: visits the caller may see, earliest first. The Kebele names are read too (see kebeleName). */
+/** GET /v1/da-services/visits: visits the caller may see, earliest first. The Kebele names are read too (see kebeleName). */
 export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[]; total: number }> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(q)) if (value !== undefined && value !== "") query.set(key, String(value));
@@ -133,7 +133,7 @@ export interface StartVisitRequest {
   client_op_id: string;
 }
 
-/** POST /api/v1/da-services/visits/{id}/start: check in at the farm; the visit moves to In progress. */
+/** POST /v1/da-services/visits/{id}/start: check in at the farm; the visit moves to In progress. */
 export async function startVisit(visitId: string, body: StartVisitRequest): Promise<ApiVisit> {
   const res = await authRequest<{ data: ApiVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/start`, { method: "POST", body });
   return res.data;
@@ -168,7 +168,7 @@ export function evidenceProblem(file: File): string | null {
 }
 
 /**
- * POST /api/v1/da-services/visits/{id}/attachments (multipart): geo-tagged evidence on an open or completed
+ * POST /v1/da-services/visits/{id}/attachments (multipart): geo-tagged evidence on an open or completed
  * visit. Sending the same bytes again returns the row already stored.
  */
 export async function uploadVisitEvidence(visitId: string, { file, kind, gps }: { file: File; kind: EvidenceKind; gps?: { lat: number; lng: number } }): Promise<VisitAttachment> {

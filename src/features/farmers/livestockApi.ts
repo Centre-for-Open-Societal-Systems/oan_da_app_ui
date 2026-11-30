@@ -2,7 +2,7 @@ import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 import type { ApiGeoValue } from "./cropSownApi";
 
-// Livestock routes of the DA Services API (see the OAN-DA-Livestock Postman collection). Paths are relative to /api/v1;
+// Livestock routes of the DA Services API (see the OAN-DA-Livestock Postman collection). Paths are relative to /v1;
 // authRequest attaches the Bearer token and CSRF value, which DA Services forwards to the Livestock staff host.
 
 /** A catalog choice of a live field: value_code only comes with some attributes. */

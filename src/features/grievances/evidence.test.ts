@@ -17,7 +17,7 @@ class MemoryStorage implements Storage {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const fetchMock = vi.fn<typeof fetch>();
 const TICKET = "0-004-000F-0";
-const BASE = `/api/v1/da-services/grievances/${TICKET}/attachments`;
+const BASE = `/v1/da-services/grievances/${TICKET}/attachments`;
 
 const attachment = (over: Partial<GrievanceAttachment> = {}): GrievanceAttachment => ({
   attachment_id: "GAT-00001",
@@ -67,7 +67,7 @@ describe("grievance evidence api", () => {
   it("escapes the ticket in the path", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [] }));
     await listGrievanceEvidence("a/b c");
-    expect(call()[0]).toBe("/api/v1/da-services/grievances/a%2Fb%20c/attachments");
+    expect(call()[0]).toBe("/v1/da-services/grievances/a%2Fb%20c/attachments");
   });
 
   it("passes on the service's reason for a refusal", async () => {

@@ -3,7 +3,7 @@ import https from "node:https";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
 
-// Forwards /api/v1/* to the DA Services API as API_BASE_URL + /v1/... (Crop Sown routes use CROP_SOWN_BASE_URL when set).
+// Forwards this app's /v1/* to the DA Services API as API_BASE_URL + /v1/... (Crop Sown routes use CROP_SOWN_BASE_URL when set).
 // It uses node:http(s) rather than a Next rewrite or fetch because both lowercase header names, and the backend wants
 // X-CSRF-Token exactly in that spelling. Also adds ngrok-skip-browser-warning (ngrok's free tunnels otherwise answer a
 // browser's request with an interstitial page) and sends the target's own Host.
@@ -12,15 +12,15 @@ import type { NextRequest } from "next/server";
 // the shared parent domain (X-Access-Token HttpOnly, X-ID-Token, X-Session-Id, X-CSRF-Token). The browser never holds
 // the token; it sends those cookies with every call to this app, and this proxy turns them into what the backend reads:
 //  - Authorization: Bearer <X-Access-Token cookie> and X-CSRF-Token: <X-CSRF-Token cookie>, unless the caller set them;
-//  - an expired session (401) is renewed once through POST /api/v1/auth/refresh with the IAM cookies, the call retried
+//  - an expired session (401) is renewed once through POST /v1/auth/refresh with the IAM cookies, the call retried
 //    with the new token, and IAM's Set-Cookie headers relayed so the browser keeps the new session;
-//  - POST /api/v1/auth/refresh and /auth/logout with an empty body get the cookie's access token as `access_token`.
+//  - POST /v1/auth/refresh and /auth/logout with an empty body get the cookie's access token as `access_token`.
 export const dynamic = "force-dynamic";
 
-const CROP_SOWN = /^\/api\/v1\/da-services\/(crop-sown\/|farmers\/[^/]+\/crops$)/;
-const IAM_TOKEN_ROUTES = new Set(["/api/v1/auth/refresh", "/api/v1/auth/logout"]);
+const CROP_SOWN = /^\/v1\/da-services\/(crop-sown\/|farmers\/[^/]+\/crops$)/;
+const IAM_TOKEN_ROUTES = new Set(["/v1/auth/refresh", "/v1/auth/logout"]);
 /** Sign-in calls: a leftover (expired) session cookie must not ride along as Bearer, the backend would reject it. */
-const LOGIN_ROUTES = new Set(["/api/v1/da-services/sso/login", "/api/v1/da-services/auth/login", "/api/v1/auth/login"]);
+const LOGIN_ROUTES = new Set(["/v1/da-services/sso/login", "/v1/da-services/auth/login", "/v1/auth/login"]);
 const DROP_REQUEST = new Set(["host", "connection", "content-length", "accept-encoding", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port", "transfer-encoding"]);
 const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"]);
 /** Header names the backend matches by exact spelling; everything else goes out as the browser named it (lowercase). */
@@ -35,8 +35,8 @@ const IAM_COOKIES = ["X-Access-Token", "X-ID-Token", "X-Session-Id", "X-CSRF-Tok
  */
 const apiBase = () => process.env.API_BASE_URL ?? "http://127.0.0.1:8200/api";
 
-/** This app's `/api/v1/...` on a backend base URL: the base, then the path from `/v1` on. */
-const upstream = (base: string, pathname: string, search = "") => new URL(`${base.replace(/\/+$/, "")}${pathname.slice("/api".length)}${search}`);
+/** This app's `/v1/...` on a backend base URL: the base, then the path as is. */
+const upstream = (base: string, pathname: string, search = "") => new URL(`${base.replace(/\/+$/, "")}${pathname}${search}`);
 
 function targetFor(request: NextRequest): URL {
   const { pathname, search } = request.nextUrl;
@@ -94,10 +94,10 @@ const drain = (res: http.IncomingMessage) => new Promise<Buffer>((resolve) => {
   res.on("error", () => resolve(Buffer.concat(chunks)));
 });
 
-/** POST /api/v1/auth/refresh for the cookie session: the new access token (or null) and IAM's Set-Cookie headers. */
+/** POST /v1/auth/refresh for the cookie session: the new access token (or null) and IAM's Set-Cookie headers. */
 async function refreshIam(request: NextRequest, accessToken: string): Promise<{ token: string | null; setCookies: string[] }> {
   const body = Buffer.from(JSON.stringify({ access_token: accessToken }));
-  const up = await send(upstream(apiBase(), "/api/v1/auth/refresh"), "POST", { "content-type": "application/json", accept: "application/json", cookie: iamCookieHeader(request) }, body);
+  const up = await send(upstream(apiBase(), "/v1/auth/refresh"), "POST", { "content-type": "application/json", accept: "application/json", cookie: iamCookieHeader(request) }, body);
   if (!up) return { token: null, setCookies: [] };
   await drain(up.res);
   const ok = (up.res.statusCode ?? 0) < 300;
@@ -106,6 +106,8 @@ async function refreshIam(request: NextRequest, accessToken: string): Promise<{ 
 
 async function forward(request: NextRequest): Promise<Response> {
   const target = targetFor(request);
+  // Matched on this app's path (/v1/...), which does not depend on the API prefix of API_BASE_URL.
+  const route = request.nextUrl.pathname;
 
   const headers: Record<string, string> = {};
   request.headers.forEach((value, key) => {
@@ -114,14 +116,14 @@ async function forward(request: NextRequest): Promise<Response> {
   });
 
   // The cookie session, when the caller did not send its own credentials.
-  const cookieToken = headers.authorization || LOGIN_ROUTES.has(target.pathname) ? undefined : iamCookie(request, "X-Access-Token");
+  const cookieToken = headers.authorization || LOGIN_ROUTES.has(route) ? undefined : iamCookie(request, "X-Access-Token");
   if (cookieToken) headers.authorization = `Bearer ${cookieToken}`;
   const cookieCsrf = iamCookie(request, "X-CSRF-Token");
   if (!headers["X-CSRF-Token"] && cookieCsrf) headers["X-CSRF-Token"] = cookieCsrf;
 
   let body = request.method === "GET" || request.method === "HEAD" ? undefined : Buffer.from(await request.arrayBuffer());
   // IAM's refresh and logout take the (HttpOnly) access token in the body; the page cannot read it, so it sends `{}`.
-  if (cookieToken && request.method === "POST" && IAM_TOKEN_ROUTES.has(target.pathname) && (!body?.length || body.toString().trim() === "{}")) {
+  if (cookieToken && request.method === "POST" && IAM_TOKEN_ROUTES.has(route) && (!body?.length || body.toString().trim() === "{}")) {
     body = Buffer.from(JSON.stringify({ access_token: cookieToken }));
     headers["content-type"] = "application/json";
   }
@@ -131,7 +133,7 @@ async function forward(request: NextRequest): Promise<Response> {
 
   // An expired cookie session: renew it once with IAM and retry, then hand the browser IAM's new cookies.
   let relayCookies: string[] = [];
-  if (up.res.statusCode === 401 && cookieToken && !IAM_TOKEN_ROUTES.has(target.pathname)) {
+  if (up.res.statusCode === 401 && cookieToken && !IAM_TOKEN_ROUTES.has(route)) {
     const refreshed = await refreshIam(request, cookieToken);
     relayCookies = refreshed.setCookies;
     if (refreshed.token && refreshed.token !== cookieToken) {

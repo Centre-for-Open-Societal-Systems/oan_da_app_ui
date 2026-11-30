@@ -1,6 +1,6 @@
 import { authRequest } from "@/features/auth";
 
-/** GET /api/v1/da-services/dashboard/summary: the signed-in DA's visits, tasks and sync health for a date range. */
+/** GET /v1/da-services/dashboard/summary: the signed-in DA's visits, tasks and sync health for a date range. */
 export interface AgentSummary {
   da_id: string;
   range: { from: string; to: string };
@@ -43,7 +43,7 @@ export interface TodayItem {
   href: string;
 }
 
-/** GET /api/v1/da-services/dashboard/today: the signed-in DA's visits and tasks for one day (ISO date). */
+/** GET /v1/da-services/dashboard/today: the signed-in DA's visits and tasks for one day (ISO date). */
 export async function fetchTodayPlan(date: string): Promise<TodayItem[]> {
   const res = await authRequest<{ data: { date: string; items: TodayItem[] } }>(`/da-services/dashboard/today?${new URLSearchParams({ date })}`);
   return res.data.items;

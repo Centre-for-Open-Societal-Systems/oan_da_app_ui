@@ -4,7 +4,7 @@ import { useAuthStore, type AreaRef, type AuthProfile, type AuthUser, type Profi
 import { authRequest } from "./session";
 
 /**
- * GET /api/v1/da-services/me: who the bearer is, the portal role they act as, their post and place in the
+ * GET /v1/da-services/me: who the bearer is, the portal role they act as, their post and place in the
  * DA Hierarchy and the routes they may open.
  */
 export interface MeResponse {

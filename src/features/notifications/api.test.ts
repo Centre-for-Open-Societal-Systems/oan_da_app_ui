@@ -30,7 +30,7 @@ describe("notifications api", () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: [row], meta: { unread_count: 7, limit: 20, start: 20 } }));
 
     await expect(listNotifications({ unread: true, start: 20 })).resolves.toEqual({ items: [row], unreadCount: 7 });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/notifications?limit=20&start=20&unread=1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/notifications?limit=20&start=20&unread=1");
   });
 
   it("leaves out unread for the full list", async () => {
@@ -38,7 +38,7 @@ describe("notifications api", () => {
 
     await listNotifications();
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/notifications?limit=20&start=0");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/notifications?limit=20&start=0");
   });
 
   it("marks one or all read with POST", async () => {
@@ -48,8 +48,8 @@ describe("notifications api", () => {
     await markAllNotificationsRead();
 
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-      ["/api/v1/da-services/notifications/DA-NOTIF-0001/read", "POST"],
-      ["/api/v1/da-services/notifications/read-all", "POST"],
+      ["/v1/da-services/notifications/DA-NOTIF-0001/read", "POST"],
+      ["/v1/da-services/notifications/read-all", "POST"],
     ]);
   });
 
@@ -59,7 +59,7 @@ describe("notifications api", () => {
     const result = await broadcastToWoreda({ title: "Title", body: "Message", woredaCode: "ET120205", clientOpId: "op-1" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/notifications/broadcast");
+    expect(url).toBe("/v1/da-services/notifications/broadcast");
     expect(JSON.parse(String(init?.body))).toMatchObject({ scope: "woreda", scope_value: "ET120205", client_op_id: "op-1" });
     expect(result).toEqual({ broadcastId: "B-1", duplicate: false, recipients: 3, scopeValue: "ET120205" });
   });

@@ -1,7 +1,7 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 
-// Crop Sown routes of the DA Services API (see the OAN-DA-CropSown Postman collection). Paths are relative to /api/v1;
+// Crop Sown routes of the DA Services API (see the OAN-DA-CropSown Postman collection). Paths are relative to /v1;
 // the Bearer token is attached by authRequest, so they work with the Keycloak sign-in as with the DA login.
 
 /** The four Crop Sown stages the intake-form route takes as `form`. */

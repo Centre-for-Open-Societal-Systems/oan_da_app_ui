@@ -185,7 +185,7 @@ describe("submitLivestockReport", () => {
 
     const done = await submitLivestockReport("FR-1", sections, null, () => {});
 
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/da-services/farmers/FR-1/livestock", "/api/v1/da-services/farmers/FR-1/livestock", "/api/v1/da-services/farmers/FR-1/livestock/S1/finalize"]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/v1/da-services/farmers/FR-1/livestock", "/v1/da-services/farmers/FR-1/livestock", "/v1/da-services/farmers/FR-1/livestock/S1/finalize"]);
     expect(body(0).submission_id).toBeNull();
     expect(body(0).sections.map((s: { section_id: string }) => s.section_id)).toEqual(["livestock_farmer_lookup", ANIMALS]);
     expect(body(1)).toMatchObject({ submission_id: "S1", subject_record_id: "R1", sections: [{ section_id: HEALTH }] });

@@ -34,10 +34,10 @@ describe("fetchKpis", () => {
   it("reads each tile from its own API and leaves the tiles without one empty", async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url.startsWith("/api/v1/da-services/visits?")) return json({ data: [], meta: { total: 7 } });
-      if (url.startsWith("/api/v1/da-services/grievances/summary")) return json({ data: { cards: [{ status: "Submitted", label: "Submitted", order: 2, is_open: 1, is_terminal: 0, count: 3 }, { status: "All", label: "All", order: 1, is_open: 0, is_terminal: 0, count: 12 }] } });
-      if (url.startsWith("/api/v1/da-services/agents?")) return json({ data: { agents: [], total: 42 } });
-      if (url.startsWith("/api/v1/da-services/farmers?")) return json({ data: [], meta: { number_of_items: 128 } });
+      if (url.startsWith("/v1/da-services/visits?")) return json({ data: [], meta: { total: 7 } });
+      if (url.startsWith("/v1/da-services/grievances/summary")) return json({ data: { cards: [{ status: "Submitted", label: "Submitted", order: 2, is_open: 1, is_terminal: 0, count: 3 }, { status: "All", label: "All", order: 1, is_open: 0, is_terminal: 0, count: 12 }] } });
+      if (url.startsWith("/v1/da-services/agents?")) return json({ data: { agents: [], total: 42 } });
+      if (url.startsWith("/v1/da-services/farmers?")) return json({ data: [], meta: { number_of_items: 128 } });
       return json({}, 404);
     });
 
