@@ -23,8 +23,10 @@ import {
   listKbCategories,
   listKbVideos,
   getKbVideo,
+  useKbCategoryLabels,
   youtubeThumbnail,
   type KbArticleSummary,
+  type KbCategoryOption,
   type KbStatus,
   type KbVideo,
 } from "@/features/communication";
@@ -70,7 +72,10 @@ export const CATEGORY_TAG_MAP: Record<string, CategoryConfig> = {
   },
 };
 
-export function CategoryTag({ category, className }: { category: string; className?: string }) {
+/** An item's category: it holds the category_id (KB-CAT-00001), shown as the category's label. */
+export function CategoryTag({ category: categoryId, className }: { category: string; className?: string }) {
+  const labelOf = useKbCategoryLabels();
+  const category = labelOf(categoryId);
   const norm = category.toLowerCase().trim();
   const config = CATEGORY_TAG_MAP[norm] ?? {
     icon: "🏷️",
@@ -113,7 +118,7 @@ export function KnowledgeHub() {
   const [editingVideo, setEditingVideo] = useState<KbVideo | null>(null);
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
   /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<KbCategoryOption[]>([]);
   // Bumped after a category is added, so the tabs read the list again.
   const [categoriesVersion, setCategoriesVersion] = useState(0);
   useEffect(() => {
@@ -123,6 +128,7 @@ export function KnowledgeHub() {
       live = false;
     };
   }, [categoriesVersion]);
+  const categoryLabel = useKbCategoryLabels(categoriesVersion);
 
   const editVideo = (v: KbVideo) => {
     setActionError(null);
@@ -150,7 +156,7 @@ export function KnowledgeHub() {
   const error = !loading && "error" in current ? current.error : null;
 
   const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a)) : []), [articles, query]);
-  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, v.category, v.description, v.source)) : []), [videos, query]);
+  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
   const { pageRows: paginatedArticles, paginationProps: articlePagination } = usePagination(visibleArticles, 10);
@@ -187,15 +193,16 @@ export function KnowledgeHub() {
             aria-label="Category"
             className="flex items-center overflow-x-auto no-scrollbar scroll-smooth border-b border-line bg-white"
           >
-            {["", ...categories].map((c) => {
-              const active = category === c;
+            {[{ id: "", label: "All" }, ...categories].map((c) => {
+              // The tab sends the category_id to the list calls and shows the label.
+              const active = category === c.id;
               return (
                 <button
-                  key={c || "all"}
+                  key={c.id || "all"}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setCategory(c)}
+                  onClick={() => setCategory(c.id)}
                   className={cn(
                     "shrink-0 whitespace-nowrap px-4 sm:px-5 py-3 sm:py-3.5 text-[13px] sm:text-[14px] transition-colors border-b-2",
                     active
@@ -203,7 +210,7 @@ export function KnowledgeHub() {
                       : "border-transparent font-medium text-ink-soft hover:bg-surface hover:text-ink",
                   )}
                 >
-                  {c || "All"}
+                  {c.label}
                 </button>
               );
             })}
