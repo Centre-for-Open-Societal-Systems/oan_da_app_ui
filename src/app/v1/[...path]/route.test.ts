@@ -44,7 +44,7 @@ beforeEach(() => {
 const IAM_COOKIES = "X-Access-Token=old; X-ID-Token=id; X-Session-Id=sess; X-CSRF-Token=csrf; other=x";
 
 it("sends X-CSRF-Token with exactly that spelling, plus the Bearer token and query", async () => {
-  const req = new NextRequest("http://localhost:3000/api/v1/da-services/me?limit=1", { headers: { "x-csrf-token": "tok", authorization: "Bearer abc" } });
+  const req = new NextRequest("http://localhost:3000/v1/da-services/me?limit=1", { headers: { "x-csrf-token": "tok", authorization: "Bearer abc" } });
   const res = await GET(req);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ ok: true });
@@ -59,19 +59,19 @@ it("sends X-CSRF-Token with exactly that spelling, plus the Bearer token and que
 });
 
 it("forwards a JSON body", async () => {
-  const req = new NextRequest("http://localhost:3000/api/v1/da-services/x", { method: "POST", body: '{"a":1}', headers: { "content-type": "application/json" } });
+  const req = new NextRequest("http://localhost:3000/v1/da-services/x", { method: "POST", body: '{"a":1}', headers: { "content-type": "application/json" } });
   expect((await POST(req)).status).toBe(200);
   expect(calls[0].body).toBe('{"a":1}');
 });
 
 it("turns IAM's cookies into the Bearer token and X-CSRF-Token", async () => {
-  await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
   expect(calls[0].headers.authorization).toBe("Bearer old");
   expect(calls[0].headers["x-csrf-token"]).toBe("csrf");
 });
 
 it("reads IAM's cookies under a login-option prefix", async () => {
-  await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers", { headers: { cookie: "agent-X-Access-Token=pref; agent-X-CSRF-Token=c2" } }));
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { cookie: "agent-X-Access-Token=pref; agent-X-CSRF-Token=c2" } }));
   expect(calls[0].headers.authorization).toBe("Bearer pref");
   expect(calls[0].headers["x-csrf-token"]).toBe("c2");
 });
@@ -81,7 +81,7 @@ it("renews an expired IAM session once, retries with the new token and relays IA
     if (call.url === "/api/v1/auth/refresh") return { cookies: ["X-Access-Token=new; Domain=.development.oanstaging.com; Path=/; HttpOnly", "X-CSRF-Token=csrf2; Path=/"] };
     return call.headers.authorization === "Bearer new" ? { body: '{"farmers":[]}' } : { status: 401, body: '{"message":"Authentication failed"}' };
   };
-  const res = await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
+  const res = await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
 
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ farmers: [] });
@@ -93,7 +93,7 @@ it("renews an expired IAM session once, retries with the new token and relays IA
 
 it("answers 401 when IAM refuses the renewal, relaying the cookies IAM clears", async () => {
   answer = (call) => (call.url === "/api/v1/auth/refresh" ? { status: 401, cookies: ["X-Access-Token=; Max-Age=0"] } : { status: 401 });
-  const res = await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
+  const res = await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
   expect(res.status).toBe(401);
   expect(calls).toHaveLength(2);
   expect(res.headers.getSetCookie()).toContain("X-Access-Token=; Max-Age=0");
@@ -101,14 +101,14 @@ it("answers 401 when IAM refuses the renewal, relaying the cookies IAM clears", 
 
 it("does not try to renew a call that brought its own token", async () => {
   answer = () => ({ status: 401 });
-  await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers", { headers: { authorization: "Bearer mine", cookie: IAM_COOKIES } }));
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { authorization: "Bearer mine", cookie: IAM_COOKIES } }));
   expect(calls).toHaveLength(1);
   expect(calls[0].headers.authorization).toBe("Bearer mine");
 });
 
 it("sends a sign-in without the old session's Bearer token and relays the new session cookies", async () => {
   answer = () => ({ cookies: ["X-Access-Token=new; HttpOnly; Path=/", "X-CSRF-Token=c2; Path=/"] });
-  const res = await POST(new NextRequest("http://localhost:3000/api/v1/da-services/auth/login", { method: "POST", body: '{"usr":"u","pwd":"p"}', headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
+  const res = await POST(new NextRequest("http://localhost:3000/v1/da-services/auth/login", { method: "POST", body: '{"usr":"u","pwd":"p"}', headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
   expect(calls).toHaveLength(1);
   expect(calls[0].headers.authorization).toBeUndefined();
   expect(JSON.parse(calls[0].body)).toEqual({ usr: "u", pwd: "p" });
@@ -116,12 +116,12 @@ it("sends a sign-in without the old session's Bearer token and relays the new se
 });
 
 it("fills the IAM access token into an empty logout body", async () => {
-  await POST(new NextRequest("http://localhost:3000/api/v1/auth/logout", { method: "POST", body: "{}", headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
+  await POST(new NextRequest("http://localhost:3000/v1/auth/logout", { method: "POST", body: "{}", headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
   expect(JSON.parse(calls[0].body)).toEqual({ access_token: "old" });
 });
 
 it("leaves a logout body that names its own token alone", async () => {
-  await POST(new NextRequest("http://localhost:3000/api/v1/auth/logout", { method: "POST", body: '{"refresh_token":"r"}', headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
+  await POST(new NextRequest("http://localhost:3000/v1/auth/logout", { method: "POST", body: '{"refresh_token":"r"}', headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
   expect(JSON.parse(calls[0].body)).toEqual({ refresh_token: "r" });
 });
 
@@ -129,7 +129,7 @@ it("appends /v1/... to API_BASE_URL as given, so a base without /api (the APISIX
   const withApi = process.env.API_BASE_URL!;
   process.env.API_BASE_URL = `${withApi.slice(0, -"/api".length)}/`;
   try {
-    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/me?x=1"));
+    await GET(new NextRequest("http://localhost:3000/v1/da-services/me?x=1"));
     expect(calls[0].url).toBe("/v1/da-services/me?x=1");
   } finally {
     process.env.API_BASE_URL = withApi;
@@ -139,8 +139,8 @@ it("appends /v1/... to API_BASE_URL as given, so a base without /api (the APISIX
 it("sends Crop Sown routes to CROP_SOWN_BASE_URL + /v1/... when it is set", async () => {
   process.env.CROP_SOWN_BASE_URL = `${process.env.API_BASE_URL!.slice(0, -"/api".length)}/crop`;
   try {
-    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers/F-1/crops"));
-    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers"));
+    await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers/F-1/crops"));
+    await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers"));
     expect(calls.map((c) => c.url)).toEqual(["/crop/v1/da-services/farmers/F-1/crops", "/api/v1/da-services/farmers"]);
   } finally {
     delete process.env.CROP_SOWN_BASE_URL;

@@ -71,7 +71,7 @@ pipeline {
         stage('Build image') {
             when { branch 'develop' }
             steps {
-                // API_BASE_URL is baked into the /api/v1 proxy at build time (see Dockerfile).
+                // API_BASE_URL is baked into the /v1 proxy at build time (see Dockerfile).
                 sh '''
                     docker build --pull \
                         --build-arg API_BASE_URL="$API_BASE_URL" \

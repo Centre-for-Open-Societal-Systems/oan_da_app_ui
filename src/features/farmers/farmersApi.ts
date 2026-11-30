@@ -4,7 +4,7 @@ import { labelOfCode } from "./cropSownSpecApply";
 import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
 
 /**
- * One row of GET /api/v1/da-services/farmers: a Farmer Registry register row, its display fields as plain keys.
+ * One row of GET /v1/da-services/farmers: a Farmer Registry register row, its display fields as plain keys.
  * Numbers come as strings ("2.25", "2").
  */
 export interface ApiFarmer {

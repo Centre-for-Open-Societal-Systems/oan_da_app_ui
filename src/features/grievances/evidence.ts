@@ -57,9 +57,9 @@ export async function listGrievanceEvidence(ticketId: string): Promise<Grievance
  * 400 with the service's reason while its scan is not Clean, 404 when it is not on this ticket.
  */
 export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId: string): Promise<Blob> {
-  const path = `/api/v1${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
+  const path = `/v1${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
   const headers: Record<string, string> = {};
-  // An IAM session's credentials are its cookies (the /api/v1 proxy adds the Bearer); other sessions send their token.
+  // An IAM session's credentials are its cookies (the /v1 proxy adds the Bearer); other sessions send their token.
   if (useAuthStore.getState().tokens?.provider !== "iam") {
     const token = await getAccessToken();
     if (!token) throw new ApiError("Your session has ended. Please sign in again.", 401);

@@ -13,7 +13,7 @@ export interface AuthUser {
   email: string;
 }
 
-/** Bearer tokens from POST /api/v1/auth/login, rotated by /auth/refresh (see features/auth/session). */
+/** Bearer tokens from POST /v1/auth/login, rotated by /auth/refresh (see features/auth/session). */
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -23,7 +23,7 @@ export interface AuthTokens {
   csrfToken?: string;
   /**
    * Where the session comes from. "iam": the IAM / Keycloak sign-in; the token stays in IAM's cookies (the fields above
-   * are empty) and the /api/v1 proxy sends and renews it. "oidc": direct Keycloak sign-in (lib/oidc) on hosts outside
+   * are empty) and the /v1 proxy sends and renews it. "oidc": direct Keycloak sign-in (lib/oidc) on hosts outside
    * IAM's cookie domain; the fields above hold Keycloak's pair, renewed and ended at Keycloak. Unset: the backend's
    * own /auth/login pair.
    */

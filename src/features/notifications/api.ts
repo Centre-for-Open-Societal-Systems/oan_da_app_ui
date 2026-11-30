@@ -12,7 +12,7 @@ export interface NotificationPage {
   unreadCount: number;
 }
 
-/** GET /api/v1/da-services/notifications: the signed-in user's own notifications, newest first. */
+/** GET /v1/da-services/notifications: the signed-in user's own notifications, newest first. */
 export async function listNotifications({ unread = false, limit = 20, start = 0 } = {}): Promise<NotificationPage> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   if (unread) query.set("unread", "1");

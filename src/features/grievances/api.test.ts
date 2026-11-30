@@ -92,11 +92,11 @@ describe("grievances api", () => {
     await expect(fetchGrievanceTimeline("GRV-000001")).resolves.toEqual([]);
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/v1/da-services/grievances/options",
-      "/api/v1/da-services/grievances/summary",
-      "/api/v1/da-services/grievances?page=1&page_size=100&status=In+Progress",
-      "/api/v1/da-services/grievances/GRV-000001",
-      "/api/v1/da-services/grievances/GRV-000001/timeline",
+      "/v1/da-services/grievances/options",
+      "/v1/da-services/grievances/summary",
+      "/v1/da-services/grievances?page=1&page_size=100&status=In+Progress",
+      "/v1/da-services/grievances/GRV-000001",
+      "/v1/da-services/grievances/GRV-000001/timeline",
     ]);
   });
 
@@ -123,7 +123,7 @@ describe("grievances api", () => {
     await expect(submitGrievance(body)).resolves.toMatchObject({ ticket_id: null, ticket_number: null, sync_state: "pending" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/grievances");
+    expect(url).toBe("/v1/da-services/grievances");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });

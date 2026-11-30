@@ -3,7 +3,7 @@ import { readCookie } from "@/lib/cookies";
 import { refreshOidcTokens, type OidcTokenResponse } from "@/lib/oidc";
 import { useAuthStore, type AuthTokens } from "@/store/useAuthStore";
 
-/** Successful POST /api/v1/auth/refresh; /auth/login answers in the same shape. */
+/** Successful POST /v1/auth/refresh; /auth/login answers in the same shape. */
 export interface TokenResponse {
   data: {
     access_token: string;
@@ -39,13 +39,13 @@ const EXPIRY_SKEW_MS = 30_000;
 let inflight: Promise<string | null> | null = null;
 
 /**
- * POST /api/v1/auth/refresh and store the new token pair. Resolves to the new access token, or null when
+ * POST /v1/auth/refresh and store the new token pair. Resolves to the new access token, or null when
  * the session is over (no refresh token, or the backend rejected it) — the user is then signed out.
  * Network and server errors are rethrown and keep the session, so a flaky connection does not log anyone out.
  */
 export function refreshSession(): Promise<string | null> {
   inflight ??= (async () => {
-    // An IAM session lives in IAM's cookies; the /api/v1 proxy renews it on the way, so there is nothing to do here.
+    // An IAM session lives in IAM's cookies; the /v1 proxy renews it on the way, so there is nothing to do here.
     if (useAuthStore.getState().tokens?.provider === "iam") return null;
     const current = useAuthStore.getState().tokens;
     const refreshToken = current?.refreshToken;
@@ -83,7 +83,7 @@ export async function getAccessToken(): Promise<string | null> {
 }
 
 // X-CSRF-Token goes out on every call when the page can read one (the session's own, else the cookie of that name); for
-// an IAM session the /api/v1 proxy adds IAM's CSRF cookie itself when the page sends none.
+// an IAM session the /v1 proxy adds IAM's CSRF cookie itself when the page sends none.
 const csrfTokenNow = () => useAuthStore.getState().tokens?.csrfToken ?? readCookie("X-CSRF-Token") ?? undefined;
 
 /** A 401, or the staff CSRF rejection (403 naming the CSRF token): the stored pair is no good any more. */
@@ -94,7 +94,7 @@ const isRejectedPair = (err: unknown) => err instanceof ApiError && (err.status 
  * the sign-in starts again (AuthGuard sends the signed-out user to /login); other sessions retry once with a refresh.
  */
 export async function authRequest<T>(path: string, init: Omit<ApiRequest, "accessToken" | "csrfToken"> = {}): Promise<T> {
-  // IAM session: the browser's IAM cookies are the credentials (the /api/v1 proxy sends them as Bearer + CSRF and
+  // IAM session: the browser's IAM cookies are the credentials (the /v1 proxy sends them as Bearer + CSRF and
   // renews an expired token). A 401 that survives that renewal means the IAM session is over.
   if (useAuthStore.getState().tokens?.provider === "iam") {
     try {

@@ -227,9 +227,9 @@ const filenameOf = (disposition: string | null, fallback: string) => {
  * filename from Content-Disposition. Supervisor / Executive / Admin with a live officer assignment; others get 403.
  */
 export async function downloadSurveyResponses(surveyId: string): Promise<void> {
-  const path = `/api/v1${BASE}/${encodeURIComponent(surveyId)}/responses/export`;
+  const path = `/v1${BASE}/${encodeURIComponent(surveyId)}/responses/export`;
   const headers: Record<string, string> = { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json" };
-  // An IAM session's credentials are its cookies (the /api/v1 proxy adds the Bearer); other sessions send their token.
+  // An IAM session's credentials are its cookies (the /v1 proxy adds the Bearer); other sessions send their token.
   if (useAuthStore.getState().tokens?.provider !== "iam") {
     const token = await getAccessToken();
     if (!token) throw new ApiError("Your session has ended. Please sign in again.", 401);

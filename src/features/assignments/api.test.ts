@@ -50,7 +50,7 @@ describe("assignments api", () => {
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { total: 1, limit: 500, start: 0, summary } }));
 
     await expect(listAssignments()).resolves.toEqual({ rows: [row], total: 1, summary });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/assignments?limit=500");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/assignments?limit=500");
   });
 
   it("lists one geo level under its parent's code, in a single call", async () => {
@@ -59,7 +59,7 @@ describe("assignments api", () => {
 
     await expect(listGeo({ fieldName: "zone", parent: "ET12" })).resolves.toEqual([zone]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/get_master_data?data_type=geo&field_name=zone&parent=ET12");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/get_master_data?data_type=geo&field_name=zone&parent=ET12");
   });
 
   it("asks for coverage and the DA's own posting", async () => {
@@ -70,9 +70,9 @@ describe("assignments api", () => {
     await fetchMyAssignment();
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/v1/da-services/assignments/coverage",
-      "/api/v1/da-services/assignments/coverage?woreda=ET04-W01",
-      "/api/v1/da-services/assignments/me",
+      "/v1/da-services/assignments/coverage",
+      "/v1/da-services/assignments/coverage?woreda=ET04-W01",
+      "/v1/da-services/assignments/me",
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("assignments api", () => {
     await expect(assignAgent(body)).resolves.toMatchObject({ state: "Effective" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/assignments");
+    expect(url).toBe("/v1/da-services/assignments");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });

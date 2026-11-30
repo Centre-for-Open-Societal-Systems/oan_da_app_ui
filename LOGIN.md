@@ -37,7 +37,7 @@ Today no build passes it, so deployed builds use **form login**.
 2. The portal calls the backend:
 
    ```http
-   POST /api/v1/da-services/sso/login
+   POST /v1/da-services/sso/login
    Content-Type: application/json
 
    { "username": "da-agent@services.com", "password": "…", "key": "agent" }
@@ -65,7 +65,7 @@ Today no build passes it, so deployed builds use **form login**.
    }
    ```
 
-4. The portal calls `GET /api/v1/da-services/me` with `Authorization: Bearer <access_token>` and `X-CSRF-Token: <csrf_token>`. The response gives the role, scope and menu the portal shows.
+4. The portal calls `GET /v1/da-services/me` with `Authorization: Bearer <access_token>` and `X-CSRF-Token: <csrf_token>`. The response gives the role, scope and menu the portal shows.
 5. The token pair is kept in the auth store (`localStorage` key `oan-auth`). Every API call then sends it as `Authorization: Bearer …` + `X-CSRF-Token`.
 
 ### Session length
@@ -95,7 +95,7 @@ The Super Admin demo accounts in [accounts.ts](src/features/auth/accounts.ts) si
 
 1. `/login` renders [AutoKeycloakLogin.tsx](src/app/(auth)/login/components/AutoKeycloakLogin.tsx), which calls `beginKeycloakLogin()` ([keycloak.ts](src/features/auth/keycloak.ts)) at once.
 2. The host decides which Keycloak flow runs ([loginProvider.ts](src/lib/loginProvider.ts)):
-   - **Host under IAM's cookie domain** (`NEXT_PUBLIC_IAM_COOKIE_DOMAIN`, default `.development.oanstaging.com`): IAM flow. `POST /api/v1/auth/iam/login` returns the Keycloak URL, IAM sets its session cookies, and the `/api/v1` proxy sends them to the backend as Bearer and renews them.
+   - **Host under IAM's cookie domain** (`NEXT_PUBLIC_IAM_COOKIE_DOMAIN`, default `.development.oanstaging.com`): IAM flow. `POST /v1/auth/iam/login` returns the Keycloak URL, IAM sets its session cookies, and the `/v1` proxy sends them to the backend as Bearer and renews them.
    - **Any other host** (e.g. `da-registry-development.oanstaging.com`, `localhost`): direct Keycloak, authorization code + PKCE with the public client `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID` (default `da_registry`) ([oidc.ts](src/lib/oidc.ts)). The token pair is stored and renewed at Keycloak.
 3. Keycloak returns the browser to `/auth/callback` ([KeycloakCallback.tsx](src/app/(auth)/auth/callback/KeycloakCallback.tsx)), which reads `/da-services/me` and opens the dashboard.
 
@@ -113,10 +113,10 @@ The Super Admin demo accounts in [accounts.ts](src/features/auth/accounts.ts) si
 
 | Variable | Purpose |
 |---|---|
-| `API_BASE_URL` | DA Services backend **including its API prefix**; the `/api/v1/*` proxy appends `/v1/...`. Frappe directly: `https://da-backend-development.oanstaging.com/api` (or `http://localhost:8000/api` locally); APISIX gateway (no `/api`): `https://da-services.development.oanstaging.com` |
+| `API_BASE_URL` | DA Services backend **including its API prefix**; the `/v1/*` proxy appends `/v1/...`. Frappe directly: `https://da-backend-development.oanstaging.com/api` (or `http://localhost:8000/api` locally); APISIX gateway (no `/api`): `https://da-services.development.oanstaging.com` |
 | `CROP_SOWN_BASE_URL` | Optional separate backend for Crop Sown routes, written the same way (with its `/api`) |
 
-The proxy is [src/app/api/v1/[...path]/route.ts](src/app/api/v1/[...path]/route.ts). Login routes (`/da-services/sso/login` and others) never get an old session cookie attached as Bearer.
+The proxy is [src/app/v1/[...path]/route.ts](src/app/v1/[...path]/route.ts). Login routes (`/da-services/sso/login` and others) never get an old session cookie attached as Bearer.
 
 ---
 
@@ -126,7 +126,7 @@ The proxy is [src/app/api/v1/[...path]/route.ts](src/app/api/v1/[...path]/route.
 |---|---|
 | [src/features/auth/login.ts](src/features/auth/login.ts) | `login()` posts `{ username, password, key }` to `/da-services/sso/login`, reads the new response shape (`data.user` is an object), and stores `access_token` + `csrf_token` as a Bearer session whose expiry comes from the JWT's `exp` (`toSsoTokens`) |
 | [src/features/auth/session.ts](src/features/auth/session.ts) | A session with no refresh token now ends with the "session expired" popup when its token lapses, instead of failing silently |
-| [src/app/api/v1/[...path]/route.ts](src/app/api/v1/[...path]/route.ts) | `/api/v1/da-services/sso/login` added to the proxy's login routes |
+| [src/app/v1/[...path]/route.ts](src/app/v1/[...path]/route.ts) | `/v1/da-services/sso/login` added to the proxy's login routes |
 | [src/app/(auth)/login/page.tsx](src/app/(auth)/login/page.tsx) | `NEXT_PUBLIC_LOGIN_MODE` chooses form login or SSO |
 | [src/app/(auth)/login/components/AutoKeycloakLogin.tsx](src/app/(auth)/login/components/AutoKeycloakLogin.tsx) | SSO redirect screen, restored so that `sso` mode works |
 | [src/features/auth/me.test.ts](src/features/auth/me.test.ts) | Tests use the real `sso/login` response shape |

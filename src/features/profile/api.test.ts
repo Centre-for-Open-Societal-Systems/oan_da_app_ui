@@ -34,7 +34,7 @@ describe("my profile", () => {
 
     const my = await fetchMyProfile();
 
-    expect(call(0)).toEqual({ url: "/api/v1/da-services/profile/my_profile", method: "GET" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/my_profile", method: "GET" });
     expect(my.profile).toMatchObject({ da_id: "DA-1", internal_record_id: "r-1", qualifications: [], family_members: [] });
     expect(my.pending_requests).toEqual([]);
     expect(my.validation?.is_active).toBe(true);
@@ -45,7 +45,7 @@ describe("my profile", () => {
 
     await expect(fetchProfileDocument("doc 1")).resolves.toMatchObject({ url: "https://files/x" });
 
-    expect(call(0).url).toBe("/api/v1/da-services/profile/documents/doc%201");
+    expect(call(0).url).toBe("/v1/da-services/profile/documents/doc%201");
   });
 
   it("shows the backend's 404 message and a generic text when the registry is not configured", async () => {
@@ -66,7 +66,7 @@ describe("profile change requests", () => {
 
     await submitChangeRequest({ mobile: "+251911000111" }, "New SIM card", "op-1", "DA-1");
 
-    expect(call(0)).toEqual({ url: "/api/v1/da-services/profile/change-requests", method: "POST" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests", method: "POST" });
     expect(sentBody(0)).toEqual({ da_id: "DA-1", changes: { mobile: "+251911000111" }, reason: "New SIM card", client_op_id: "op-1" });
   });
 
@@ -84,8 +84,8 @@ describe("profile change requests", () => {
     await cancelChangeRequest("CR-1");
     await decideChangeRequest("CR-1", "Request changes", "Add the SIM receipt");
 
-    expect(call(0)).toEqual({ url: "/api/v1/da-services/profile/change-requests/CR-1/cancel", method: "POST" });
-    expect(call(1)).toEqual({ url: "/api/v1/da-services/profile/change-requests/CR-1/decide", method: "POST" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/cancel", method: "POST" });
+    expect(call(1)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/decide", method: "POST" });
     expect(sentBody(1)).toEqual({ decision: "Request changes", note: "Add the SIM receipt" });
   });
 });
@@ -96,7 +96,7 @@ describe("farmer updates and links", () => {
 
     await updateFarmer("FRM-1", { household_size: 6 }, "op-2");
 
-    expect(call(0)).toEqual({ url: "/api/v1/da-services/farmers/FRM-1", method: "PATCH" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/farmers/FRM-1", method: "PATCH" });
     expect(sentBody(0)).toEqual({ household_size: 6, client_op_id: "op-2" });
   });
 
@@ -111,7 +111,7 @@ describe("farmer updates and links", () => {
 
     await retryFarmerUpdate("E-1");
 
-    expect(call(0)).toEqual({ url: "/api/v1/da-services/farmers/updates/E-1/retry", method: "POST" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/farmers/updates/E-1/retry", method: "POST" });
   });
 
   it("lists and creates farmer links", async () => {
@@ -123,7 +123,7 @@ describe("farmer updates and links", () => {
 
     const query = new URL(call(0).url, "http://x").searchParams;
     expect(Object.fromEntries(query)).toEqual({ da_id: "DA-000001", is_active: "1" });
-    expect(call(1)).toEqual({ url: "/api/v1/da-services/farmer-links", method: "POST" });
+    expect(call(1)).toEqual({ url: "/v1/da-services/farmer-links", method: "POST" });
     expect(sentBody(1)).toEqual({ da_id: "DA-000001", farmer_id: "FRM-1", client_op_id: "op-3" });
   });
 });
@@ -135,7 +135,7 @@ describe("retryGrievanceSync", () => {
     await retryGrievanceSync("grievance.submit");
     await retryGrievanceSync();
 
-    expect(call(0).url).toBe("/api/v1/da-services/grievances/sync/retry");
+    expect(call(0).url).toBe("/v1/da-services/grievances/sync/retry");
     expect(sentBody(0)).toEqual({ event_name: "grievance.submit" });
     expect(sentBody(1)).toEqual({});
   });

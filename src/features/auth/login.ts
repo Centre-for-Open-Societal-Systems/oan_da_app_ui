@@ -19,7 +19,7 @@ const FALLBACK_ROLE: Role = "DA";
 
 export const NO_ASSIGNMENT_MESSAGE = "Your account has no active role assignment yet. Contact your administrator.";
 
-/** POST /api/v1/da-services/sso/login: the backend signs the user in at IAM / Keycloak with these credentials. */
+/** POST /v1/da-services/sso/login: the backend signs the user in at IAM / Keycloak with these credentials. */
 export const SSO_LOGIN_PATH = "/da-services/sso/login";
 /** IAM login option the backend signs in through (the `OAN IAM Service` row). */
 const SSO_LOGIN_KEY = process.env.NEXT_PUBLIC_IAM_LOGIN_KEY || "agent";
@@ -34,7 +34,7 @@ export interface SsoLoginUser {
   roles: string[];
 }
 
-/** Successful POST /api/v1/da-services/sso/login. */
+/** Successful POST /v1/da-services/sso/login. */
 export interface SsoLoginResponse {
   data: {
     /** Keycloak (staff realm) access token; sent as Bearer on every call. */
@@ -67,7 +67,7 @@ function ssoUser({ user, login_email, first_name, last_name }: SsoLoginUser): Au
 }
 
 /**
- * Username and password sign-in: the backend signs the user in at IAM / Keycloak (POST /api/v1/da-services/sso/login)
+ * Username and password sign-in: the backend signs the user in at IAM / Keycloak (POST /v1/da-services/sso/login)
  * and returns the access token, then GET /da-services/me with that token gives the name, role and scope the portal shows.
  * Wrong credentials come back as ApiError 401. An account /me refuses (no active RBAC assignment) comes back as 403.
  */

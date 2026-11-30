@@ -1,4 +1,4 @@
-// Thin fetch wrapper for the backend. Requests go to this app's /api/v1, which next.config proxies to the
+// Thin fetch wrapper for the backend. Requests go to this app's /v1, which next.config proxies to the
 // backend, so the browser never makes a cross-origin call.
 import { readCookie } from "@/lib/cookies";
 
@@ -43,7 +43,7 @@ export function currentCsrfToken(): string | undefined {
   return csrfProvider() ?? readCookie("X-CSRF-Token") ?? undefined;
 }
 
-export async function apiRequest<T>(path: string, { method = "GET", body, accessToken, csrfToken, prefix = "/api/v1" }: ApiRequest = {}): Promise<T> {
+export async function apiRequest<T>(path: string, { method = "GET", body, accessToken, csrfToken, prefix = "/v1" }: ApiRequest = {}): Promise<T> {
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const headers: Record<string, string> = { Accept: "application/json" };
   // A FormData body sets its own multipart Content-Type, boundary included.

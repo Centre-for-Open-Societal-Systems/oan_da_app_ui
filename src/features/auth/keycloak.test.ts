@@ -52,7 +52,7 @@ describe("completeKeycloakLogin", () => {
     expect(result.role).toBe("DA");
     expect(result.profile?.location?.woreda?.id).toBe("ET010108");
     expect(result.tokens).toEqual(IAM_SESSION);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/me");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/me");
     expect(headersOf(0).Authorization).toBeUndefined();
   });
 
@@ -64,7 +64,7 @@ describe("completeKeycloakLogin", () => {
 
     const result = await completeKeycloakLogin(new URLSearchParams({ state: "s1" }));
     expect(result).toMatchObject({ user: { id: "iam-user", name: "DA Agent", email: "da-agent@services.com" }, role: "DA", tokens: IAM_SESSION });
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/auth/me");
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/auth/me");
   });
 
   it("fails with a 401 when no IAM cookie reached the portal", async () => {
@@ -89,7 +89,7 @@ describe("an IAM session", () => {
     signedIn();
     fetchMock.mockResolvedValueOnce(json({ ok: true }));
     await expect(authRequest("/da-services/farmers")).resolves.toEqual({ ok: true });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers");
     expect(headersOf(0).Authorization).toBeUndefined();
   });
 
@@ -139,7 +139,7 @@ describe("direct Keycloak (OIDC) on hosts outside IAM's cookie domain", () => {
     fetchMock.mockResolvedValueOnce(json({ data: { redirect_url: `${KC}/auth?response_type=code&state=s1&client_id=staff-portal` } }));
     try {
       const url = await begin();
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/auth/iam/login");
+      expect(fetchMock.mock.calls[0][0]).toBe("/v1/auth/iam/login");
       expect(url.searchParams.get("client_id")).toBe("staff-portal");
     } finally {
       location.hostname = "da-registry-development.oanstaging.com";
@@ -153,7 +153,7 @@ describe("direct Keycloak (OIDC) on hosts outside IAM's cookie domain", () => {
     const result = await completeKeycloakLogin(new URLSearchParams({ code: "c1", state }));
     expect(fetchMock.mock.calls[0][0]).toBe(`${KC}/token`);
     expect(Object.fromEntries(new URLSearchParams(String(fetchMock.mock.calls[0][1]?.body)))).toMatchObject({ grant_type: "authorization_code", client_id: "da_registry", code: "c1", redirect_uri: `${ORIGIN}/auth/callback` });
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/da-services/me");
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/me");
     expect(headersOf(1).Authorization).toBe(`Bearer ${TOKEN}`);
     expect(result).toMatchObject({ role: "DA", tokens: { accessToken: TOKEN, refreshToken: "kc-refresh", provider: "oidc" } });
   });

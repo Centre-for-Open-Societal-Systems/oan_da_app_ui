@@ -88,14 +88,14 @@ describe("farmer calls", () => {
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { api_version: "v1", number_of_items: 26, number_of_pages: 3 } }));
 
     await expect(listFarmers({ searchText: "Signoff", page: 2, pageSize: 10 })).resolves.toEqual({ items: [row], total: 26, totalPages: 3 });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers?search_text=Signoff&current_page=2&page_size=10");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=Signoff&current_page=2&page_size=10");
   });
 
   it("sends an empty search text when the search box is empty", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
 
     await expect(listFarmers({ searchText: "  " })).resolves.toEqual({ items: [], total: 0, totalPages: 0 });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers?search_text=&current_page=1&page_size=50");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=&current_page=1&page_size=50");
   });
 
   it("reads the details, visits and land details of one farmer", async () => {
@@ -110,9 +110,9 @@ describe("farmer calls", () => {
     await expect(fetchFarmerLandDetails(UUID)).resolves.toEqual([plot]);
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      `/api/v1/da-services/farmers/${UUID}/details`,
-      "/api/v1/da-services/farmers/FR-675618129549/visits?limit=50&start=0",
-      `/api/v1/da-services/farmers/${UUID}/land_details`,
+      `/v1/da-services/farmers/${UUID}/details`,
+      "/v1/da-services/farmers/FR-675618129549/visits?limit=50&start=0",
+      `/v1/da-services/farmers/${UUID}/land_details`,
     ]);
   });
 
@@ -122,7 +122,7 @@ describe("farmer calls", () => {
 
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { number_of_items: 1, number_of_pages: 1 } }));
     await expect(resolveFarmerInternalId("FR-821910965037")).resolves.toBe(row.internal_record_id);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers?search_text=FR-821910965037&current_page=1&page_size=5");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=FR-821910965037&current_page=1&page_size=5");
 
     fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
     await expect(resolveFarmerInternalId("FR-000")).rejects.toMatchObject({ status: 404 });
@@ -133,7 +133,7 @@ describe("farmer calls", () => {
     fetchMock.mockResolvedValueOnce(json({ data: { livestock: animals } }));
 
     await expect(fetchFarmerLivestock("FR-512145929324")).resolves.toEqual(animals);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/farmers/FR-512145929324/livestock");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers/FR-512145929324/livestock");
   });
 });
 

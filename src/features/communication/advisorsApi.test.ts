@@ -35,7 +35,7 @@ describe("advisors API", () => {
   it("lists the directory and formats the update time", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: [ROW, { ...ROW, id: "ADV-0008", updated_at: null }] }));
     const rows = await listAdvisors();
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/advisors?limit=500");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/advisors?limit=500");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual({
       id: "ADV-0007",
@@ -61,7 +61,7 @@ describe("advisors API", () => {
   it("reads one advisor by id", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: ROW }));
     const advisor = await fetchAdvisor("ADV 7/x");
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/advisors/ADV%207%2Fx");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/advisors/ADV%207%2Fx");
     expect(advisor.name).toBe("Dr. Hanna Girma");
   });
 
@@ -70,7 +70,7 @@ describe("advisors API", () => {
     const input = { name: ROW.name, expertise: "Agronomy" as const, unit: ROW.unit, region: ROW.region, woreda: ROW.woreda, phone: ROW.phone, email: ROW.email, status: "Active" as const, availability: "" };
     const saved = await createAdvisor(input);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/advisors");
+    expect(url).toBe("/v1/da-services/advisors");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual(input);
     expect(saved.id).toBe("ADV-0007");
