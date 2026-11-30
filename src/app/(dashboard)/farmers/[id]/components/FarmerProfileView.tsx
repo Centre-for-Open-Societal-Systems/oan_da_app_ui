@@ -113,8 +113,9 @@ function FarmerProfile({ id }: { id: string }) {
         const ids = { internalId, code: details.functional_record_id || id };
         if (!current) return;
         setLoaded({ source: "api", details, ids });
-        // The tab the profile opens on loads straight away.
+        // The tab the profile opens on loads straight away, and the visits too: the Visits and Last visit cards read them.
         loadTab(ids, DEFAULT_PROFILE_TAB);
+        loadTab(ids, "Visit history");
       } catch (err) {
         if (current) setLoaded({ source: "error", reason: describeFarmerError(err) });
       }

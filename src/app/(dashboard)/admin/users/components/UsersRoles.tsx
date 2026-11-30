@@ -144,13 +144,13 @@ export function UsersRoles() {
 
   const roleOptions = optionsOf(users.map((u) => u.role), ROLES, (r) => ROLE_LABELS[r as Role]);
   const activeOptions = optionsOf(users.map(activeLabel), ["Active", "Inactive"]);
-  // Scope options: the Regions (and the Woredas of the user's own area) from the geo Master Data, then those the rows hold.
+  // Scope options: the Regions (and the Woredas of the user's own area) from the geo Master Data only.
   const apiRegions = useScopeAreas("region") ?? [];
   const apiWoredas = useScopeAreas("woreda") ?? [];
   const apiAreaNames = Object.fromEntries([...apiRegions, ...apiWoredas].map((a) => [a.code, a.name]));
   const scopeOptionText = (code: string) => (apiAreaNames[code] && !areaNames[code] ? `${apiAreaNames[code]} (${code})` : scopeText(code));
-  const regionOptions = optionsOf(users.map((u) => u.regionScope), [...new Set([...apiRegions.map((a) => a.code), ...users.map((u) => u.regionScope).filter(Boolean)])], scopeOptionText);
-  const scopeOptions = optionsOf(users.map((u) => u.woredaScope), [...new Set([...apiWoredas.map((a) => a.code), ...users.map((u) => u.woredaScope).filter(Boolean)])], scopeOptionText);
+  const regionOptions = optionsOf(users.map((u) => u.regionScope), apiRegions.map((a) => a.code), scopeOptionText);
+  const scopeOptions = optionsOf(users.map((u) => u.woredaScope), apiWoredas.map((a) => a.code), scopeOptionText);
   const filterFields: FilterFieldConfig[] = [
     { key: "role", label: "Role", allLabel: "All roles", placeholder: "All Roles", options: roleOptions },
     { key: "active", label: "Active", allLabel: "All users", placeholder: "All", options: activeOptions },

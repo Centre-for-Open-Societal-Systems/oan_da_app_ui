@@ -157,6 +157,17 @@ export async function fetchAgentRecord(daId: string): Promise<ApiAgent> {
   return (await authRequest<{ data: ApiAgent }>(`/da-services/agents/${encodeURIComponent(daId)}`)).data;
 }
 
+/**
+ * The Frappe User to plan a visit or gathering for, on a DA's behalf: the portal User bound to the DA ("user" on GET
+ * /agents rows), else the registry email. When the row has neither, the DA's own record (GET /agents/{da_id}) is read.
+ * Null when the DA has no portal User and no email.
+ */
+export async function agentEmail(agent: Pick<ApiAgent, "da_id" | "email" | "user">): Promise<string | null> {
+  if (agent.user || agent.email) return agent.user || agent.email || null;
+  const record = await fetchAgentRecord(agent.da_id);
+  return record.user || record.email || null;
+}
+
 const ACTIVE_STATUSES: readonly ActiveStatus[] = ["Active", "On-leave", "Separated", "Unassigned"];
 const FAYDA_STATUSES: readonly FaydaStatus[] = ["Verified", "Pending", "Mismatch"];
 const APPROVAL_STATUSES: readonly ApprovalStatus[] = ["Draft", "Awaiting review", "Changes requested", "Approved", "Published", "Rejected"];

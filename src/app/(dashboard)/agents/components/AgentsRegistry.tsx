@@ -15,7 +15,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, BulkImportsPanel, apiAgentToAgent, describeAgentError, fetchTodayAttendance, importStatusLabel, listMyTeam, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, importStatusLabel, listMyTeam, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
@@ -105,8 +105,6 @@ export function AgentsRegistry() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  /** Bumped after each import so the imports and exceptions panels below reload. */
-  const [importsVersion, setImportsVersion] = useState(0);
 
   // One request per pause in typing, not per key press.
   useEffect(() => {
@@ -438,9 +436,6 @@ export function AgentsRegistry() {
         />
       </Card>
 
-      {/* What this portal sent to the registry and what the registry refused; reloads after an import. */}
-      {!isDA && <BulkImportsPanel refreshKey={importsVersion} />}
-
       {/* §4.1 Intake — bulk import is one of only two entry paths (no manual Add DA). */}
       <ImportAgentsModal
         isOpen={importOpen}
@@ -448,7 +443,6 @@ export function AgentsRegistry() {
         onImported={(imported) => {
           setNotice(importNotice(imported));
           setAttempt((n) => n + 1);
-          setImportsVersion((n) => n + 1);
         }}
       />
     </>

@@ -16,9 +16,11 @@ interface ManualEntryStepsProps {
 
 export function ManualEntrySteps({ form, errors, setField }: ManualEntryStepsProps) {
   // Woreda and Kebele: the user's own area from the geo Master Data (get_master_data).
+  const woredas = useScopeAreaNames("woreda");
+  const kebeles = useScopeAreaNames("kebele");
   const areaOptions: Partial<Record<keyof ManualForm, string[]>> = {
-    woreda: useScopeAreaNames("woreda", [form.woreda]),
-    kebele: useScopeAreaNames("kebele", [form.kebele]),
+    woreda: [...new Set([...woredas, form.woreda].filter(Boolean))],
+    kebele: [...new Set([...kebeles, form.kebele].filter(Boolean))],
   };
   return (
     <>

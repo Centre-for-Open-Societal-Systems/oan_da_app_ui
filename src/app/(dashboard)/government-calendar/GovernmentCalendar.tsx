@@ -140,8 +140,8 @@ function AddDateModal({ region, regions, woredas, onClose, onAdd }: { region: st
 export function GovernmentCalendar() {
   const [year, setYear] = useState(LEAVE_YEARS[0]);
   // The Federal base, then every Region from the geo Master Data; local closures pick one of the user's Woredas.
-  const regions = [FEDERAL, ...useScopeAreaNames("region", [])];
-  const woredas = useScopeAreaNames("woreda", []);
+  const regions = [FEDERAL, ...useScopeAreaNames("region")];
+  const woredas = useScopeAreaNames("woreda");
   const [region, setRegion] = useState(FEDERAL);
   const [rows, setRows] = useState(ROWS);
   const [isAdding, setIsAdding] = useState(false);

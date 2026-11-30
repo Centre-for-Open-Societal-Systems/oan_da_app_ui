@@ -63,8 +63,8 @@ export function AdvisorDirectory({
 
   const expertiseOptions = optionsOf(advisors.map((a) => a.expertise));
   // Region and Woreda options: the areas of the user's own area from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region", advisors.map((a) => a.region));
-  const woredaNames = useScopeAreaNames("woreda", advisors.map((a) => a.woreda));
+  const regionNames = useScopeAreaNames("region");
+  const woredaNames = useScopeAreaNames("woreda");
   const regionOptions = areaFilterOptions(advisors.map((a) => a.region), regionNames);
   const woredaOptions = areaFilterOptions(advisors.map((a) => a.woreda), woredaNames);
   const filterFields: FilterFieldConfig[] = [

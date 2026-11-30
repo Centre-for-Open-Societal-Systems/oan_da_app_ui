@@ -35,7 +35,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AreaPicker, EMPTY_AREA, useAreaNames, useGeoChildren, useScopeKebeles, type AreaSelection } from "@/features/geo";
+import { AreaPicker, EMPTY_AREA, useAreaNames, useScopeKebeles, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
 const SEGMENT_STYLE: Partial<Record<PillTone, { card: string; tile: string; count: string }>> = {
@@ -254,16 +254,15 @@ export function BeneficiariesWorkspace() {
 
   // Filter options for the table's columns, with values from the APIs rather than only those in the rows: every farmer
   // of GET /farmers, and every Kebele from the geo Master Data (get_master_data, field_name=kebele) of the user's Woreda
-  // (DA, Supervisor) or Zone (Executive), together with every Kebele of the Woredas the rows sit in (all an Admin gets).
+  // (DA, Supervisor) or Zone (Executive); never the table's values.
   const farmerOptions = optionsOf(rows.map((b) => b.name), [...new Set([...(farmers ?? []).map((f) => f.name), ...rows.map((b) => b.name)])].sort((a, b) => a.localeCompare(b)));
   const scopeKebeles = useScopeKebeles();
-  const rowWoredaKebeles = useGeoChildren("kebele", rows.map((b) => b.woredaCode));
-  const apiKebeles = [...(scopeKebeles ?? []), ...(rowWoredaKebeles ?? [])];
+  const apiKebeles = scopeKebeles ?? [];
   const rowKebeleNames = useAreaNames(rows.map((b) => b.kebeleCode));
   const kebeleNames: Record<string, string> = { ...rowKebeleNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
   const kebeleOptions = optionsOf(
     rows.map((b) => b.kebeleCode),
-    [...new Set([...apiKebeles.map((k) => k.code), ...rows.map((b) => b.kebeleCode)])],
+    [...new Set(apiKebeles.map((k) => k.code))],
     (code) => kebeleNames[code] ?? code,
   );
   const segmentOptions = optionsOf(rows.map((b) => b.segment), segmentList.map((s) => s.name), titleOf);
