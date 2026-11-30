@@ -12,9 +12,6 @@ export const KB_STATUS_TONE: Record<KbStatus, PillTone> = { Draft: "amber", Publ
 /** Language codes the API uses on `languages[].language`. */
 export const KB_LANGUAGES = { en: "EN", am: "አማ" } as const;
 
-/** Fallback categories, used until (or if) GET /knowledge-base/categories answers. See listKbCategories. */
-export const KB_CATEGORIES = ["Crop Production", "Pest & Disease", "Livestock", "Soil & Water", "Markets & Credit"] as const;
-
 /**
  * Who may create, edit and archive articles and videos. The Communications Officer manages them like the Admin, but the
  * backend still treats that role as read only (knowledge_base/common.py on develop), so their saves get a 403 until it does.
@@ -185,8 +182,8 @@ function categoryLabel(row: unknown): string | null {
 let categoriesCache: Promise<string[]> | null = null;
 /**
  * Category names from GET /da-services/knowledge-base/categories, read once per page. Rows may be strings or objects
- * (category_name / name / label …); inactive rows (`is_active` / `enabled` false) are skipped. Falls back to
- * KB_CATEGORIES when the call fails or returns nothing.
+ * (category_name / name / label …); inactive rows (`is_active` / `enabled` false) are skipped. No hardcoded list:
+ * when the call fails or returns nothing there are no categories (only "All" shows).
  */
 export function listKbCategories(): Promise<string[]> {
   if (!categoriesCache) {
@@ -199,11 +196,11 @@ export function listKbCategories(): Promise<string[]> {
         const order = (r: unknown) => (r && typeof r === "object" && typeof (r as { sort_order?: unknown }).sort_order === "number" ? (r as { sort_order: number }).sort_order : Number.MAX_SAFE_INTEGER);
         const sorted = [...active].sort((a, b) => order(a) - order(b));
         const names = Array.from(new Set(sorted.map(categoryLabel).filter((n): n is string => !!n)));
-        return names.length ? names : [...KB_CATEGORIES];
+        return names;
       })
       .catch(() => {
         categoriesCache = null;
-        return [...KB_CATEGORIES];
+        return [];
       });
   }
   return categoriesCache;

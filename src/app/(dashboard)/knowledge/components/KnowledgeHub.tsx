@@ -13,7 +13,6 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
-  KB_CATEGORIES,
   KB_LANGUAGES,
   KB_STATUSES,
   KB_STATUS_TONE,
@@ -109,8 +108,8 @@ export function KnowledgeHub() {
   /** Video open in the edit form (full record from GET /videos/{id}). */
   const [editingVideo, setEditingVideo] = useState<KbVideo | null>(null);
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
-  /** Category tabs: GET /knowledge-base/categories, the fallback list until it answers. */
-  const [categories, setCategories] = useState<string[]>([...KB_CATEGORIES]);
+  /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
+  const [categories, setCategories] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
     listKbCategories().then((c) => live && setCategories(c));
