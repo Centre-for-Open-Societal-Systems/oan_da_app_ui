@@ -86,8 +86,8 @@ export function AgentsRegistry() {
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
   const canImport = role === "Admin";
   const isDA = role === "DA";
-  // The Supervisor's My Teams shows each DA's check-in and check-out time today.
-  const showAttendance = role === "Supervisor";
+  // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
+  const showAttendance = role === "Supervisor" || role === "Admin";
   const myDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
