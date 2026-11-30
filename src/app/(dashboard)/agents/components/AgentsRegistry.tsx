@@ -166,7 +166,8 @@ export function AgentsRegistry() {
   // The backend has already applied the filters.
   const rows = source;
 
-  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA).
+  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA). For the Admin this is up to
+  // a page size (50) of calls per page change across the whole registry; a batch endpoint is asked of the backend.
   const [attendance, setAttendance] = useState<AttendanceMap>({});
   useEffect(() => {
     if (!showAttendance || rows.length === 0) return;

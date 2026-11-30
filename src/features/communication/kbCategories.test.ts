@@ -15,7 +15,7 @@ beforeEach(() => {
   resetKbCategories();
 });
 
-describe("KB categories (PR #137)", () => {
+describe("KB categories by category_id", () => {
   it("lists every category for the table, or only the enabled ones when asked", async () => {
     authRequest.mockResolvedValue({ data: rows });
     await listKbCategoryRows();

@@ -72,10 +72,11 @@ export const CATEGORY_TAG_MAP: Record<string, CategoryConfig> = {
   },
 };
 
-/** An item's category: it holds the category_id (KB-CAT-00001), shown as the category's label. */
-export function CategoryTag({ category: categoryId, className }: { category: string; className?: string }) {
-  const labelOf = useKbCategoryLabels();
-  const category = labelOf(categoryId);
+/**
+ * An item's category, given by its label: items hold the category_id (KB-CAT-00001), so the page maps it once with
+ * useKbCategoryLabels and passes the label in.
+ */
+export function CategoryTag({ label: category, className }: { label: string; className?: string }) {
   const norm = category.toLowerCase().trim();
   const config = CATEGORY_TAG_MAP[norm] ?? {
     icon: "🏷️",
@@ -155,7 +156,7 @@ export function KnowledgeHub() {
   const loading = !current || current.key !== key;
   const error = !loading && "error" in current ? current.error : null;
 
-  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a)) : []), [articles, query]);
+  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel]);
   const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
@@ -370,6 +371,7 @@ export function KnowledgeHub() {
                 <VideoCard
                   key={v.name}
                   video={v}
+                  categoryLabel={categoryLabel(v.category)}
                   showStatus={canCreate}
                   onEdit={canCreate ? () => editVideo(v) : undefined}
                   onArchive={canCreate ? () => setArchiving(v) : undefined}
@@ -435,7 +437,7 @@ export function KnowledgeHub() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <CategoryTag category={v.category} />
+                          <CategoryTag label={categoryLabel(v.category)} />
                         </td>
                         <td className="px-4 py-3 text-[13px] text-slate-600">
                           {v.source || "YouTube"}
@@ -503,7 +505,7 @@ export function KnowledgeHub() {
                 {/* Top Badges */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <CategoryTag category={a.category} />
+                    <CategoryTag label={categoryLabel(a.category)} />
                     {canCreate && a.status !== "Published" && (
                       <Pill tone={KB_STATUS_TONE[a.status]} className="text-[12px] px-2.5 py-0.5">{a.status}</Pill>
                     )}
@@ -589,7 +591,7 @@ export function KnowledgeHub() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <CategoryTag category={a.category} />
+                        <CategoryTag label={categoryLabel(a.category)} />
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap text-[13px] text-ink-soft">
                         {a.languages?.includes(KB_LANGUAGES.am) ? "EN · አማ" : "EN"}
@@ -656,7 +658,7 @@ export function KnowledgeHub() {
   );
 }
 
-function VideoCard({ video: v, showStatus, onEdit, onArchive }: { video: KbVideo; showStatus: boolean; onEdit?: () => void; onArchive?: () => void }) {
+function VideoCard({ video: v, categoryLabel, showStatus, onEdit, onArchive }: { video: KbVideo; categoryLabel: string; showStatus: boolean; onEdit?: () => void; onArchive?: () => void }) {
   const thumb = youtubeThumbnail(v);
   return (
     <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-line bg-white shadow-xs transition-all duration-300 hover:border-brand-border hover:shadow-md">
@@ -668,7 +670,7 @@ function VideoCard({ video: v, showStatus, onEdit, onArchive }: { video: KbVideo
         )}
         <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
         <span className="absolute left-3 top-3 flex gap-1.5">
-          <CategoryTag category={v.category} className="shadow-xs backdrop-blur" />
+          <CategoryTag label={categoryLabel} className="shadow-xs backdrop-blur" />
           {showStatus && v.status !== "Published" && <span className="rounded-full bg-white/95 px-2.5 py-1 text-[11.5px] font-semibold text-amber-700 shadow-xs backdrop-blur">{v.status}</span>}
         </span>
         <span className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-red-600 shadow-md backdrop-blur transition-all duration-300 group-hover:scale-110 group-hover:bg-red-600 group-hover:text-white">

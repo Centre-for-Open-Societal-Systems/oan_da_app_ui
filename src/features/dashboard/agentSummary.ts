@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { ApiError } from "@/lib/api";
 import { fetchMyProfile } from "@/features/profile";
 
 /** GET /v1/da-services/dashboard/summary: the signed-in DA's visits, tasks and sync health for a date range. */
@@ -53,12 +54,16 @@ export async function fetchTodayPlan(date: string): Promise<TodayItem[]> {
   try {
     return await read({ date });
   } catch (err) {
-    // TEMPORARY: a backend older than PR #136 (develop, 2026-11-30) still answers "da_id is required". Read the DA's own
-    // DA-ID from my_profile and ask again; the current backend ignores da_id. Remove once every server runs #136.
-    if (!(err instanceof Error) || !/da_id is required/i.test(err.message)) throw err;
+    // TODO(oan_da_app_services#136): remove this fallback once every server runs backend PR #136
+    // (https://github.com/Centre-for-Open-Societal-Systems/oan_da_app_services/pull/136). An older backend answers
+    // 400 VALIDATION_ERROR because it still wants da_id; read the DA's own DA-ID from my_profile and ask once more
+    // (the current backend ignores da_id). If that retry fails too, the first error is shown.
+    if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") throw err;
     const daId = (await fetchMyProfile().catch(() => null))?.profile?.da_id;
     if (!daId) throw err;
-    return read({ date, da_id: String(daId) });
+    return read({ date, da_id: daId }).catch(() => {
+      throw err;
+    });
   }
 }
 
