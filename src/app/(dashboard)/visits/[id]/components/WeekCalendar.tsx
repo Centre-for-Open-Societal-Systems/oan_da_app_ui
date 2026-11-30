@@ -7,6 +7,8 @@ import { plannerVisitsByDate } from "@/features/visits";
 import { isoOf } from "./calendar";
 import { CalendarToolbar } from "./CalendarToolbar";
 import { MonthView } from "./MonthView";
+import { CompleteGatheringButton, type GatheringActions } from "./CompleteGatheringButton";
+import { usePlannerGatherings } from "./usePlannerGatherings";
 import { usePlannerVisits } from "./usePlannerVisits";
 import { useWeekCalendar } from "./useWeekCalendar";
 import { NoVisits, VisitCard } from "./VisitCard";
@@ -15,10 +17,13 @@ import { WeekView } from "./WeekView";
 // The API's maximum for one list call.
 const CALENDAR_LIMIT = 500;
 
-export function WeekCalendar({ daId, reload }: { daId?: string; reload: number }) {
+export function WeekCalendar({ daId, reload, gatherings }: { daId?: string; reload: number; gatherings: GatheringActions }) {
   const c = useWeekCalendar();
-  const { items, error } = usePlannerVisits({ from: c.from, to: c.to, da_id: daId, limit: CALENDAR_LIMIT }, reload);
-  const byDate = useMemo(() => plannerVisitsByDate(items), [items]);
+  const query = { from: c.from, to: c.to, da_id: daId, limit: CALENDAR_LIMIT };
+  const { items, error } = usePlannerVisits(query, reload);
+  // Gatherings sit in the same day columns; a failed gatherings call leaves the visits in place.
+  const { items: gatheringRows, error: gatheringsError } = usePlannerGatherings(query, reload);
+  const byDate = useMemo(() => plannerVisitsByDate(items, gatheringRows), [items, gatheringRows]);
   const visitsOn = (day: number) => byDate[isoOf(day)] ?? [];
   const dayVisits = visitsOn(c.cursor);
 
@@ -27,9 +32,10 @@ export function WeekCalendar({ daId, reload }: { daId?: string; reload: number }
       <CalendarToolbar label={c.label} unit={c.unit} onCurrent={c.onCurrent} onStep={c.step} onToday={c.goToday} view={c.view} onViewChange={c.changeView} />
 
       {error && <div className="px-5 pt-4"><ErrorAlert message={error} /></div>}
+      {gatheringsError && <div className="px-5 pt-4"><ErrorAlert message={gatheringsError} /></div>}
 
       {c.view === "Week" && (
-        <WeekView visitsOn={visitsOn} weekStart={c.weekStart} selectedDay={c.selectedDay} selectedVisit={c.selectedVisit} onSelectDay={c.selectDay} onClearSelection={c.clearSelection} />
+        <WeekView visitsOn={visitsOn} weekStart={c.weekStart} selectedDay={c.selectedDay} selectedVisit={c.selectedVisit} onSelectDay={c.selectDay} onClearSelection={c.clearSelection} gatherings={gatherings} />
       )}
 
       {c.view === "Day" && (
@@ -37,7 +43,21 @@ export function WeekCalendar({ daId, reload }: { daId?: string; reload: number }
           {dayVisits.length === 0 ? (
             <NoVisits />
           ) : (
-            dayVisits.map((v) => <VisitCard key={v.id} visit={v} active={c.selectedVisit === v.id} onClick={() => c.setSelectedVisit(v.id)} />)
+            dayVisits.map((v) => (
+              <div key={v.id} className="flex flex-col gap-1.5">
+                <VisitCard
+                  visit={v}
+                  active={c.selectedVisit === v.id}
+                  onClick={() => {
+                    c.setSelectedVisit(v.id);
+                    if (v.gathering) gatherings.onOpen(v.id);
+                  }}
+                />
+                {v.gathering && v.completable && gatherings.canComplete && (
+                  <CompleteGatheringButton busy={gatherings.completingId === v.id} onClick={() => gatherings.onComplete(v)} className="self-end" />
+                )}
+              </div>
+            ))
           )}
         </div>
       )}

@@ -7,6 +7,8 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Modal } from "@/components/ui/Modal";
 import { Pill } from "@/components/ui/Pill";
 import { Select } from "@/components/ui/Select";
+import { useAreaNames } from "@/features/geo";
+import { useResponseLabels } from "./useResponseLabels";
 import { describeSurveyError, downloadSurveyResponses, getSurveyTemplate, listSurveyResponses, type Parameter, type SurveyResponseRecord } from "@/features/surveys";
 
 const answerText = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(", ") : value) || "—";
@@ -32,7 +34,15 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
   const [exportError, setExportError] = useState<string | null>(null);
   /** The response whose answers are open in the View answers dialog. */
   const [viewing, setViewing] = useState<SurveyResponseRecord | null>(null);
-  const farmerOf = (r: SurveyResponseRecord) => (answerText(r.answers.p2) === "—" ? r.farmer_id : answerText(r.answers.p2));
+  // Older templates kept the Farmer ID as answer p2. In newer ones p2 is a written question ("Service 4"), so it is the
+  // Farmer ID only when the template has questions and p2 is not one of them; otherwise the response's own farmer_id.
+  const p2IsFarmerId = questions.length > 0 && !questions.some((q) => q.id === "p2");
+  // farmer_id and collector_da_id are internal ids: show the Farmer-ID ("FR-…") and the DA's name once they are read.
+  const labels = useResponseLabels(rows.map((r) => r.farmer_id), rows.map((r) => r.collector_da_id));
+  const farmerOf = (r: SurveyResponseRecord) =>
+    p2IsFarmerId && answerText(r.answers.p2) !== "—" ? answerText(r.answers.p2) : (labels.farmers[r.farmer_id]?.farmerId ?? (r.farmer_id || "—"));
+  const farmerNameOf = (r: SurveyResponseRecord) => labels.farmers[r.farmer_id]?.name || null;
+  const collectorOf = (r: SurveyResponseRecord) => (r.collector_da_id ? (labels.collectors[r.collector_da_id] ?? r.collector_da_id) : "—");
 
   useEffect(() => {
     if (given) return;
@@ -70,6 +80,9 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
   const kebeles = distinct(rows.filter((r) => !woreda || r.woreda === woreda).map((r) => r.kebele));
   const visible = rows.filter((r) => (!woreda || r.woreda === woreda) && (!kebele || r.kebele === kebele));
   const filtered = Boolean(woreda || kebele);
+  // Rows carry the Woreda as a geo code ("ET041006"); show its name from the geo Master Data, the code until it loads.
+  const areaNames = useAreaNames(woredas);
+  const woredaName = (code: string | null | undefined) => (code ? areaNames[code] ?? code : "—");
 
   const exportXlsx = async () => {
     setExporting(true);
@@ -96,19 +109,24 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
         key: "farmer_id",
         header: "Farmer ID",
         className: "min-w-[150px] whitespace-nowrap",
-        cell: (r) => <span className="font-semibold text-ink">{farmerOf(r)}</span>,
+        cell: (r) => (
+          <div className="flex flex-col">
+            <span className="font-semibold text-ink">{farmerOf(r)}</span>
+            {farmerNameOf(r) && <span className="text-[12px] text-muted">{farmerNameOf(r)}</span>}
+          </div>
+        ),
       },
       {
         key: "collector",
         header: "Collector DA",
         className: "min-w-[140px] whitespace-nowrap",
-        cell: (r) => <span className="font-mono text-[13px] text-ink">{r.collector_da_id}</span>,
+        cell: (r) => <span className={r.collector_da_id && labels.collectors[r.collector_da_id] ? "text-ink" : "font-mono text-[13px] text-ink"}>{collectorOf(r)}</span>,
       },
       {
         key: "woreda",
         header: "Woreda",
         className: "min-w-[120px] whitespace-nowrap",
-        cell: (r) => <span className="text-ink">{r.woreda ?? "—"}</span>,
+        cell: (r) => <span className="text-ink">{woredaName(r.woreda)}</span>,
       },
       {
         key: "kebele",
@@ -151,7 +169,8 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
         ),
       },
     ],
-    [visible],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- woredaName only changes with areaNames
+    [visible, areaNames, p2IsFarmerId, labels],
   );
 
   return (
@@ -190,7 +209,7 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
             >
               <option value="">All Woredas</option>
               {woredas.map((w) => (
-                <option key={w}>{w}</option>
+                <option key={w} value={w}>{woredaName(w)}</option>
               ))}
             </Select>
             <Select
@@ -260,7 +279,7 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
         isOpen={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title="Survey Response Answers"
-        subtitle={viewing ? `Farmer ${farmerOf(viewing)} · collected by ${viewing.collector_da_id}${viewing.kebele ? ` · ${viewing.kebele}` : ""}` : undefined}
+        subtitle={viewing ? `Farmer ${farmerOf(viewing)} · collected by ${collectorOf(viewing)}${viewing.kebele ? ` · ${viewing.kebele}` : ""}` : undefined}
         size="lg"
         bodyClassName="p-0 max-h-[70vh] overflow-y-auto"
         footer={<Button variant="outline" className="px-5 font-semibold rounded-xl" onClick={() => setViewing(null)}>Close</Button>}
@@ -278,7 +297,7 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
               {viewing.woreda && (
                 <>
                   <span className="text-muted">·</span>
-                  <div>Woreda: <span className="font-semibold text-ink">{viewing.woreda}</span></div>
+                  <div>Woreda: <span className="font-semibold text-ink">{woredaName(viewing.woreda)}</span></div>
                 </>
               )}
             </div>

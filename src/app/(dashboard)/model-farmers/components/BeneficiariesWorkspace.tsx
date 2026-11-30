@@ -388,7 +388,7 @@ export function BeneficiariesWorkspace() {
       {segments?.error ? (
         <Banner tone="error" title="Packages could not be loaded">{segments.error}</Banner>
       ) : segments && segmentList.length === 0 ? (
-        <Banner tone="info">No active packages yet. An administrator adds them as Beneficiary Segments.</Banner>
+        <Banner tone="info">No active packages yet. An administrator creates them in Frappe Desk (Beneficiary Segment).</Banner>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-4">
           {segmentList.map((s, i) => {
