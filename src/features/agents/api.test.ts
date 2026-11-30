@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, listAgents, listMyTeam } from "./api";
+import { agentEmail, apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, listAgents, listMyTeam } from "./api";
 
 const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
@@ -141,5 +141,33 @@ describe("listAgents", () => {
     authRequest.mockResolvedValueOnce({ data: { agents: [], total: 0 } });
     await listAgents({ woreda: "ET04-W01", filters: { woreda: ["ET03-W02"] } });
     expect(new URLSearchParams((authRequest.mock.calls[0][0] as string).split("?")[1]).get("woreda")).toBe("ET03-W02");
+  });
+});
+
+describe("agentEmail", () => {
+  it("uses the list row's portal user first, without another call", async () => {
+    expect(await agentEmail({ da_id: "DA-1", user: "da1@x.et", email: null })).toBe("da1@x.et");
+    expect(authRequest).not.toHaveBeenCalled();
+  });
+
+  it("uses the list row's email when it has one, without another call", async () => {
+    expect(await agentEmail({ da_id: "DA-1", email: "a@x.et" })).toBe("a@x.et");
+    expect(authRequest).not.toHaveBeenCalled();
+  });
+
+  it("reads the DA's own record when the list row has no email (GET /agents rows carry none)", async () => {
+    authRequest.mockResolvedValueOnce({ data: { da_id: "DA-4859106352", email: "yash99@gmail.com" } });
+    expect(await agentEmail({ da_id: "DA-4859106352" })).toBe("yash99@gmail.com");
+    expect(authRequest).toHaveBeenCalledWith("/da-services/agents/DA-4859106352");
+  });
+
+  it("falls back to the record's portal user", async () => {
+    authRequest.mockResolvedValueOnce({ data: { da_id: "DA-3", user: "da3@x.et", email: null } });
+    expect(await agentEmail({ da_id: "DA-3" })).toBe("da3@x.et");
+  });
+
+  it("is null when the record has no user or email either", async () => {
+    authRequest.mockResolvedValueOnce({ data: { da_id: "DA-2", email: null } });
+    expect(await agentEmail({ da_id: "DA-2", email: null })).toBeNull();
   });
 });

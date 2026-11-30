@@ -35,7 +35,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AreaPicker, EMPTY_AREA, useAreaNames, useGeoChildren, useScopeKebeles, type AreaSelection } from "@/features/geo";
+import { AreaPicker, EMPTY_AREA, useAreaNames, useScopeKebeles, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
 const SEGMENT_STYLE: Partial<Record<PillTone, { card: string; tile: string; count: string }>> = {
@@ -150,6 +150,8 @@ export function BeneficiariesWorkspace() {
   const [notice, setNotice] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
   const [reload, setReload] = useState(0);
   const userNames = useUserNames();
+  // Packages are created and switched on or off by an administrator, on their own page.
+  const isAdmin = useAuthStore((s) => s.role) === "Admin";
 
   const [segments, setSegments] = useState<Loaded<ApiSegment[]> | null>(null);
   const [links, setLinks] = useState<Loaded<ApiFarmerBeneficiary[]> | null>(null);
@@ -252,16 +254,15 @@ export function BeneficiariesWorkspace() {
 
   // Filter options for the table's columns, with values from the APIs rather than only those in the rows: every farmer
   // of GET /farmers, and every Kebele from the geo Master Data (get_master_data, field_name=kebele) of the user's Woreda
-  // (DA, Supervisor) or Zone (Executive), together with every Kebele of the Woredas the rows sit in (all an Admin gets).
+  // (DA, Supervisor) or Zone (Executive); never the table's values.
   const farmerOptions = optionsOf(rows.map((b) => b.name), [...new Set([...(farmers ?? []).map((f) => f.name), ...rows.map((b) => b.name)])].sort((a, b) => a.localeCompare(b)));
   const scopeKebeles = useScopeKebeles();
-  const rowWoredaKebeles = useGeoChildren("kebele", rows.map((b) => b.woredaCode));
-  const apiKebeles = [...(scopeKebeles ?? []), ...(rowWoredaKebeles ?? [])];
+  const apiKebeles = scopeKebeles ?? [];
   const rowKebeleNames = useAreaNames(rows.map((b) => b.kebeleCode));
   const kebeleNames: Record<string, string> = { ...rowKebeleNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
   const kebeleOptions = optionsOf(
     rows.map((b) => b.kebeleCode),
-    [...new Set([...apiKebeles.map((k) => k.code), ...rows.map((b) => b.kebeleCode)])],
+    [...new Set(apiKebeles.map((k) => k.code))],
     (code) => kebeleNames[code] ?? code,
   );
   const segmentOptions = optionsOf(rows.map((b) => b.segment), segmentList.map((s) => s.name), titleOf);
@@ -369,6 +370,18 @@ export function BeneficiariesWorkspace() {
         title="Model Farmers"
         description="Packages that link farmers to schemes. Adding a farmer here never changes their Farmer Registry record."
         actions={
+          <>
+          {isAdmin && (
+            <Link
+              href="/model-farmers/packages"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand-green bg-white px-5 text-sm font-semibold text-brand-green shadow-xs transition-colors hover:bg-brand-wash sm:w-auto"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Add Package</span>
+            </Link>
+          )}
           <Button
             variant="brand"
             size="md"
@@ -381,6 +394,7 @@ export function BeneficiariesWorkspace() {
             </svg>
             <span>Add Model Farmer</span>
           </Button>
+          </>
         }
       />
 
@@ -388,7 +402,7 @@ export function BeneficiariesWorkspace() {
       {segments?.error ? (
         <Banner tone="error" title="Packages could not be loaded">{segments.error}</Banner>
       ) : segments && segmentList.length === 0 ? (
-        <Banner tone="info">No active packages yet. An administrator creates them in Frappe Desk (Beneficiary Segment).</Banner>
+        <Banner tone="info">{isAdmin ? "No active packages yet. Use Add Package to create the first one." : "No active packages yet. An administrator creates them."}</Banner>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-4">
           {segmentList.map((s, i) => {

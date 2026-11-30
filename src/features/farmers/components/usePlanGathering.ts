@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ApiAgent } from "@/features/agents";
+import { agentEmail, type ApiAgent } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
 import { todayIso } from "@/lib/utils";
 import type { Farmer } from "../types";
@@ -73,8 +73,18 @@ export function usePlanGathering(initial: Farmer[], { isOfficer, assignee }: { i
     let owner: string;
     if (isOfficer) {
       if (!assignee) return setError("Select the development agent this gathering is for.");
-      if (!assignee.email) return setError(`${assignee.full_name || assignee.da_id} has no email in the DA registry, so the gathering cannot be assigned to them.`);
-      owner = assignee.email;
+      // The DA list carries no email: it is read from the DA's own record.
+      let email: string | null;
+      setSubmitting(true);
+      try {
+        email = await agentEmail(assignee);
+      } catch (err) {
+        return setError(`${assignee.full_name || assignee.da_id}'s registry record could not be read: ${err instanceof Error && err.message ? err.message : "try again."}`);
+      } finally {
+        setSubmitting(false);
+      }
+      if (!email) return setError(`${assignee.full_name || assignee.da_id} has no portal user or email in the DA registry, so the gathering cannot be assigned to them.`);
+      owner = email;
     } else if (user) {
       owner = user;
     } else {

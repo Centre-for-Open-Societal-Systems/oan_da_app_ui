@@ -114,8 +114,8 @@ export function FarmersTable() {
   const loading = loaded === null || loaded.key !== `${searchText}|${page}|${pageSize}`;
   const source = loading ? [] : loaded.rows;
 
-  // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
-  const kebeleNames = useScopeAreaNames("kebele", source.map((f) => f.kebele));
+  // Every Kebele of the user's own area from the geo Master Data (get_master_data), not the table's values.
+  const kebeleNames = useScopeAreaNames("kebele");
   const kebeleOptions = optionsOf(source.map((f) => f.kebele), kebeleNames);
   const statusOptions = optionsOf(source.map((f) => farmerActivity(f.status)), STATUS_ORDER);
   const filterFields: FilterFieldConfig[] = [

@@ -11,6 +11,7 @@ import { DaPicker } from "./DaPicker";
 import { PlanVisitBatchResult } from "./PlanVisitBatchResult";
 import { FarmerPicker } from "./FarmerPicker";
 import { FarmerSearch } from "./FarmerSearch";
+import { SelectedFarmerCard } from "./SelectedFarmerCard";
 import { ADVISORY_VISIT, FORM_ID, MAX_BATCH_FARMERS, type VisitPreset } from "./planVisit";
 import { PlanGatheringFields, PlanGatheringSuccess } from "./PlanGatheringFields";
 import { PlanVisitSuccess } from "./PlanVisitSuccess";
@@ -38,9 +39,11 @@ interface PlanVisitModalProps {
   preset?: VisitPreset;
   /** Adds a "Gathering" tab next to the visit form (the farmers list's "Plan a visit / gathering"). */
   allowGathering?: boolean;
+  /** Only the given farmer(s), with no search or list to add others: Plan visit from the farmer's profile. */
+  lockFarmers?: boolean;
 }
 
-export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan", preset, allowGathering = false }: PlanVisitModalProps) {
+export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan", preset, allowGathering = false, lockFarmers = false }: PlanVisitModalProps) {
   const initial = farmers ?? (farmer ? [farmer] : []);
   const v = usePlanVisit(initial, preset);
   const g = usePlanGathering(initial, { isOfficer: v.isOfficer, assignee: v.assignee });
@@ -187,6 +190,17 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
         }}
       >
         {v.error && <Banner tone="error" title="Visit not saved">{v.error}</Banner>}
+        {lockFarmers && initial.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-[14px] font-medium text-ink">
+              Farmer <span className="text-danger">*</span>
+            </p>
+            <ul className="flex flex-col gap-2">
+              {v.selected.map((f) => <SelectedFarmerCard key={f.id} farmer={f} />)}
+            </ul>
+          </div>
+        ) : (
+        <>
         <FarmerSearch query={v.query} onQueryChange={v.changeQuery} onSearch={v.runSearch} />
         <FarmerPicker
           selected={v.selected}
@@ -202,6 +216,8 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
           onDetailsChange={v.setOverride}
           readCommon={v.commonDetails}
         />
+        </>
+        )}
         <VisitTypePicker value={v.visitType} onChange={v.setVisitType} />
         <VisitDetailsFields selected={v.selected} preset={preset} isSchedule={isSchedule}           locations={v.locations}
           onLocationChange={v.setLocation}

@@ -133,7 +133,7 @@ export function TeamLeave() {
   const oldest = waiting.reduce((max, w) => Math.max(max, w.daysAgo), 0);
 
   // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
-  const kebeleNames = useScopeAreaNames("kebele", rows.map((r) => r.kebele));
+  const kebeleNames = useScopeAreaNames("kebele");
   const kebeleOptions = areaFilterOptions(rows.map((r) => r.kebele), kebeleNames);
   const typeOptions = optionsOf(rows.map((r) => r.type));
   const statusOptions = optionsOf(rows.map((r) => statusOf(r, today).kind));

@@ -10,7 +10,7 @@ import { DateRangeDropdown } from "../../dashboard/components/DateRangeDropdown"
 
 export function SupervisorPerformanceHeader() {
   // Every Region from the geo Master Data; the first one until the user picks.
-  const regions = useScopeAreaNames("region", []);
+  const regions = useScopeAreaNames("region");
   const [picked, setRegion] = useState("");
   const region = picked || regions[0] || "";
 

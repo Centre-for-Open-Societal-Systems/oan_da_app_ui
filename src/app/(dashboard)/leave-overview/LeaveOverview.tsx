@@ -53,7 +53,7 @@ export function LeaveOverview() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Every Region from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region", ROWS.map((r) => r.region));
+  const regionNames = useScopeAreaNames("region");
   const options = {
     region: areaFilterOptions(ROWS.map((r) => r.region), regionNames),
     leaveYear: optionsOf(ROWS.map((r) => r.leaveYear)),

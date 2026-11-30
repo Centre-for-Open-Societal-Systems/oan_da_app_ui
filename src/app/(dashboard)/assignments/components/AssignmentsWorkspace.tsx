@@ -36,7 +36,7 @@ import {
   type AssociationMode,
   type CoverageResponse,
 } from "@/features/assignments";
-import { AreaPicker, areaCodesOf, useAreaNames, useScopeAreaNames, type AreaSelection } from "@/features/geo";
+import { AreaPicker, areaCodesOf, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
 
 const icon = (d: string) => <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
 
@@ -164,11 +164,16 @@ export function AssignmentsWorkspace() {
   const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => pruneKebeles({ ...prev, [key]: next }));
   const setCoverageFilter = (key: keyof CoverageFilters) => (next: Set<string>) => setCoverageFilters((prev) => ({ ...prev, [key]: next }));
 
-  // Kebeles present under the selected woredas, plus the "no kebele yet" bucket.
-  // Kebele and Woreda options: the areas of the user's own area from the geo Master Data, then those the rows hold.
-  const scopeKebeleNames = useScopeAreaNames("kebele", []);
-  const woredaNameList = useScopeAreaNames("woreda", rows.map((r) => r.woreda));
-  const kebelesFor = (woredas: Set<string>) => [...new Set([...(woredas.size === 0 ? scopeKebeleNames : []), ...rows.filter((r) => has(woredas, r.woreda)).map((r) => r.kebele ?? NO_KEBELE)])];
+  // Kebele and Woreda options: the areas of the user's own area from the geo Master Data only (not the table's values).
+  // With Woredas picked, the Kebeles are those Master Data lists under them; plus the "no kebele yet" bucket.
+  const scopeKebeles = useScopeAreas("kebele");
+  const masterWoredas = useScopeAreas("woreda");
+  const woredaNameList = useScopeAreaNames("woreda");
+  const kebelesFor = (woredas: Set<string>) => {
+    const codes = new Set((masterWoredas ?? []).filter((w) => woredas.has(w.name)).map((w) => w.code));
+    const kebeles = (scopeKebeles ?? []).filter((k) => woredas.size === 0 || codes.has(k.parent)).map((k) => k.name);
+    return [...new Set([...kebeles, NO_KEBELE])];
+  };
   const pruneKebeles = (next: AgentFilters): AgentFilters => {
     const allowed = new Set(kebelesFor(next.woreda));
     return { ...next, kebele: new Set([...next.kebele].filter((k) => allowed.has(k))) };
@@ -209,7 +214,7 @@ export function AssignmentsWorkspace() {
     households: k.households,
     coverage: k.coverage,
   }));
-  const coverageWoredaOptions = optionsOf(coverageAll.map((k) => k.woreda), [...new Set([...woredaNameList, ...coverageAll.map((k) => k.woreda)])]);
+  const coverageWoredaOptions = optionsOf(coverageAll.map((k) => k.woreda), woredaNameList);
   const coverageOptions = optionsOf(coverageAll.map((k) => k.coverage), COVERAGE_STATES);
   const coverageFilterFields: FilterFieldConfig[] = [
     { key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: coverageWoredaOptions },

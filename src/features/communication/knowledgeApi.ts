@@ -12,14 +12,14 @@ export const KB_STATUS_TONE: Record<KbStatus, PillTone> = { Draft: "amber", Publ
 /** Language codes the API uses on `languages[].language`. */
 export const KB_LANGUAGES = { en: "EN", am: "አማ" } as const;
 
-/** Fallback categories, used until (or if) GET /knowledge-base/categories answers. See listKbCategories. */
-export const KB_CATEGORIES = ["Crop Production", "Pest & Disease", "Livestock", "Soil & Water", "Markets & Credit"] as const;
-
 /**
  * Who may create, edit and archive articles and videos. The Communications Officer manages them like the Admin, but the
  * backend still treats that role as read only (knowledge_base/common.py on develop), so their saves get a 403 until it does.
  */
 export const canWriteKnowledge = (role: string | null | undefined) => role === "Supervisor" || role === "Executive" || role === "Admin" || role === "CommsOfficer";
+
+/** Who may add KB Categories: the Communications Officer and the Admin (write + create on the KB Category DocType). */
+export const canManageKbCategories = (role: string | null | undefined) => role === "Admin" || role === "CommsOfficer";
 
 export interface KbAudienceScope {
   region?: string | null;
@@ -182,11 +182,63 @@ function categoryLabel(row: unknown): string | null {
   return null;
 }
 
+/** One KB Category, as GET /knowledge-base/categories returns it. `name` is the category_name (autoname). */
+export interface KbCategory {
+  name: string;
+  category_name: string;
+  category_name_am?: string | null;
+  color?: string | null;
+  sort_order?: number | null;
+  /** Frappe Check: 1 shows the category as a tab. Rows without it are enabled (the list returns enabled ones only today). */
+  enabled?: 0 | 1 | boolean | null;
+}
+
+/** A category row reads as enabled unless it says 0 / false. */
+export const isKbCategoryEnabled = (c: Pick<KbCategory, "enabled">) => c.enabled !== 0 && c.enabled !== false;
+
+/** Body of POST /knowledge-base/categories: category_name is required, the rest optional. */
+export interface KbCategoryInput {
+  category_name: string;
+  category_name_am?: string;
+  sort_order?: number;
+  /** 1 = shown as a tab (the DocType's default), 0 = hidden. */
+  enabled?: 0 | 1;
+}
+
+/**
+ * GET /da-services/knowledge-base/categories as rows, read fresh each time. `include_disabled=1` asks for the disabled
+ * ones too (for the Create Category table); the backend returns only enabled rows until it supports that.
+ */
+export async function listKbCategoryRows({ includeDisabled = false }: { includeDisabled?: boolean } = {}): Promise<KbCategory[]> {
+  const res = await authRequest<{ data?: KbCategory[] | null }>(`${BASE}/categories${includeDisabled ? "?include_disabled=1" : ""}`);
+  return res?.data ?? [];
+}
+
+/**
+ * PATCH /da-services/knowledge-base/categories/{name}: change a KB Category, e.g. `{ enabled: 0 }` to hide its tab.
+ * Expected backend contract (not on develop yet).
+ */
+export async function updateKbCategory(name: string, patch: Partial<KbCategoryInput>): Promise<KbCategory | undefined> {
+  const res = await authRequest<{ data?: KbCategory }>(`${BASE}/categories/${encodeURIComponent(name)}`, { method: "PATCH", body: patch });
+  categoriesCache = null;
+  return res?.data;
+}
+
+/**
+ * POST /da-services/knowledge-base/categories: a new KB Category. Expected backend contract (not on develop yet: the
+ * endpoint is GET only today, so this answers 404/405 until it is added).
+ */
+export async function createKbCategory(input: KbCategoryInput): Promise<KbCategory> {
+  const res = await authRequest<{ data: KbCategory }>(`${BASE}/categories`, { method: "POST", body: input });
+  categoriesCache = null;
+  return res.data;
+}
+
 let categoriesCache: Promise<string[]> | null = null;
 /**
  * Category names from GET /da-services/knowledge-base/categories, read once per page. Rows may be strings or objects
- * (category_name / name / label …); inactive rows (`is_active` / `enabled` false) are skipped. Falls back to
- * KB_CATEGORIES when the call fails or returns nothing.
+ * (category_name / name / label …); inactive rows (`is_active` / `enabled` false) are skipped. No hardcoded list:
+ * when the call fails or returns nothing there are no categories (only "All" shows).
  */
 export function listKbCategories(): Promise<string[]> {
   if (!categoriesCache) {
@@ -199,11 +251,11 @@ export function listKbCategories(): Promise<string[]> {
         const order = (r: unknown) => (r && typeof r === "object" && typeof (r as { sort_order?: unknown }).sort_order === "number" ? (r as { sort_order: number }).sort_order : Number.MAX_SAFE_INTEGER);
         const sorted = [...active].sort((a, b) => order(a) - order(b));
         const names = Array.from(new Set(sorted.map(categoryLabel).filter((n): n is string => !!n)));
-        return names.length ? names : [...KB_CATEGORIES];
+        return names;
       })
       .catch(() => {
         categoriesCache = null;
-        return [...KB_CATEGORIES];
+        return [];
       });
   }
   return categoriesCache;

@@ -93,7 +93,7 @@ export function IssueQueue() {
   const statusOptions = optionsOf(issues.map((i) => i.status), STATUSES);
   const assigneeOptions = optionsOf(issues.map((i) => i.assignee), ASSIGNEES);
   // Every Woreda of the user's own area from the geo Master Data, then those the rows hold.
-  const woredaNames = useScopeAreaNames("woreda", issues.map((i) => i.woreda));
+  const woredaNames = useScopeAreaNames("woreda");
   const woredaOptions = optionsOf(issues.map((i) => i.woreda), woredaNames);
   const filterFields: FilterFieldConfig[] = [
     { key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions },

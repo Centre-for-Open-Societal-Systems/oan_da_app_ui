@@ -260,8 +260,8 @@ export function VisitsTable() {
   const source = loading ? [] : loaded.rows;
   const error = loading ? null : loaded.error;
   const agentOptions = optionsOf(source.map((v) => v.agent));
-  // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
-  const kebeleNames = useScopeAreaNames("kebele", source.map((v) => v.kebele));
+  // Every Kebele of the user's own area from the geo Master Data (get_master_data), not the table's values.
+  const kebeleNames = useScopeAreaNames("kebele");
   const kebeleOptions = optionsOf(source.map((v) => v.kebele), kebeleNames);
   const statuses = source.map(visitStatusLabel);
   const statusOptions = optionsOf(statuses, [...STATUS_ORDER.filter((s) => statuses.includes(s)), ...new Set(statuses.filter((s) => !STATUS_ORDER.includes(s)))]);
