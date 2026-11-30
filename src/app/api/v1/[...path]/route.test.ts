@@ -32,7 +32,7 @@ beforeAll(async () => {
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  process.env.API_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.API_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   delete process.env.CROP_SOWN_BASE_URL;
 });
 afterAll(() => server.close());
@@ -123,4 +123,26 @@ it("fills the IAM access token into an empty logout body", async () => {
 it("leaves a logout body that names its own token alone", async () => {
   await POST(new NextRequest("http://localhost:3000/api/v1/auth/logout", { method: "POST", body: '{"refresh_token":"r"}', headers: { "content-type": "application/json", cookie: IAM_COOKIES } }));
   expect(JSON.parse(calls[0].body)).toEqual({ refresh_token: "r" });
+});
+
+it("appends /v1/... to API_BASE_URL as given, so a base without /api (the APISIX gateway) gets /v1/... only", async () => {
+  const withApi = process.env.API_BASE_URL!;
+  process.env.API_BASE_URL = `${withApi.slice(0, -"/api".length)}/`;
+  try {
+    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/me?x=1"));
+    expect(calls[0].url).toBe("/v1/da-services/me?x=1");
+  } finally {
+    process.env.API_BASE_URL = withApi;
+  }
+});
+
+it("sends Crop Sown routes to CROP_SOWN_BASE_URL + /v1/... when it is set", async () => {
+  process.env.CROP_SOWN_BASE_URL = `${process.env.API_BASE_URL!.slice(0, -"/api".length)}/crop`;
+  try {
+    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers/F-1/crops"));
+    await GET(new NextRequest("http://localhost:3000/api/v1/da-services/farmers"));
+    expect(calls.map((c) => c.url)).toEqual(["/crop/v1/da-services/farmers/F-1/crops", "/api/v1/da-services/farmers"]);
+  } finally {
+    delete process.env.CROP_SOWN_BASE_URL;
+  }
 });

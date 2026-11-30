@@ -12,10 +12,10 @@ function backend() {
   } catch {
     // no .env.local
   }
-  return "http://127.0.0.1:8200";
+  return "http://127.0.0.1:8200/api";
 }
 
-const base = `${backend().replace(/\/$/, "")}/api/v1`;
+const base = `${backend().replace(/\/$/, "")}/v1`;
 
 async function call(method, path, { token, body } = {}) {
   const started = Date.now();

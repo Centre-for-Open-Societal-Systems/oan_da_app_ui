@@ -14,8 +14,7 @@ ui:
     # The DA services API through APISIX. Inside oan_dev the name resolves to APISIX (oan-helm,
     # addons/oan-dev-coredns), which serves it with the dev wildcard certificate.
     API_BASE_URL: https://da-services.development.oanstaging.com
-    # APISIX publishes the API without Frappe's /api and puts it back itself.
-    API_PATH_PREFIX: ""
+    # No /api: APISIX publishes the API as /v1/... and puts Frappe's /api back itself.
 
   ingress:
     enabled: true
