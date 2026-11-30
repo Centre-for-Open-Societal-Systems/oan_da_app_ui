@@ -23,8 +23,10 @@ import {
   listKbCategories,
   listKbVideos,
   getKbVideo,
+  useKbCategoryLabels,
   youtubeThumbnail,
   type KbArticleSummary,
+  type KbCategoryOption,
   type KbStatus,
   type KbVideo,
 } from "@/features/communication";
@@ -70,7 +72,11 @@ export const CATEGORY_TAG_MAP: Record<string, CategoryConfig> = {
   },
 };
 
-export function CategoryTag({ category, className }: { category: string; className?: string }) {
+/**
+ * An item's category, given by its label: items hold the category_id (KB-CAT-00001), so the page maps it once with
+ * useKbCategoryLabels and passes the label in.
+ */
+export function CategoryTag({ label: category, className }: { label: string; className?: string }) {
   const norm = category.toLowerCase().trim();
   const config = CATEGORY_TAG_MAP[norm] ?? {
     icon: "🏷️",
@@ -113,7 +119,7 @@ export function KnowledgeHub() {
   const [editingVideo, setEditingVideo] = useState<KbVideo | null>(null);
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
   /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<KbCategoryOption[]>([]);
   // Bumped after a category is added, so the tabs read the list again.
   const [categoriesVersion, setCategoriesVersion] = useState(0);
   useEffect(() => {
@@ -123,6 +129,7 @@ export function KnowledgeHub() {
       live = false;
     };
   }, [categoriesVersion]);
+  const categoryLabel = useKbCategoryLabels(categoriesVersion);
 
   const editVideo = (v: KbVideo) => {
     setActionError(null);
@@ -149,8 +156,8 @@ export function KnowledgeHub() {
   const loading = !current || current.key !== key;
   const error = !loading && "error" in current ? current.error : null;
 
-  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a)) : []), [articles, query]);
-  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, v.category, v.description, v.source)) : []), [videos, query]);
+  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel]);
+  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
   const { pageRows: paginatedArticles, paginationProps: articlePagination } = usePagination(visibleArticles, 10);
@@ -187,15 +194,16 @@ export function KnowledgeHub() {
             aria-label="Category"
             className="flex items-center overflow-x-auto no-scrollbar scroll-smooth border-b border-line bg-white"
           >
-            {["", ...categories].map((c) => {
-              const active = category === c;
+            {[{ id: "", label: "All" }, ...categories].map((c) => {
+              // The tab sends the category_id to the list calls and shows the label.
+              const active = category === c.id;
               return (
                 <button
-                  key={c || "all"}
+                  key={c.id || "all"}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setCategory(c)}
+                  onClick={() => setCategory(c.id)}
                   className={cn(
                     "shrink-0 whitespace-nowrap px-4 sm:px-5 py-3 sm:py-3.5 text-[13px] sm:text-[14px] transition-colors border-b-2",
                     active
@@ -203,7 +211,7 @@ export function KnowledgeHub() {
                       : "border-transparent font-medium text-ink-soft hover:bg-surface hover:text-ink",
                   )}
                 >
-                  {c || "All"}
+                  {c.label}
                 </button>
               );
             })}
@@ -363,6 +371,7 @@ export function KnowledgeHub() {
                 <VideoCard
                   key={v.name}
                   video={v}
+                  categoryLabel={categoryLabel(v.category)}
                   showStatus={canCreate}
                   onEdit={canCreate ? () => editVideo(v) : undefined}
                   onArchive={canCreate ? () => setArchiving(v) : undefined}
@@ -428,7 +437,7 @@ export function KnowledgeHub() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <CategoryTag category={v.category} />
+                          <CategoryTag label={categoryLabel(v.category)} />
                         </td>
                         <td className="px-4 py-3 text-[13px] text-slate-600">
                           {v.source || "YouTube"}
@@ -496,7 +505,7 @@ export function KnowledgeHub() {
                 {/* Top Badges */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <CategoryTag category={a.category} />
+                    <CategoryTag label={categoryLabel(a.category)} />
                     {canCreate && a.status !== "Published" && (
                       <Pill tone={KB_STATUS_TONE[a.status]} className="text-[12px] px-2.5 py-0.5">{a.status}</Pill>
                     )}
@@ -582,7 +591,7 @@ export function KnowledgeHub() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <CategoryTag category={a.category} />
+                        <CategoryTag label={categoryLabel(a.category)} />
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap text-[13px] text-ink-soft">
                         {a.languages?.includes(KB_LANGUAGES.am) ? "EN · አማ" : "EN"}
@@ -649,7 +658,7 @@ export function KnowledgeHub() {
   );
 }
 
-function VideoCard({ video: v, showStatus, onEdit, onArchive }: { video: KbVideo; showStatus: boolean; onEdit?: () => void; onArchive?: () => void }) {
+function VideoCard({ video: v, categoryLabel, showStatus, onEdit, onArchive }: { video: KbVideo; categoryLabel: string; showStatus: boolean; onEdit?: () => void; onArchive?: () => void }) {
   const thumb = youtubeThumbnail(v);
   return (
     <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-line bg-white shadow-xs transition-all duration-300 hover:border-brand-border hover:shadow-md">
@@ -661,7 +670,7 @@ function VideoCard({ video: v, showStatus, onEdit, onArchive }: { video: KbVideo
         )}
         <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
         <span className="absolute left-3 top-3 flex gap-1.5">
-          <CategoryTag category={v.category} className="shadow-xs backdrop-blur" />
+          <CategoryTag label={categoryLabel} className="shadow-xs backdrop-blur" />
           {showStatus && v.status !== "Published" && <span className="rounded-full bg-white/95 px-2.5 py-1 text-[11.5px] font-semibold text-amber-700 shadow-xs backdrop-blur">{v.status}</span>}
         </span>
         <span className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-red-600 shadow-md backdrop-blur transition-all duration-300 group-hover:scale-110 group-hover:bg-red-600 group-hover:text-white">

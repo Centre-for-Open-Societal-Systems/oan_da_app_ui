@@ -86,8 +86,8 @@ export function AgentsRegistry() {
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
   const canImport = role === "Admin";
   const isDA = role === "DA";
-  // The Supervisor's My Teams shows each DA's check-in and check-out time today.
-  const showAttendance = role === "Supervisor";
+  // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
+  const showAttendance = role === "Supervisor" || role === "Admin";
   const myDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -166,7 +166,8 @@ export function AgentsRegistry() {
   // The backend has already applied the filters.
   const rows = source;
 
-  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA).
+  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA). For the Admin this is up to
+  // a page size (50) of calls per page change across the whole registry; a batch endpoint is asked of the backend.
   const [attendance, setAttendance] = useState<AttendanceMap>({});
   useEffect(() => {
     if (!showAttendance || rows.length === 0) return;

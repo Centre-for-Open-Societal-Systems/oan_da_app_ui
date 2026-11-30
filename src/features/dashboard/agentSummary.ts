@@ -1,4 +1,6 @@
 import { authRequest } from "@/features/auth";
+import { ApiError } from "@/lib/api";
+import { fetchMyProfile } from "@/features/profile";
 
 /** GET /v1/da-services/dashboard/summary: the signed-in DA's visits, tasks and sync health for a date range. */
 export interface AgentSummary {
@@ -28,25 +30,41 @@ export async function fetchAgentSummary({ from, to }: DateRange): Promise<AgentS
   return res.data;
 }
 
-/** One row of Today's Plan; visits and tasks come merged, timed rows first in clock order. */
+/** One row of Today's Plan; visits, gatherings and tasks come merged, timed rows first in clock order. */
 export interface TodayItem {
-  kind: "visit" | "task";
+  kind: "visit" | "task" | "gathering";
   id: string;
   /** "08:30"; null for a task with no time. */
   time: string | null;
   title: string;
-  subtitle: string;
-  status: "Upcoming" | "Due today" | "Overdue" | "Done";
+  /** A gathering's purpose, venue or kebele; may be empty. */
+  subtitle: string | null;
+  /** "Cancelled" only on gatherings (Planned, Completed and Cancelled ones are all listed). */
+  status: "Upcoming" | "Due today" | "Overdue" | "Done" | "Cancelled";
   /** Tasks only. */
   priority?: string;
-  /** Backend route for the row, e.g. "/visits/DA-VIS-0001" or "/tasks/DA-TASK-0001". */
+  /** Backend route for the row, e.g. "/visits/DA-VIS-0001", "/gatherings/DA-GTH-0001" or "/tasks/DA-TASK-0001". */
   href: string;
 }
 
-/** GET /v1/da-services/dashboard/today: the signed-in DA's visits and tasks for one day (ISO date). */
+/** GET /v1/da-services/dashboard/today: the signed-in user's visits, gatherings and tasks for one day (ISO date). */
 export async function fetchTodayPlan(date: string): Promise<TodayItem[]> {
-  const res = await authRequest<{ data: { date: string; items: TodayItem[] } }>(`/da-services/dashboard/today?${new URLSearchParams({ date })}`);
-  return res.data.items;
+  const read = (query: Record<string, string>) =>
+    authRequest<{ data: { date: string; items: TodayItem[] } }>(`/da-services/dashboard/today?${new URLSearchParams(query)}`).then((res) => res.data.items);
+  try {
+    return await read({ date });
+  } catch (err) {
+    // TODO(oan_da_app_services#136): remove this fallback once every server runs backend PR #136
+    // (https://github.com/Centre-for-Open-Societal-Systems/oan_da_app_services/pull/136). An older backend answers
+    // 400 VALIDATION_ERROR because it still wants da_id; read the DA's own DA-ID from my_profile and ask once more
+    // (the current backend ignores da_id). If that retry fails too, the first error is shown.
+    if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") throw err;
+    const daId = (await fetchMyProfile().catch(() => null))?.profile?.da_id;
+    if (!daId) throw err;
+    return read({ date, da_id: daId }).catch(() => {
+      throw err;
+    });
+  }
 }
 
 export { todayIso } from "@/lib/utils";

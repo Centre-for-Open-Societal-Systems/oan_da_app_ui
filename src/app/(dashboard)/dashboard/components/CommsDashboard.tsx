@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
 import { Pill } from "@/components/ui/Pill";
 import type { AppNotification } from "@/components/layout/NotificationsPanel";
-import { KB_STATUS_TONE, kbDate, listKbArticles, listKbVideos, type KbArticleSummary, type KbVideo } from "@/features/communication";
+import { KB_STATUS_TONE, kbDate, listKbArticles, listKbVideos, useKbCategoryLabels, type KbArticleSummary, type KbVideo } from "@/features/communication";
 import { listBroadcasts } from "@/features/notifications";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -58,6 +58,8 @@ const Note = ({ children, tone = "muted" }: { children: React.ReactNode; tone?: 
 export function CommsDashboard() {
   const hasSession = useAuthStore((s) => !!s.tokens);
   const [data, setData] = useState<Data | null>(null);
+  // Articles and videos hold the category_id; shown by its label.
+  const categoryLabel = useKbCategoryLabels();
 
   useEffect(() => {
     if (!hasSession) return;
@@ -123,7 +125,7 @@ export function CommsDashboard() {
                     <div className="min-w-0">
                       <p className="truncate text-[14px] font-medium text-ink">{a.title}</p>
                       <p className="mt-0.5 text-[12.5px] text-muted">
-                        {a.category}
+                        {categoryLabel(a.category)}
                         {a.published_on ? ` · ${kbDate(a.published_on)}` : ""}
                       </p>
                     </div>
@@ -182,7 +184,7 @@ export function CommsDashboard() {
                 <div className="min-w-0">
                   <p className="truncate text-[14px] font-medium text-ink">{v.title}</p>
                   <p className="mt-0.5 text-[12.5px] text-muted">
-                    {v.category}
+                    {categoryLabel(v.category)}
                     {v.published_on ? ` · ${kbDate(v.published_on)}` : ""}
                   </p>
                 </div>

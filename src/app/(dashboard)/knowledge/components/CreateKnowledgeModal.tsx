@@ -15,12 +15,14 @@ import {
   createKbVideo,
   htmlToText,
   listKbCategories,
+  useKbCategoryLabels,
   textToHtml,
   updateKbArticle,
   updateKbVideo,
   youtubeId,
   type KbArticle,
   type KbArticleLanguage,
+  type KbCategoryOption,
   type KbStatus,
   type KbVideo,
 } from "@/features/communication";
@@ -76,8 +78,9 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
 
   const [kind, setKind] = useState<KnowledgeKind>(editing?.kind ?? initialKind);
   const [category, setCategory] = useState<string>(item?.category ?? "");
-  /** From GET /knowledge-base/categories (fallback list if it fails); null while loading. */
-  const [categories, setCategories] = useState<string[] | null>(null);
+  /** The enabled categories from GET /knowledge-base/categories; null while loading. The item stores the category_id. */
+  const [categories, setCategories] = useState<KbCategoryOption[] | null>(null);
+  const categoryLabel = useKbCategoryLabels();
   const [publishedOn, setPublishedOn] = useState(item?.published_on?.slice(0, 10) ?? today());
   // New content is published straight away; an edit keeps the item's status (Archive / Restore change it).
   const status: KbStatus = item?.status ?? "Published";
@@ -227,10 +230,11 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Category" htmlFor="kb-cat" required hint={show("category")} hintTone="error">
               <Select id="kb-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
-                {/* An item saved under a category outside the list keeps it as an option. */}
                 <option value="" disabled>{categories === null ? "Loading categories…" : "Select category"}</option>
-                {/* An item saved under a category no longer in the list keeps it as an option. */}
-                {[...(categories ?? []), ...(category && !(categories ?? []).includes(category) ? [category] : [])].map((c) => <option key={c} value={c}>{c}</option>)}
+                {/* The value sent is the category_id; an item saved under a category no longer enabled keeps it as an option. */}
+                {[...(categories ?? []), ...(category && !(categories ?? []).some((c) => c.id === category) ? [{ id: category, label: categoryLabel(category) }] : [])].map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
               </Select>
             </FormField>
             <FormField label="Source" htmlFor="kb-source" hint={editing ? "Saved with the item." : "Your name, from your sign-in."}>

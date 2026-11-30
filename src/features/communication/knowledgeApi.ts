@@ -170,33 +170,31 @@ export async function updateKbVideo(name: string, patch: Partial<KbVideoInput>):
 
 export const setKbVideoStatus = (name: string, status: KbStatus) => updateKbVideo(name, { status });
 
-/** Category label of one row of GET /knowledge-base/categories: a plain string, or an object naming it. */
-function categoryLabel(row: unknown): string | null {
-  if (typeof row === "string") return row.trim() || null;
-  if (!row || typeof row !== "object") return null;
-  const r = row as Record<string, unknown>;
-  for (const key of ["category_name", "category", "label", "title", "name", "value"]) {
-    const v = r[key];
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return null;
-}
-
-/** One KB Category, as GET /knowledge-base/categories returns it. `name` is the category_name (autoname). */
+/**
+ * One KB Category (backend PR #137, docs/knowledge-base-integration.md). `category_id` is the document name and stable
+ * key (KB-CAT-00001; categories made before the autoname change keep their old name). `category_name` is the unique
+ * label people read. Articles and videos store the `category_id` in their `category`.
+ */
 export interface KbCategory {
-  name: string;
+  category_id: string;
   category_name: string;
   category_name_am?: string | null;
   color?: string | null;
   sort_order?: number | null;
-  /** Frappe Check: 1 shows the category as a tab. Rows without it are enabled (the list returns enabled ones only today). */
+  /** Frappe Check: 1 shows the category as a tab. */
   enabled?: 0 | 1 | boolean | null;
 }
 
 /** A category row reads as enabled unless it says 0 / false. */
 export const isKbCategoryEnabled = (c: Pick<KbCategory, "enabled">) => c.enabled !== 0 && c.enabled !== false;
 
-/** Body of POST /knowledge-base/categories: category_name is required, the rest optional. */
+/** A category as a tab / dropdown option: `id` is sent to the API (category_id), `label` is shown. */
+export interface KbCategoryOption {
+  id: string;
+  label: string;
+}
+
+/** Body of POST /knowledge-base/categories: category_name is required, the rest optional. The server assigns category_id. */
 export interface KbCategoryInput {
   category_name: string;
   category_name_am?: string;
@@ -206,59 +204,55 @@ export interface KbCategoryInput {
 }
 
 /**
- * GET /da-services/knowledge-base/categories as rows, read fresh each time. `include_disabled=1` asks for the disabled
- * ones too (for the Create Category table); the backend returns only enabled rows until it supports that.
+ * GET /da-services/knowledge-base/categories as rows, read fresh each time, in sort_order then name. Without `enabled`
+ * every category comes back (the Create Category table); `enabled: 1` gives only the shown ones.
  */
-export async function listKbCategoryRows({ includeDisabled = false }: { includeDisabled?: boolean } = {}): Promise<KbCategory[]> {
-  const res = await authRequest<{ data?: KbCategory[] | null }>(`${BASE}/categories${includeDisabled ? "?include_disabled=1" : ""}`);
+export async function listKbCategoryRows({ enabled }: { enabled?: 0 | 1 } = {}): Promise<KbCategory[]> {
+  const res = await authRequest<{ data?: KbCategory[] | null }>(`${BASE}/categories${enabled === undefined ? "" : `?enabled=${enabled}`}`);
   return res?.data ?? [];
 }
 
-/**
- * PATCH /da-services/knowledge-base/categories/{name}: change a KB Category, e.g. `{ enabled: 0 }` to hide its tab.
- * Expected backend contract (not on develop yet).
- */
-export async function updateKbCategory(name: string, patch: Partial<KbCategoryInput>): Promise<KbCategory | undefined> {
-  const res = await authRequest<{ data?: KbCategory }>(`${BASE}/categories/${encodeURIComponent(name)}`, { method: "PATCH", body: patch });
-  categoriesCache = null;
+/** PATCH /da-services/knowledge-base/categories/{category_id}: change a KB Category, e.g. `{ enabled: 0 }` to hide its tab. */
+export async function updateKbCategory(categoryId: string, patch: Partial<KbCategoryInput>): Promise<KbCategory | undefined> {
+  const res = await authRequest<{ data?: KbCategory }>(`${BASE}/categories/${encodeURIComponent(categoryId)}`, { method: "PATCH", body: patch });
+  resetKbCategories();
   return res?.data;
 }
 
-/**
- * POST /da-services/knowledge-base/categories: a new KB Category. Expected backend contract (not on develop yet: the
- * endpoint is GET only today, so this answers 404/405 until it is added).
- */
+/** POST /da-services/knowledge-base/categories (201): a new KB Category; the response carries its category_id. */
 export async function createKbCategory(input: KbCategoryInput): Promise<KbCategory> {
   const res = await authRequest<{ data: KbCategory }>(`${BASE}/categories`, { method: "POST", body: input });
-  categoriesCache = null;
+  resetKbCategories();
   return res.data;
 }
 
-let categoriesCache: Promise<string[]> | null = null;
-/**
- * Category names from GET /da-services/knowledge-base/categories, read once per page. Rows may be strings or objects
- * (category_name / name / label …); inactive rows (`is_active` / `enabled` false) are skipped. No hardcoded list:
- * when the call fails or returns nothing there are no categories (only "All" shows).
- */
-export function listKbCategories(): Promise<string[]> {
+let categoriesCache: Promise<KbCategory[]> | null = null;
+/** Every KB Category (enabled or not), read once per page; empty when the call fails (no hardcoded list). */
+function allKbCategories(): Promise<KbCategory[]> {
   if (!categoriesCache) {
-    categoriesCache = authRequest<{ data?: unknown }>(`${BASE}/categories`)
-      .then((res) => {
-        const raw = res?.data;
-        const rows = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items) ? (raw as { items: unknown[] }).items : [];
-        const active = rows.filter((r) => !(r && typeof r === "object" && ((r as Record<string, unknown>).is_active === 0 || (r as Record<string, unknown>).is_active === false || (r as Record<string, unknown>).enabled === 0 || (r as Record<string, unknown>).enabled === false)));
-        // Rows carry sort_order (1, 2, …); keep the backend's order.
-        const order = (r: unknown) => (r && typeof r === "object" && typeof (r as { sort_order?: unknown }).sort_order === "number" ? (r as { sort_order: number }).sort_order : Number.MAX_SAFE_INTEGER);
-        const sorted = [...active].sort((a, b) => order(a) - order(b));
-        const names = Array.from(new Set(sorted.map(categoryLabel).filter((n): n is string => !!n)));
-        return names;
-      })
-      .catch(() => {
-        categoriesCache = null;
-        return [];
-      });
+    categoriesCache = listKbCategoryRows().catch(() => {
+      categoriesCache = null;
+      return [];
+    });
   }
   return categoriesCache;
+}
+
+/** Drops the cached categories, so the tabs, dropdowns and labels read them again. */
+export function resetKbCategories() {
+  categoriesCache = null;
+}
+
+const toOption = (c: KbCategory): KbCategoryOption => ({ id: c.category_id, label: c.category_name || c.category_id });
+
+/** The enabled categories, in the backend's order: the Knowledge Base tabs and the article / video form's dropdown. */
+export async function listKbCategories(): Promise<KbCategoryOption[]> {
+  return (await allKbCategories()).filter(isKbCategoryEnabled).map(toOption);
+}
+
+/** category_id → label for every category, disabled ones too (an item may sit in a category hidden since). */
+export async function kbCategoryLabels(): Promise<Record<string, string>> {
+  return Object.fromEntries((await allKbCategories()).map((c) => [c.category_id, c.category_name || c.category_id]));
 }
 
 export interface KbRegion {
