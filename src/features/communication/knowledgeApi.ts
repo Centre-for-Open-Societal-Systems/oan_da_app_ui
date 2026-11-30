@@ -18,6 +18,9 @@ export const KB_LANGUAGES = { en: "EN", am: "አማ" } as const;
  */
 export const canWriteKnowledge = (role: string | null | undefined) => role === "Supervisor" || role === "Executive" || role === "Admin" || role === "CommsOfficer";
 
+/** Who may add KB Categories: the Communications Officer and the Admin (write + create on the KB Category DocType). */
+export const canManageKbCategories = (role: string | null | undefined) => role === "Admin" || role === "CommsOfficer";
+
 export interface KbAudienceScope {
   region?: string | null;
   zone?: string | null;
@@ -177,6 +180,58 @@ function categoryLabel(row: unknown): string | null {
     if (typeof v === "string" && v.trim()) return v.trim();
   }
   return null;
+}
+
+/** One KB Category, as GET /knowledge-base/categories returns it. `name` is the category_name (autoname). */
+export interface KbCategory {
+  name: string;
+  category_name: string;
+  category_name_am?: string | null;
+  color?: string | null;
+  sort_order?: number | null;
+  /** Frappe Check: 1 shows the category as a tab. Rows without it are enabled (the list returns enabled ones only today). */
+  enabled?: 0 | 1 | boolean | null;
+}
+
+/** A category row reads as enabled unless it says 0 / false. */
+export const isKbCategoryEnabled = (c: Pick<KbCategory, "enabled">) => c.enabled !== 0 && c.enabled !== false;
+
+/** Body of POST /knowledge-base/categories: category_name is required, the rest optional. */
+export interface KbCategoryInput {
+  category_name: string;
+  category_name_am?: string;
+  sort_order?: number;
+  /** 1 = shown as a tab (the DocType's default), 0 = hidden. */
+  enabled?: 0 | 1;
+}
+
+/**
+ * GET /da-services/knowledge-base/categories as rows, read fresh each time. `include_disabled=1` asks for the disabled
+ * ones too (for the Create Category table); the backend returns only enabled rows until it supports that.
+ */
+export async function listKbCategoryRows({ includeDisabled = false }: { includeDisabled?: boolean } = {}): Promise<KbCategory[]> {
+  const res = await authRequest<{ data?: KbCategory[] | null }>(`${BASE}/categories${includeDisabled ? "?include_disabled=1" : ""}`);
+  return res?.data ?? [];
+}
+
+/**
+ * PATCH /da-services/knowledge-base/categories/{name}: change a KB Category, e.g. `{ enabled: 0 }` to hide its tab.
+ * Expected backend contract (not on develop yet).
+ */
+export async function updateKbCategory(name: string, patch: Partial<KbCategoryInput>): Promise<KbCategory | undefined> {
+  const res = await authRequest<{ data?: KbCategory }>(`${BASE}/categories/${encodeURIComponent(name)}`, { method: "PATCH", body: patch });
+  categoriesCache = null;
+  return res?.data;
+}
+
+/**
+ * POST /da-services/knowledge-base/categories: a new KB Category. Expected backend contract (not on develop yet: the
+ * endpoint is GET only today, so this answers 404/405 until it is added).
+ */
+export async function createKbCategory(input: KbCategoryInput): Promise<KbCategory> {
+  const res = await authRequest<{ data: KbCategory }>(`${BASE}/categories`, { method: "POST", body: input });
+  categoriesCache = null;
+  return res.data;
 }
 
 let categoriesCache: Promise<string[]> | null = null;

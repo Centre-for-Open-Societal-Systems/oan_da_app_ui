@@ -16,6 +16,7 @@ import {
   KB_LANGUAGES,
   KB_STATUSES,
   KB_STATUS_TONE,
+  canManageKbCategories,
   canWriteKnowledge,
   kbDate,
   listKbArticles,
@@ -31,6 +32,7 @@ import { matchesQuery } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { CreateKnowledgeModal, type KnowledgeKind } from "./CreateKnowledgeModal";
 import { ArchiveKnowledgeModal } from "./ArchiveKnowledgeModal";
+import { KbCategoriesModal } from "./KbCategoriesModal";
 
 type Loaded<T> = { key: string; items: T[] } | { key: string; error: string };
 
@@ -97,6 +99,8 @@ export function CategoryTag({ category, className }: { category: string; classNa
 export function KnowledgeHub() {
   const role = useAuthStore((s) => s.role);
   const canCreate = canWriteKnowledge(role);
+  const canAddCategory = canManageKbCategories(role);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<KbStatus | "">("");
   const [isYoutube, setIsYoutube] = useState(false);
@@ -110,13 +114,15 @@ export function KnowledgeHub() {
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
   /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
   const [categories, setCategories] = useState<string[]>([]);
+  // Bumped after a category is added, so the tabs read the list again.
+  const [categoriesVersion, setCategoriesVersion] = useState(0);
   useEffect(() => {
     let live = true;
     listKbCategories().then((c) => live && setCategories(c));
     return () => {
       live = false;
     };
-  }, []);
+  }, [categoriesVersion]);
 
   const editVideo = (v: KbVideo) => {
     setActionError(null);
@@ -297,6 +303,22 @@ export function KnowledgeHub() {
                 )}
                 <span>YouTube</span>
               </Button>
+
+              {/* Create Category: Communications Officer and Admin */}
+              {canAddCategory && (
+                <Button
+                  type="button"
+                  variant="brandOutline"
+                  size="sm"
+                  className="h-9 gap-1.5 px-3 sm:px-3.5 text-[12.5px] sm:text-[13px] shrink-0"
+                  onClick={() => setCategoriesOpen(true)}
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  Create Category
+                </Button>
+              )}
 
               {/* Create Template */}
               {canCreate && (
@@ -604,6 +626,9 @@ export function KnowledgeHub() {
         )}
       </Card>
 
+      {canAddCategory && categoriesOpen && (
+        <KbCategoriesModal onClose={() => setCategoriesOpen(false)} onChanged={() => setCategoriesVersion((n) => n + 1)} />
+      )}
       {canCreate && createOpen && <CreateKnowledgeModal isOpen initialKind={isYoutube ? "video" : "article"} onClose={() => setCreateOpen(false)} onSaved={onSaved} />}
       {canCreate && editingVideo && <CreateKnowledgeModal key={editingVideo.name} isOpen editing={{ kind: "video", video: editingVideo }} onClose={() => setEditingVideo(null)} onSaved={onSaved} />}
       {canCreate && archiving && (
