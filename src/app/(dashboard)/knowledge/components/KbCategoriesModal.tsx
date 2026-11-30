@@ -32,7 +32,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
 
   useEffect(() => {
     let live = true;
-    listKbCategoryRows({ includeDisabled: true }).then(
+    listKbCategoryRows().then(
       (rows) => live && setList({ rows, error: null }),
       (err: unknown) => live && setList({ rows: [], error: err instanceof Error ? err.message : "Could not load the categories." }),
     );
@@ -45,15 +45,15 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
 
   // Enable / disable one category: shown at once, put back if the save fails.
   const setEnabled = async (c: KbCategory, enabled: boolean) => {
-    const label = c.category_name || c.name;
+    const label = c.category_name || c.category_id;
     const put = (value: 0 | 1) =>
-      setList((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.name === c.name ? { ...r, enabled: value } : r)) } : prev));
-    setToggling(c.name);
+      setList((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.category_id === c.category_id ? { ...r, enabled: value } : r)) } : prev));
+    setToggling(c.category_id);
     setError(null);
     setNotice(null);
     put(enabled ? 1 : 0);
     try {
-      await updateKbCategory(c.name, { enabled: enabled ? 1 : 0 });
+      await updateKbCategory(c.category_id, { enabled: enabled ? 1 : 0 });
       setNotice(`Category "${label}" ${enabled ? "enabled" : "disabled"}.`);
       onChanged();
     } catch (err) {
@@ -157,9 +157,9 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
                 </thead>
                 <tbody className="divide-y divide-line">
                   {rows.map((c, i) => (
-                    <tr key={c.name} className={cn(!isKbCategoryEnabled(c) && "bg-slate-50/70 text-muted")}>
+                    <tr key={c.category_id} className={cn(!isKbCategoryEnabled(c) && "bg-slate-50/70 text-muted")}>
                       <td className="px-3 py-2 text-muted">{i + 1}</td>
-                      <td className="px-3 py-2 font-medium text-ink">{c.category_name || c.name}</td>
+                      <td className="px-3 py-2 font-medium text-ink">{c.category_name || c.category_id}</td>
                       <td className="px-3 py-2 text-slate-700">{c.category_name_am || "—"}</td>
                       <td className="px-3 py-2 text-right text-slate-700">{c.sort_order ?? 0}</td>
                       <td className="px-3 py-2">
@@ -167,8 +167,8 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
                           <Switch
                             checked={isKbCategoryEnabled(c)}
                             onChange={(enabled) => setEnabled(c, enabled)}
-                            disabled={toggling === c.name}
-                            label={`${isKbCategoryEnabled(c) ? "Disable" : "Enable"} ${c.category_name || c.name}`}
+                            disabled={toggling === c.category_id}
+                            label={`${isKbCategoryEnabled(c) ? "Disable" : "Enable"} ${c.category_name || c.category_id}`}
                           />
                         </div>
                       </td>

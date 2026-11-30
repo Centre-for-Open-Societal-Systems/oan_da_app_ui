@@ -11,6 +11,7 @@ const STATUS_STYLE: Record<TodayItem["status"], string> = {
   "Due today": "bg-amber-100 text-amber-700",
   Overdue: "bg-red-50 text-danger",
   Done: "bg-emerald-100 text-brand-green",
+  Cancelled: "bg-slate-100 text-slate-500",
 };
 
 const ROW = "group flex items-center border-b border-line-soft px-3.5 sm:px-5 py-2.5 sm:py-3 transition-colors last:border-0";
@@ -23,15 +24,18 @@ function PlanRow({ item }: { item: TodayItem }) {
       </div>
 
       <div className="min-w-0 flex-1 px-2.5 sm:px-4">
-        <p className={cn("truncate text-[13px] sm:text-[14px] font-medium text-ink", item.kind === "visit" && "transition-colors group-hover:text-brand-green", item.status === "Done" && "text-muted line-through")}>{item.title}</p>
-        <p className="mt-0.5 truncate text-[11.5px] sm:text-[13px] text-muted">{item.subtitle}</p>
+        <p className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("truncate text-[13px] sm:text-[14px] font-medium text-ink", item.kind === "visit" && "transition-colors group-hover:text-brand-green", (item.status === "Done" || item.status === "Cancelled") && "text-muted line-through")}>{item.title}</span>
+          {item.kind === "gathering" && <span className="shrink-0 rounded bg-violet-100 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-violet-700">Gathering</span>}
+        </p>
+        {item.subtitle && <p className="mt-0.5 truncate text-[11.5px] sm:text-[13px] text-muted">{item.subtitle}</p>}
       </div>
 
       <span className={cn("shrink-0 rounded-full px-2 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide border-b border-danger-border", STATUS_STYLE[item.status])}>{item.status}</span>
     </>
   );
 
-  // Visits open in the planner. Tasks have no page in the portal yet, so their rows are not links.
+  // Visits open in the planner. Gatherings (detail in the Visit Planner) and tasks have no page of their own, so their rows are not links.
   return item.kind === "visit" ? (
     <Link href={item.href} className={cn(ROW, "hover:bg-surface")}>{content}</Link>
   ) : (
@@ -39,7 +43,7 @@ function PlanRow({ item }: { item: TodayItem }) {
   );
 }
 
-// Today's Plan from GET /dashboard/today: the DA's visits and tasks for today, in clock order.
+// Today's Plan from GET /dashboard/today: the DA's visits, gatherings and tasks for today, in clock order.
 export function TodayPlanListSection() {
   const [state, setState] = useState<{ items: TodayItem[] | null; error: string | null }>({ items: null, error: null });
 
@@ -82,7 +86,7 @@ export function TodayPlanListSection() {
         ) : items.length === 0 ? (
           <div className="px-4 py-6 sm:px-5 sm:py-8 text-center">
             <p className="text-[13.5px] sm:text-[14px] font-medium text-ink">Nothing planned for today</p>
-            <p className="mt-1 text-[12px] sm:text-[13px] text-muted">Visits and tasks scheduled for today will show up here.</p>
+            <p className="mt-1 text-[12px] sm:text-[13px] text-muted">Visits, gatherings and tasks scheduled for today will show up here.</p>
           </div>
         ) : (
           items.map((item) => <PlanRow key={`${item.kind}-${item.id}`} item={item} />)

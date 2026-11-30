@@ -8,7 +8,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/lib/api";
-import { KB_LANGUAGES, KB_STATUS_TONE, canWriteKnowledge, getKbArticle, kbArticleToSendable, kbDate, sanitizeHtml, type KbArticle } from "@/features/communication";
+import { KB_LANGUAGES, KB_STATUS_TONE, canWriteKnowledge, getKbArticle, kbArticleToSendable, kbDate, sanitizeHtml, useKbCategoryLabels, type KbArticle } from "@/features/communication";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
@@ -23,6 +23,8 @@ const PROSE = "text-[14.5px] leading-relaxed text-ink [&_p]:mb-4 [&_p:last-child
 // Appendix C.5 Article detail (GET /knowledge-base/articles/{id}): English / Amharic versions, Send to farmers → Broadcast (FR-11).
 export function ArticleView({ id }: { id: string }) {
   const role = useAuthStore((s) => s.role);
+  // The article holds its category_id; shown by the category's label.
+  const categoryLabel = useKbCategoryLabels();
   const [state, setState] = useState<{ id: string; article?: KbArticle; error?: string; notFound?: boolean } | null>(null);
   const [lang, setLang] = useState<string>(KB_LANGUAGES.en);
   const [editOpen, setEditOpen] = useState(false);
@@ -86,7 +88,7 @@ export function ArticleView({ id }: { id: string }) {
         <Card className="p-0 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-3 sm:px-5 sm:py-3.5">
             <div className="flex flex-wrap items-center gap-2">
-              <CategoryTag category={article.category} />
+              <CategoryTag label={categoryLabel(article.category)} />
               {canWriteKnowledge(role) && article.status !== "Published" && <Pill tone={KB_STATUS_TONE[article.status]}>{article.status}</Pill>}
               <span className="text-[12.5px] text-muted">{article.source ? `${article.source} · ` : ""}published {kbDate(article.published_on)}</span>
             </div>
