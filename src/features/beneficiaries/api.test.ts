@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "@/features/farmers";
-import { addFarmersToSegment, describeAddResult, listBeneficiarySegments, listFarmerBeneficiaries, resolveFarmerArea } from "./api";
+import { ApiError } from "@/lib/api";
+import {
+  addFarmersToSegment,
+  createBeneficiarySegment,
+  describeAddResult,
+  describeSegmentError,
+  listBeneficiarySegments,
+  listFarmerBeneficiaries,
+  resolveFarmerArea,
+  segmentIsActive,
+  setBeneficiarySegmentActive,
+  updateBeneficiarySegment,
+  validateSegment,
+} from "./api";
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -114,5 +127,67 @@ describe("addFarmersToSegment", () => {
     const r = await addFarmersToSegment([farmer()], "BS-00001");
     expect(r.failed[0].reason).toContain("Not permitted");
     expect(describeAddResult(r, "Package 1").tone).toBe("error");
+  });
+});
+
+describe("packages (admin)", () => {
+  it("asks for the inactive packages too on the admin list", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [{ name: "BS-00002", title: "Off", short_desc: null, long_desc: null, is_active: 0 }] }));
+    const rows = await listBeneficiarySegments({ includeInactive: true });
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/beneficiary-segments?limit=500&get_count=true&include_inactive=true");
+    expect(segmentIsActive(rows[0])).toBe(false);
+  });
+
+  it("treats a row without is_active as active (the active-only list)", () => {
+    expect(segmentIsActive({})).toBe(true);
+    expect(segmentIsActive({ is_active: 1 })).toBe(true);
+    expect(segmentIsActive({ is_active: false })).toBe(false);
+  });
+
+  it("creates a package with trimmed text and leaves empty descriptions out", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00003", title: "Teff package", short_desc: null, long_desc: null, is_active: 1 } }, 201));
+    await expect(createBeneficiarySegment({ title: "  Teff package ", is_active: true, short_desc: "  ", long_desc: "" })).resolves.toMatchObject({ name: "BS-00003" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("/v1/da-services/beneficiary-segments");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ title: "Teff package", is_active: true });
+  });
+
+  it("sends both descriptions when they are filled", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00004", title: "T", short_desc: "s", long_desc: "l" } }, 201));
+    await createBeneficiarySegment({ title: "T", is_active: false, short_desc: " s ", long_desc: " l " });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ title: "T", is_active: false, short_desc: "s", long_desc: "l" });
+  });
+
+  it("switches a package off by its id", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00001", title: "P", short_desc: null, long_desc: null, is_active: 0 } }));
+    await setBeneficiarySegmentActive("BS-00001", false);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("/v1/da-services/beneficiary-segments/BS-00001");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ is_active: false });
+  });
+
+  it("updates the title and descriptions, sending an emptied description as empty text", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00001", title: "New title", short_desc: null, long_desc: "long" } }));
+    await expect(updateBeneficiarySegment("BS-00001", { title: " New title ", short_desc: "  ", long_desc: " long " })).resolves.toMatchObject({ title: "New title" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("/v1/da-services/beneficiary-segments/BS-00001");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ title: "New title", short_desc: "", long_desc: "long" });
+  });
+
+  it("checks the title and the 140-character limits", () => {
+    expect(validateSegment({ title: "  ", short_desc: "" })).toEqual({ title: "Title is required." });
+    expect(validateSegment({ title: "x".repeat(141), short_desc: "y".repeat(141) })).toEqual({ title: "Title can be at most 140 characters.", short_desc: "Short description can be at most 140 characters." });
+    expect(validateSegment({ title: "Teff package", short_desc: "ok" })).toEqual({});
+  });
+
+  it("says so when the backend has no package route yet, and keeps the backend's reason otherwise", () => {
+    expect(describeSegmentError(new ApiError("Not found", 404), "x")).toMatch(/cannot save packages yet/);
+    expect(describeSegmentError(new ApiError("Method not allowed", 405), "x")).toMatch(/cannot save packages yet/);
+    expect(describeSegmentError(new ApiError("nope", 403), "x")).toBe("Only an administrator can create or change packages.");
+    expect(describeSegmentError(new ApiError("Title must be unique", 400), "x")).toBe("Title must be unique");
+    expect(describeSegmentError("boom", "Could not create the package.")).toBe("Could not create the package.");
   });
 });
