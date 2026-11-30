@@ -278,7 +278,7 @@ export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign:
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
-  const kebeleNames = useScopeAreaNames("kebele", AGENTS.map((a) => a.kebele));
+  const kebeleNames = useScopeAreaNames("kebele");
   const options = { name: optionsOf(AGENTS.map((a) => a.name)), kebele: areaFilterOptions(AGENTS.map((a) => a.kebele), kebeleNames), designation: optionsOf(AGENTS.map((a) => a.designation)) };
   const fields: FilterFieldConfig[] = [
     { key: "name", label: "Agent", allLabel: "All Agents", placeholder: "All Agents", options: options.name },

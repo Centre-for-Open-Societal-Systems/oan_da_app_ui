@@ -10,7 +10,8 @@ import { summarizeDetails, VisitItemFields, type VisitItemDetails } from "./Visi
 
 interface SelectedFarmerCardProps {
   farmer: Farmer;
-  onRemove: (farmer: Farmer) => void;
+  /** Absent when the farmer is fixed (Plan visit from the farmer's profile): no Remove button. */
+  onRemove?: (farmer: Farmer) => void;
   /** Batch only: this farmer's own details, or undefined while they use the common form. */
   details?: VisitItemDetails;
   /** Batch only: saves (or with null clears) this farmer's own details. Absent for a single farmer. */
@@ -71,13 +72,15 @@ export function SelectedFarmerCard({ farmer, onRemove, details, onDetailsChange,
                 Edit details
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => onRemove(farmer)}
-              className="h-8 rounded-md border border-brand-green bg-white px-3 text-[13px] font-semibold text-brand-green transition-colors hover:bg-brand-wash"
-            >
-              Remove
-            </button>
+            {onRemove && (
+              <button
+                type="button"
+                onClick={() => onRemove(farmer)}
+                className="h-8 rounded-md border border-brand-green bg-white px-3 text-[13px] font-semibold text-brand-green transition-colors hover:bg-brand-wash"
+              >
+                Remove
+              </button>
+            )}
           </div>
         )}
       </div>

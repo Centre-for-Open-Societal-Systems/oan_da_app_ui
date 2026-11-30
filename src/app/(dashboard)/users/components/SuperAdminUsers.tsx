@@ -46,7 +46,7 @@ export function SuperAdminUsers() {
   const roleOptions = optionsOf(users.map((u) => u.role), DEFAULT_ROLE_NAMES);
   const statusOptions = optionsOf(users.map(statusLabel), ["Active", "Inactive"]);
   // Every Region from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region", users.map((u) => u.region));
+  const regionNames = useScopeAreaNames("region");
   const regionOptions = optionsOf(users.map((u) => u.region), regionNames);
 
   const rows = users.filter(

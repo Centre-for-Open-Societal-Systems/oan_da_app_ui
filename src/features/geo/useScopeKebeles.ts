@@ -58,23 +58,23 @@ export function useScopeAreas(level: AreaLevel): KbGeo[] | null {
 /** Every Kebele of the signed-in user's Woreda (or Zone), from the geo Master Data; see useScopeAreas. */
 export const useScopeKebeles = (): KbGeo[] | null => useScopeAreas("kebele");
 
-/** The names of `level`'s areas in the user's own area followed by the values the rows hold, each once: a filter's order. */
-export function useScopeAreaNames(level: AreaLevel, rowValues: (string | null | undefined)[]): string[] {
+/** The names of `level`'s areas in the user's own area, from the geo Master Data only (never the table's values): a filter's order. */
+export function useScopeAreaNames(level: AreaLevel): string[] {
   const areas = useScopeAreas(level);
-  return [...new Set([...(areas ?? []).map((a) => a.name), ...rowValues.filter((v): v is string => !!v && v !== "—")])];
+  return [...new Set((areas ?? []).map((a) => a.name))];
 }
 
 /**
- * Filter options for an area column: `order` (useScopeAreaNames: the API's areas, then the rows' values), each with how
- * many rows hold it. An area no row holds is listed with 0.
+ * Filter options for an area column: `order` (useScopeAreaNames: the geo Master Data's areas), each with how many rows
+ * hold it. An area no row holds is listed with 0.
  */
 export function areaFilterOptions(values: (string | null | undefined)[], order: string[], label?: (v: string) => string): { value: string; label: string; count: number }[] {
   return order.map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
 }
 
-/** Filter options for an area column: the user's area from the geo Master Data, then the rows' values, with counts. */
+/** Filter options for an area column: the user's area from the geo Master Data only, with how many rows hold each. */
 export function useAreaFilterOptions(level: AreaLevel, values: (string | null | undefined)[]): { value: string; label: string; count: number }[] {
-  const order = useScopeAreaNames(level, values);
+  const order = useScopeAreaNames(level);
   return areaFilterOptions(values, order);
 }
 

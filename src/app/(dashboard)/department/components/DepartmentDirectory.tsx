@@ -47,7 +47,7 @@ export function DepartmentDirectory() {
   const typeOptions = optionsOf(departments.map((d) => d.type), DEPARTMENT_TYPES);
   const statusOptions = optionsOf(departments.map(statusLabel), ["Active", "Inactive"]);
   // Every Region from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region", departments.map((d) => d.region));
+  const regionNames = useScopeAreaNames("region");
   const regionOptions = optionsOf(departments.map((d) => d.region), regionNames);
 
   const rows = departments.filter(

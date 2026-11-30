@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Farmer } from "../types";
 import { useAuthStore } from "@/store/useAuthStore";
-import { listAgents, type ApiAgent } from "@/features/agents";
+import { agentEmail, listAgents, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
 import type { VisitItemDetails } from "./VisitItemFields";
 import { apiFarmerToFarmer, describeFarmerError, listFarmers } from "../farmersApi";
@@ -174,11 +174,22 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
           setError("Select the development agent this visit is for.");
           return;
         }
-        if (!assignee.email) {
-          setError(`${assignee.full_name || assignee.da_id} has no email in the DA registry, so the visit cannot be assigned to them.`);
+        // The DA's portal User from the DA list (or their registry email / own record).
+        let email: string | null;
+        setSubmitting(true);
+        try {
+          email = await agentEmail(assignee);
+        } catch (err) {
+          setError(`${assignee.full_name || assignee.da_id}'s registry record could not be read: ${describeFarmerError(err)}`);
+          return;
+        } finally {
+          setSubmitting(false);
+        }
+        if (!email) {
+          setError(`${assignee.full_name || assignee.da_id} has no portal user or email in the DA registry, so the visit cannot be assigned to them.`);
           return;
         }
-        owner = { user: assignee.email, daId: assignee.da_id };
+        owner = { user: email, daId: assignee.da_id };
       } else if (user) {
         owner = { user };
       } else {
