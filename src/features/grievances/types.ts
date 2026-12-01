@@ -16,6 +16,8 @@ export type GrievanceCategory = "Inputs" | "Schemes" | "Payments" | "Markets" | 
 
 export interface Grievance {
   ticketId: string;
+  /** The farmer the grievance was raised for; empty when raised for the DA or not sent by the list. */
+  farmerId?: string;
   title: string;
   submitter: string;
   region: string;

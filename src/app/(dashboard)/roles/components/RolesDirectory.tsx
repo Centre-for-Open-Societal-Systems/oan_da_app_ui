@@ -57,7 +57,7 @@ export function RolesDirectory() {
   ];
 
   const add = (name: string, permissions: Record<string, PermissionSet>) => {
-    setRoles((prev) => [...prev, { id: `r${Date.now()}`, name, active: true, permissions }]);
+    setRoles((prev) => [{ id: `r${Date.now()}`, name, active: true, permissions }, ...prev]);
     setDialog(null);
     setNotice(`${name} was added.`);
   };

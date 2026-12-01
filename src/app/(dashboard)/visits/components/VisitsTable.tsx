@@ -18,6 +18,7 @@ import { FarmerAvatar } from "@/features/farmers";
 import { VisitStatusPill } from "@/features/visits";
 import { VisitDetailsModal } from "@/features/visits";
 import { RescheduleVisitModal } from "@/features/visits";
+import { newestFirst } from "@/lib/utils";
 import { CancelVisitModal, canActOnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
 import { Banner } from "@/components/ui/Banner";
 import { cn } from "@/lib/utils";
@@ -240,7 +241,7 @@ export function VisitsTable() {
   useEffect(() => {
     let current = true;
     listVisits(date ? { date, da_id: daFilter } : { da_id: daFilter, limit: ALL_DATES_LIMIT })
-      .then(({ items, total }) => current && setLoaded({ key, rows: items.map(toVisitRecord), total, error: null }))
+      .then(({ items, total }) => current && setLoaded({ key, rows: newestFirst(items, (v) => v.name).map(toVisitRecord), total, error: null }))
       .catch((err: unknown) => current && setLoaded({ key, rows: [], total: 0, error: err instanceof Error ? err.message : "Could not load visits." }));
     return () => {
       current = false;

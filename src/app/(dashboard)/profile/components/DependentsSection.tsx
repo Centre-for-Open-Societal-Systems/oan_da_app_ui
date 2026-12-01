@@ -51,11 +51,11 @@ export function DependentsSection({ members = [] }: Props) {
   // Entries added here stay on this page only: there is no API to add a family member yet.
   const [added, setAdded] = useState<Dependent[]>([]);
   const [isAdding, setIsAdding] = useState(false);
-  const dependents = [...members.map(fromRegistry), ...added];
+  const dependents = [...added, ...members.map(fromRegistry)];
 
   // New entries always start as pending — the Woreda officer verifies them
   const handleAdd = (dep: NewDependent) => {
-    setAdded((prev) => [...prev, { id: `${Date.now()}`, ...dep, status: "Pending approval" }]);
+    setAdded((prev) => [{ id: `${Date.now()}`, ...dep, status: "Pending approval" }, ...prev]);
   };
 
   const columns: Column<Dependent>[] = [

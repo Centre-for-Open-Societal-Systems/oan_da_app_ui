@@ -190,6 +190,12 @@ export interface ApiLandRecord {
   current_land_use: string | null;
   land_kebele: string | null;
   certificate_provided?: boolean;
+  /** The plot's centroid, when the registry's Lands tab carries one (not in the contract yet). */
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  /** Or as one GPS string, "latitude longitude [altitude accuracy]" like the registration form's location. */
+  gps_coordinates?: string | null;
+  location?: string | null;
 }
 
 /** GET /farmers/{internal_id}/land_details: the farmer's plots; the section with is_list true holds one record per plot. */
@@ -401,8 +407,26 @@ export function profileToFarmer(d: ApiFarmerDetails, visits: { total: number; la
   };
 }
 
-/** A registry plot for the Holdings tab. The registry has no centroid yet, so lat/lng are NaN (no map link). */
+/**
+ * A plot's centroid from its land record: latitude / longitude, or a "lat lng [alt acc]" GPS string; null when the record
+ * has none or it is out of range.
+ */
+export function landCoords(p: ApiLandRecord): { lat: number; lng: number } | null {
+  let lat = toNumber(p.latitude);
+  let lng = toNumber(p.longitude);
+  if (lat === null || lng === null) {
+    const gps = [p.gps_coordinates, p.location].find((v): v is string => typeof v === "string" && v.trim() !== "");
+    const [a, b] = gps?.split(/[\s,]+/).filter(Boolean) ?? [];
+    lat = toNumber(a);
+    lng = toNumber(b);
+  }
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
+/** A registry plot for the Holdings tab. lat/lng are NaN when the record has no centroid (no map link). */
 export function apiPlotToPlot(p: ApiLandRecord): Plot {
+  const coords = landCoords(p);
   return {
     code: p.internal_record_id,
     crop: humanize(p.current_land_use) || "—",
@@ -410,8 +434,8 @@ export function apiPlotToPlot(p: ApiLandRecord): Plot {
     // Registry codes (SF_HIGH, OWNER, CROP_SHARING) are shown by their labels.
     soil: (p.soil_fertility && (labelOfCode("SOIL_FERTILITY", p.soil_fertility) ?? humanize(p.soil_fertility))) || "—",
     zone: p.land_kebele ?? "—",
-    lat: Number.NaN,
-    lng: Number.NaN,
+    lat: coords?.lat ?? Number.NaN,
+    lng: coords?.lng ?? Number.NaN,
     tenure: (p.land_ownership_type && (labelOfCode("OWNERSHIP_TYPE", p.land_ownership_type) ?? humanize(p.land_ownership_type))) || "—",
   };
 }

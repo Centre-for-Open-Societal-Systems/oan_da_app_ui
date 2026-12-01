@@ -110,6 +110,8 @@ export interface ApiGrievance {
   updated_at?: string | null;
   /** Free-text location label (e.g. a Kebele name), or null. */
   location: string | null;
+  /** The Farmer-ID a grievance raised for a farmer carries. Not in the list on backend develop yet; asked for. */
+  farmer_id?: string | null;
 }
 
 /** Page size the API allows at most. */
@@ -258,6 +260,7 @@ export function formatGrievanceTime(iso: string | null | undefined): string {
 export function toGrievance(g: ApiGrievance): Grievance {
   return {
     ticketId: g.ticket_number || g.ticket_id || "",
+    farmerId: g.farmer_id?.trim() || "",
     title: g.subject,
     submitter: g.complainant_name ?? "",
     region: "",
@@ -279,9 +282,10 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
   const createdAt = detail?.created_at ?? null;
   const submittedOn = createdAt ? new Date(createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : grievance.submittedAt;
   const events = (timeline.length > 0 ? timeline : detail?.timeline ?? []);
-  const thread: ThreadMessage[] = [];
+  // Each entry with its raw timestamp, so the thread can be sorted latest first.
+  const entries: { ts: string | null | undefined; message: ThreadMessage }[] = [];
   if (detail) {
-    thread.push({
+    entries.push({ ts: createdAt, message: {
       kind: "submission",
       id: "submission",
       author: detail.complainant_name || grievance.submitter || "Submitter",
@@ -289,15 +293,21 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
       at: formatGrievanceTime(createdAt),
       body: detail.description || detail.subject || grievance.title,
       attachments: [],
-    });
+    } });
   }
   // The timeline's own "submission"/"created" entry is the block above; later events become thread lines.
   events
     .filter((e) => e.action !== "created" && e.action !== "submission")
-    .forEach((e, i) => thread.push({ kind: "event", id: `event-${i}`, action: e.action, actor: e.actor, at: formatGrievanceTime(e.timestamp), detail: e.detail }));
+    .forEach((e, i) => entries.push({ ts: e.timestamp, message: { kind: "event", id: `event-${i}`, action: e.action, actor: e.actor, at: formatGrievanceTime(e.timestamp), detail: e.detail } }));
   if (detail?.resolution) {
-    thread.push({ kind: "internal-note", id: "resolution", author: detail.assigned_to ?? "Grievance Service", role: "Resolution", at: formatGrievanceTime(detail.resolved_at), body: detail.resolution });
+    entries.push({ ts: detail.resolved_at, message: { kind: "internal-note", id: "resolution", author: detail.assigned_to ?? "Grievance Service", role: "Resolution", at: formatGrievanceTime(detail.resolved_at), body: detail.resolution } });
   }
+  // Latest first; an entry without a readable time keeps its place after the dated ones (the sort is stable).
+  const time = (ts: string | null | undefined) => {
+    const t = ts ? Date.parse(ts) : NaN;
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  const thread = entries.sort((a, b) => time(b.ts) - time(a.ts)).map((e) => e.message);
 
   const dueOn = detail?.sla_due_date ? formatGrievanceTime(detail.sla_due_date) : "—";
   return {
