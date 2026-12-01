@@ -1,26 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { Spinner } from "@/components/ui/Spinner";
 import {
   EMPLOYEE_ROLE_LABELS,
   agentsUnder,
   canManageTeams,
-  chainAbove,
   employeeMatches,
-  selfIn,
-  treeRootFor,
+  findSelfId,
+  loadOrgTree,
   type Employee,
   type Viewer,
 } from "@/features/hierarchy";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 
-/** Names from the login that place the user in the sample tree (no API call). */
+/** Names from the login that place the user in the sample tree of Supervisors and teams (no API call). */
 export function useViewer(): Viewer {
   const user = useAuthStore((s) => s.user);
   const loc = useAuthStore((s) => s.profile?.location);
@@ -231,9 +232,15 @@ function TreeRow({ person, depth, ctx }: { person: Employee; depth: number; ctx:
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[11.5px] sm:text-[12px] text-ink-soft">
                 <span className="font-medium text-ink-soft">
                   <span className="text-slate-700 font-semibold">{EMPLOYEE_ROLE_LABELS[person.role]}</span>
-                  <span className="text-slate-400"> · </span>
-                  <span>{person.role === "DA" ? `${person.place} kebele` : person.place}</span>
+                  {person.place && (
+                    <>
+                      <span className="text-slate-400"> · </span>
+                      <span>{person.place}</span>
+                    </>
+                  )}
                 </span>
+
+                {person.daId && <span className="font-mono text-[11px] text-slate-500">{person.daId}</span>}
 
                 {/* Specialism Tag Pill */}
                 {person.specialism && <SpecialismTag specialism={person.specialism} />}
@@ -290,12 +297,64 @@ function countEmployees(e: Employee): number {
   return 1 + (e.reports ?? []).reduce((sum, r) => sum + countEmployees(r), 0);
 }
 
-// Employee hierarchy: who reports to whom, from the signed-in user's place down (see treeRootFor). UI only.
-export function HierarchyTree({ initialQuery = "", query: externalQuery, onQueryChange }: { initialQuery?: string; query?: string; onQueryChange?: (q: string) => void }) {
+type TreeState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; root: Employee | null };
+
+/** The signed-in user's part of the DA Hierarchy (GET /agents/my-team/tree), and a retry. */
+function useOrgTree(): [TreeState, () => void] {
+  const [state, setState] = useState<TreeState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    loadOrgTree()
+      .then((root) => live && setState({ status: "ready", root }))
+      .catch((err: unknown) => live && setState({ status: "error", message: err instanceof ApiError ? err.message : "Could not load the hierarchy." }));
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  const retry = () => {
+    setState({ status: "loading" });
+    setAttempt((a) => a + 1);
+  };
+  return [state, retry];
+}
+
+interface HierarchyTreeProps {
+  initialQuery?: string;
+  query?: string;
+  onQueryChange?: (q: string) => void;
+}
+
+// Employee hierarchy: who reports to whom, from the DA Hierarchy. The backend hangs the tree from the caller's place:
+// everyone for an Admin, the caller and their reports for a manager, a DA's boss and teammates for a DA.
+export function HierarchyTree(props: HierarchyTreeProps) {
+  const [state, retry] = useOrgTree();
+  if (state.status === "loading")
+    return (
+      <Card className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-white p-10 text-[14px] text-ink-soft shadow-card">
+        <Spinner className="h-5 w-5" />
+        Loading hierarchy…
+      </Card>
+    );
+  if (state.status === "error")
+    return (
+      <Card className="rounded-2xl border border-line bg-white p-8 shadow-card">
+        <EmptyState tone="error" title="Could not load the hierarchy" hint={state.message} actionLabel="Try again" onAction={retry} />
+      </Card>
+    );
+  if (!state.root)
+    return (
+      <Card className="rounded-2xl border border-line bg-white p-8 shadow-card">
+        <EmptyState title="You are not in the DA Hierarchy yet" hint="Ask an administrator to add you to the DA Hierarchy; your reporting line shows here once you are in it." />
+      </Card>
+    );
+  return <HierarchyTreeView root={state.root} {...props} />;
+}
+
+function HierarchyTreeView({ root, initialQuery = "", query: externalQuery, onQueryChange }: HierarchyTreeProps & { root: Employee }) {
   const role = useAuthStore((s) => s.role);
-  const viewer = useViewer();
-  const root = treeRootFor(role, viewer);
-  const selfId = selfIn(role, viewer)?.id ?? null;
+  const user = useAuthStore((s) => s.user);
+  const selfId = useMemo(() => findSelfId(root, [user?.id, user?.email]), [root, user?.id, user?.email]);
 
   const [internalQuery, setInternalQuery] = useState(initialQuery);
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
@@ -324,7 +383,6 @@ export function HierarchyTree({ initialQuery = "", query: externalQuery, onQuery
   };
 
   const ctx: TreeCtx = { open, toggle, query, setQuery, editable: canManageTeams(role), selfId };
-  const above = chainAbove(root);
   const visible = employeeMatches(root, query);
 
   return (
@@ -354,24 +412,9 @@ export function HierarchyTree({ initialQuery = "", query: externalQuery, onQuery
             )}
           </div>
 
-          {above.length > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center gap-1 text-[11.5px] sm:text-[12.5px] text-ink-soft leading-normal">
-              <span className="font-semibold text-ink mr-0.5">Reports up to:</span>
-              {above.map((p, i) => (
-                <span key={p.id} className="inline-flex items-center gap-1">
-                  {i > 0 && <span className="text-slate-400 font-semibold px-0.5 select-none">›</span>}
-                  <span className="font-medium text-slate-700">
-                    {p.name}{" "}
-                    <span className="text-muted font-normal">({EMPLOYEE_ROLE_LABELS[p.role]})</span>
-                  </span>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-1 text-[11.5px] sm:text-[12.5px] text-ink-soft">
-              Organizational reporting hierarchy and delegation lines.
-            </p>
-          )}
+          <p className="mt-1 text-[11.5px] sm:text-[12.5px] text-ink-soft">
+            Organizational reporting hierarchy and delegation lines, from the DA Hierarchy.
+          </p>
         </div>
 
         {/* Compact search input + Expand/Collapse All toggle */}

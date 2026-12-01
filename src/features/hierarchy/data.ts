@@ -1,6 +1,6 @@
 // Employee hierarchy (who reports to whom) and the supervisors-and-teams view of a woreda.
-// UI only for now: there is no Employee / Teams / reporting-line API, so everything here is static sample data.
-// Swap for the API when it lands.
+// The Org Hierarchy tab now reads the DA Hierarchy (see fromApi.ts). The static sample tree below still backs the
+// Supervisors and teams tab (there is no Teams API yet). Swap for the API when it lands.
 
 export type EmployeeRole = "Admin" | "Executive" | "WoredaHead" | "Supervisor" | "DA";
 
@@ -21,6 +21,10 @@ export interface Employee {
   specialism?: string;
   /** Set when an agent reports to someone other than their team lead. */
   individual?: boolean;
+  /** The login (User id) of a DA Hierarchy node; null for a node without a user. */
+  user?: string | null;
+  /** The DA-ID when the person has a DA record. */
+  daId?: string | null;
   reports?: Employee[];
 }
 
