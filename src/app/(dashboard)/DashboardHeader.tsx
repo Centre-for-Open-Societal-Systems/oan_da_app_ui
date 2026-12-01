@@ -3,13 +3,18 @@
 import { useMemo, type ReactNode } from "react";
 import { Header } from "@/components/layout/Header";
 import type { SearchHit } from "@/components/layout/SearchModal";
+import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { listAgents } from "@/features/agents";
+import { requestPasswordChangeOtp, verifyPasswordChange } from "@/features/auth";
 import { listKbGeo } from "@/features/communication";
 import { areaName, loadAreaNames } from "@/features/geo";
 import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
 import { useAuthStore } from "@/store/useAuthStore";
 
 const RESULTS = 5;
+
+/** Profile menu → Change password: old password + OTP, the new password is set in Keycloak. */
+const passwordChange: PasswordChangeApi = { requestOtp: requestPasswordChangeOtp, verify: verifyPasswordChange };
 
 /** Global search's farmers from GET /farmers, in the caller's scope. */
 async function searchFarmers(searchText: string): Promise<SearchHit[]> {
@@ -58,5 +63,5 @@ export function DashboardHeader({ notifications }: { notifications: ReactNode })
   const searchKebeles = useMemo(() => kebeleSearch([...new Set(woredaKey.split(",").filter(Boolean))], ownZone, kebeleHref), [woredaKey, ownZone, kebeleHref]);
   // A DA has no access to the agents registry (My Teams instead), so their search skips that section.
   const agentSearch = role === "DA" ? undefined : searchAgents;
-  return <Header notifications={notifications} searchFarmers={searchFarmers} searchAgents={agentSearch} searchKebeles={searchKebeles} />;
+  return <Header notifications={notifications} searchFarmers={searchFarmers} searchAgents={agentSearch} searchKebeles={searchKebeles} passwordChange={passwordChange} />;
 }

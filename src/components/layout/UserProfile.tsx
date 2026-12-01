@@ -8,12 +8,15 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { ChangePasswordModal, type PasswordChangeApi } from "./ChangePasswordModal";
 
-export function UserProfile() {
+/** `passwordChange`: the change-password calls; without them the menu has no "Change password". */
+export function UserProfile({ passwordChange }: { passwordChange?: PasswordChangeApi }) {
   const router = useRouter();
   const { user, role, profile, logout } = useAuthStore();
   const [isOpen, setIsOpen] = useState(false);
   const [isConfirmingLogout, setIsConfirmingLogout] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const name = user?.name ?? "Tadesse Alemu";
 
@@ -103,6 +106,18 @@ export function UserProfile() {
             <span className="font-medium text-[14px] text-ink-soft group-hover:text-ink transition-colors">My profile</span>
           </Link>
 
+          {passwordChange && <button
+            type="button"
+            onClick={() => { setIsOpen(false); setIsChangingPassword(true); }}
+            className="w-full flex items-center gap-3 px-4 py-2 hover:bg-surface transition-colors text-left group"
+          >
+            <svg className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] text-ink transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8 11V7a4 4 0 018 0v4" />
+            </svg>
+            <span className="font-medium text-[14px] text-ink-soft group-hover:text-ink transition-colors">Change password</span>
+          </button>}
+
           <div className="h-[1px] bg-line-soft my-1.5 mx-0" />
 
           <button
@@ -116,6 +131,13 @@ export function UserProfile() {
           </button>
         </div>
       )}
+
+      {passwordChange && <ChangePasswordModal
+        api={passwordChange}
+        isOpen={isChangingPassword}
+        onClose={() => setIsChangingPassword(false)}
+        onSignInAgain={() => { setIsChangingPassword(false); handleLogout(); }}
+      />}
 
       <Modal
         isOpen={isConfirmingLogout}

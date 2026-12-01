@@ -3,6 +3,7 @@ export * from "./accounts";
 export * from "./registeredAccounts";
 export * from "./session";
 export * from "./login";
+export * from "./passwordReset";
 export * from "./keycloak";
 export * from "./me";
 export * from "./components/ProfileSync";
