@@ -11,8 +11,8 @@ import { ApiError } from "@/lib/api";
 export interface PasswordChangeApi {
   /** Checks the old password and sends the OTP; resolves to the masked mobile number. */
   requestOtp: (oldPassword: string, newPassword: string) => Promise<string>;
-  /** Checks the OTP and sets the new password in Keycloak. */
-  verify: (otp: string, newPassword: string) => Promise<void>;
+  /** Checks the OTP and sets, in Keycloak, the new password given to requestOtp. */
+  verify: (otp: string) => Promise<void>;
 }
 
 interface ChangePasswordModalProps {
@@ -110,7 +110,7 @@ export function ChangePasswordModal({ api, isOpen, onClose, onSignInAgain }: Cha
     setError(null);
     setBusy(true);
     try {
-      await api.verify(otp, passwords.next);
+      await api.verify(otp);
       setPasswords(null);
       setStep("done");
     } catch (err) {
