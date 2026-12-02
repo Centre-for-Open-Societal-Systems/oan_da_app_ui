@@ -32,24 +32,6 @@ export function selfIn(role: Role, viewer: Viewer = {}): Employee | null {
   return byName ?? byPlace ?? people.find((e) => e.id === FALLBACK[role]) ?? null;
 }
 
-/**
- * Where the tree starts for a role: everyone for Admin / Comms; an Executive's region; a Supervisor's woreda
- * (their woreda head and the teams under them); a DA's own team (their supervisor and teammates).
- */
-export function treeRootFor(role: Role, viewer: Viewer = {}): Employee {
-  if (NATIONWIDE.includes(role)) return EMPLOYEE_TREE;
-  const self = selfIn(role, viewer);
-  if (!self) return EMPLOYEE_TREE;
-  const chain = chainTo(self.id);
-  if (role === "Executive") return self;
-  if (role === "Supervisor") return chain.find((e) => e.role === "WoredaHead") ?? self;
-  // DA: their supervisor's team.
-  return chain[chain.length - 2] ?? self;
-}
-
-/** The people above the tree's root (shown as "Reports to" context), top first. */
-export const chainAbove = (root: Employee): Employee[] => chainTo(root.id).slice(0, -1);
-
 /** Admin and Supervisor manage reporting lines; the others only read. */
 export const canManageTeams = (role: Role) => role === "Supervisor" || role === "Admin";
 

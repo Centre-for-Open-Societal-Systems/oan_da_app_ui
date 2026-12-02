@@ -16,6 +16,8 @@ export interface Employee {
   id: string;
   name: string;
   role: EmployeeRole;
+  /** Their designation, shown instead of the role label when the roles do not cover it (e.g. "Zone Head"). */
+  title?: string;
   /** Where they sit, e.g. "Oromia", "Bako Tibe woreda", "Team North", or a DA's kebele. */
   place: string;
   specialism?: string;
@@ -135,7 +137,7 @@ export function chainTo(id: string, root: Employee = EMPLOYEE_TREE): Employee[] 
 export function employeeMatches(e: Employee, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const own = [e.name, EMPLOYEE_ROLE_LABELS[e.role], e.place, e.specialism ?? ""].some((v) => v.toLowerCase().includes(q));
+  const own = [e.name, e.title ?? EMPLOYEE_ROLE_LABELS[e.role], e.place, e.specialism ?? ""].some((v) => v.toLowerCase().includes(q));
   return own || (e.reports ?? []).some((r) => employeeMatches(r, q));
 }
 

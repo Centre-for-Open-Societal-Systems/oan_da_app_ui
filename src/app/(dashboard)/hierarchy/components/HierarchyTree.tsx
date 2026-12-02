@@ -1,32 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Spinner } from "@/components/ui/Spinner";
+import { fetchMyTeamTree, type TeamKind, type TeamTreeNode } from "@/features/agents";
+import { useAreaNames } from "@/features/geo";
 import {
-  EMPLOYEE_ROLE_LABELS,
+  TEAM_SUBTITLES,
   agentsUnder,
-  canManageTeams,
   employeeMatches,
   findSelfId,
-  loadOrgTree,
+  roleLabel,
+  treeAreaCodes,
+  treeFromApi,
   type Employee,
-  type Viewer,
 } from "@/features/hierarchy";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 
-/** Names from the login that place the user in the sample tree of Supervisors and teams (no API call). */
-export function useViewer(): Viewer {
-  const user = useAuthStore((s) => s.user);
-  const loc = useAuthStore((s) => s.profile?.location);
-  return { name: user?.name, region: loc?.region?.name, woreda: loc?.woreda?.name, kebele: loc?.kebele?.name };
-}
+// The row actions (add a report, change who someone reports to, remove) are a mock-up: there is no reporting-line
+// write API yet, so they stay hidden on the live DA Hierarchy. Turn this on (for canManageTeams) when the API lands.
+const ROW_ACTIONS = false;
 
 const initials = (name: string) =>
   name
@@ -231,7 +230,7 @@ function TreeRow({ person, depth, ctx }: { person: Employee; depth: number; ctx:
               {/* Line 2: Role · Place + Tag + Agents */}
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[11.5px] sm:text-[12px] text-ink-soft">
                 <span className="font-medium text-ink-soft">
-                  <span className="text-slate-700 font-semibold">{EMPLOYEE_ROLE_LABELS[person.role]}</span>
+                  <span className="text-slate-700 font-semibold">{roleLabel(person)}</span>
                   {person.place && (
                     <>
                       <span className="text-slate-400"> · </span>
@@ -272,18 +271,18 @@ function TreeRow({ person, depth, ctx }: { person: Employee; depth: number; ctx:
   );
 }
 
-/** Opens the root and every manager down to the user's own row, so it is in view. */
-function initiallyOpen(root: Employee, selfId: string | null): Set<string> {
-  const open = new Set([root.id]);
+/** Opens the top rows and every manager down to the user's own row, so it is in view. */
+function initiallyOpen(roots: Employee[], selfId: string | null): Set<string> {
+  const open = new Set(roots.map((r) => r.id));
   const walk = (e: Employee): boolean => {
     if (e.id === selfId) return true;
     const below = (e.reports ?? []).some(walk);
     if (below) open.add(e.id);
     return below;
   };
-  walk(root);
+  roots.forEach(walk);
   // With no own row (Admin / Comms), open the first branch down to its first team.
-  if (!selfId) for (let e: Employee | undefined = root; e && e.role !== "Supervisor"; e = e.reports?.[0]) open.add(e.id);
+  if (!selfId) for (let e: Employee | undefined = roots[0]; e && e.role !== "Supervisor"; e = e.reports?.[0]) open.add(e.id);
   return open;
 }
 
@@ -297,7 +296,15 @@ function countEmployees(e: Employee): number {
   return 1 + (e.reports ?? []).reduce((sum, r) => sum + countEmployees(r), 0);
 }
 
-type TreeState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; root: Employee | null };
+/** The card around the loading, error and empty states. */
+function StateCard({ className, children }: { className?: string; children: ReactNode }) {
+  return <Card className={cn("rounded-2xl border border-line bg-white p-8 shadow-card", className)}>{children}</Card>;
+}
+
+type TreeState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; team: TeamKind; tree: TeamTreeNode | null };
 
 /** The signed-in user's part of the DA Hierarchy (GET /agents/my-team/tree), and a retry. */
 function useOrgTree(): [TreeState, () => void] {
@@ -305,9 +312,13 @@ function useOrgTree(): [TreeState, () => void] {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    loadOrgTree()
-      .then((root) => live && setState({ status: "ready", root }))
-      .catch((err: unknown) => live && setState({ status: "error", message: err instanceof ApiError ? err.message : "Could not load the hierarchy." }));
+    fetchMyTeamTree()
+      .then(({ team, tree }) => {
+        if (live) setState({ status: "ready", team, tree });
+      })
+      .catch((err: unknown) => {
+        if (live) setState({ status: "error", message: err instanceof ApiError ? err.message : "Could not load the hierarchy." });
+      });
     return () => {
       live = false;
     };
@@ -326,44 +337,61 @@ interface HierarchyTreeProps {
 }
 
 // Employee hierarchy: who reports to whom, from the DA Hierarchy. The backend hangs the tree from the caller's place:
-// everyone for an Admin, the caller and their reports for a manager, a DA's boss and teammates for a DA.
+// everyone for an Admin, the caller and their reports for a manager, a DA's boss and teammates for a DA (`team`).
 export function HierarchyTree(props: HierarchyTreeProps) {
   const [state, retry] = useOrgTree();
+  const tree = state.status === "ready" ? state.tree : null;
+  // The tree shows at once with area codes; the names are read in the background and fill in when they arrive.
+  const codes = useMemo(() => treeAreaCodes(tree), [tree]);
+  const names = useAreaNames(codes);
+  const roots = useMemo(() => treeFromApi(tree, names), [tree, names]);
+
   if (state.status === "loading")
     return (
-      <Card className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-white p-10 text-[14px] text-ink-soft shadow-card">
+      <StateCard className="flex items-center justify-center gap-2 p-10 text-[14px] text-ink-soft">
         <Spinner className="h-5 w-5" />
         Loading hierarchy…
-      </Card>
+      </StateCard>
     );
   if (state.status === "error")
     return (
-      <Card className="rounded-2xl border border-line bg-white p-8 shadow-card">
+      <StateCard>
         <EmptyState tone="error" title="Could not load the hierarchy" hint={state.message} actionLabel="Try again" onAction={retry} />
-      </Card>
+      </StateCard>
     );
-  if (!state.root)
+  if (!state.tree)
     return (
-      <Card className="rounded-2xl border border-line bg-white p-8 shadow-card">
+      <StateCard>
         <EmptyState title="You are not in the DA Hierarchy yet" hint="Ask an administrator to add you to the DA Hierarchy; your reporting line shows here once you are in it." />
-      </Card>
+      </StateCard>
     );
-  return <HierarchyTreeView root={state.root} {...props} />;
+  if (!roots.length)
+    return (
+      <StateCard>
+        <EmptyState title="No one is in the DA Hierarchy yet" hint="People show here once they are added to the DA Hierarchy." />
+      </StateCard>
+    );
+  return <HierarchyTreeView roots={roots} team={state.team} {...props} />;
 }
 
-function HierarchyTreeView({ root, initialQuery = "", query: externalQuery, onQueryChange }: HierarchyTreeProps & { root: Employee }) {
-  const role = useAuthStore((s) => s.role);
+function HierarchyTreeView({
+  roots,
+  team,
+  initialQuery = "",
+  query: externalQuery,
+  onQueryChange,
+}: HierarchyTreeProps & { roots: Employee[]; team: TeamKind }) {
   const user = useAuthStore((s) => s.user);
-  const selfId = useMemo(() => findSelfId(root, [user?.id, user?.email]), [root, user?.id, user?.email]);
+  const selfId = useMemo(() => findSelfId(roots, [user?.id, user?.email]), [roots, user?.id, user?.email]);
 
   const [internalQuery, setInternalQuery] = useState(initialQuery);
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
   const setQuery = onQueryChange ?? setInternalQuery;
 
-  const [open, setOpen] = useState<Set<string>>(() => initiallyOpen(root, selfId));
+  const [open, setOpen] = useState<Set<string>>(() => initiallyOpen(roots, selfId));
 
-  const allIds = useMemo(() => collectAllIds(root), [root]);
-  const totalEmployees = useMemo(() => countEmployees(root), [root]);
+  const allIds = useMemo(() => roots.flatMap(collectAllIds), [roots]);
+  const totalEmployees = useMemo(() => roots.reduce((n, r) => n + countEmployees(r), 0), [roots]);
   const isAllExpanded = allIds.every((id) => open.has(id));
 
   const toggle = (id: string) =>
@@ -376,14 +404,14 @@ function HierarchyTreeView({ root, initialQuery = "", query: externalQuery, onQu
 
   const toggleAll = () => {
     if (isAllExpanded) {
-      setOpen(new Set([root.id]));
+      setOpen(new Set(roots.map((r) => r.id)));
     } else {
       setOpen(new Set(allIds));
     }
   };
 
-  const ctx: TreeCtx = { open, toggle, query, setQuery, editable: canManageTeams(role), selfId };
-  const visible = employeeMatches(root, query);
+  const ctx: TreeCtx = { open, toggle, query, setQuery, editable: ROW_ACTIONS, selfId };
+  const visible = roots.filter((r) => employeeMatches(r, query));
 
   return (
     <Card className="overflow-hidden rounded-2xl border border-line bg-white p-0 shadow-card">
@@ -413,7 +441,7 @@ function HierarchyTreeView({ root, initialQuery = "", query: externalQuery, onQu
           </div>
 
           <p className="mt-1 text-[11.5px] sm:text-[12.5px] text-ink-soft">
-            Organizational reporting hierarchy and delegation lines, from the DA Hierarchy.
+            {TEAM_SUBTITLES[team] ?? "Reporting lines from the DA Hierarchy."}
           </p>
         </div>
 
@@ -459,8 +487,8 @@ function HierarchyTreeView({ root, initialQuery = "", query: externalQuery, onQu
             <span>Employee & Role</span>
             {ctx.editable && <span>Actions</span>}
           </div>
-          {visible ? (
-            <TreeRow person={root} depth={0} ctx={ctx} />
+          {visible.length ? (
+            visible.map((r) => <TreeRow key={r.id} person={r} depth={0} ctx={ctx} />)
           ) : (
             <div className="p-8">
               <EmptyState
