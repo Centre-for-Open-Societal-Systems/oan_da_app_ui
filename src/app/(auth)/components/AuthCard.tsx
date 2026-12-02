@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Input } from "@/components/ui/Input";
+import type { ReactNode } from "react";
+import { INPUT_LABEL } from "@/components/ui/Input";
+import { PasswordInput as BasePasswordInput, type PasswordInputProps } from "@/components/ui/PasswordInput";
 
 /** Input styling shared by the sign-in and register forms. */
 export const AUTH_INPUT = "short:h-10 bg-white transition-shadow duration-300 hover:border-emerald-400 focus:shadow-[0_0_0_3px_rgba(22,163,74,0.12)]";
-export const AUTH_LABEL = "text-sm font-bold text-zinc-700";
+export const AUTH_LABEL = INPUT_LABEL;
 
 interface AuthCardProps {
   /** Gold tab above the card, e.g. "Agent Sign-In". */
@@ -60,43 +61,7 @@ export function AuthCard({ tab, title, subtitle, wide, children }: AuthCardProps
   );
 }
 
-/** Password field with the show/hide eye toggle. */
-export function PasswordInput({ id, name, placeholder = "••••••••", autoComplete }: { id: string; name: string; placeholder?: string; autoComplete?: string }) {
-  const [show, setShow] = useState(false);
-  return (
-    <Input
-      id={id}
-      name={name}
-      type={show ? "text" : "password"}
-      placeholder={placeholder}
-      autoComplete={autoComplete}
-      required
-      className={AUTH_INPUT}
-      startAdornment={
-        <svg className="h-4 w-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="4" y="11" width="16" height="10" rx="2" />
-          <path d="M8 11V7a4 4 0 118 0v4" />
-        </svg>
-      }
-      endAdornment={
-        <button
-          type="button"
-          onClick={() => setShow((prev) => !prev)}
-          aria-label={show ? "Hide password" : "Show password"}
-          className="text-zinc-400 transition-colors duration-300 hover:text-emerald-600 hover:scale-110 active:scale-95"
-        >
-          {show ? (
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.5 5.2A9.8 9.8 0 0112 5c5 0 9 4 10 7a12 12 0 01-3.1 4.2M6.6 6.6C4.3 8 2.8 10 2 12c1 3 5 7 10 7 1.3 0 2.5-.2 3.6-.6" />
-            </svg>
-          ) : (
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          )}
-        </button>
-      }
-    />
-  );
+/** The shared password field (show/hide eye toggle) with the sign-in form styling. */
+export function PasswordInput(props: Omit<PasswordInputProps, "className">) {
+  return <BasePasswordInput {...props} className={AUTH_INPUT} />;
 }

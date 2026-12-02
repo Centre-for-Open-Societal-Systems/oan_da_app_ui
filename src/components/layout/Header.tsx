@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { cn } from "@/lib/utils";
 import { UserProfile } from "@/components/layout/UserProfile";
+import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { SearchModal, type SearchFn } from "@/components/layout/SearchModal";
 import { pageTitleFor } from "@/lib/rbac";
@@ -17,9 +18,11 @@ interface HeaderProps {
   searchFarmers?: SearchFn;
   searchAgents?: SearchFn;
   searchKebeles?: SearchFn;
+  /** The profile menu's "Change password" calls; passed in for the same reason. */
+  passwordChange?: PasswordChangeApi;
 }
 
-export function Header({ notifications, searchFarmers, searchAgents, searchKebeles }: HeaderProps) {
+export function Header({ notifications, searchFarmers, searchAgents, searchKebeles, passwordChange }: HeaderProps) {
   const { toggle, isOpen, toggleMobile } = useSidebar();
   const pathname = usePathname();
   const role = useAuthStore((s) => s.role);
@@ -113,7 +116,7 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
         <LanguageSelector />
 
         {/* User Profile */}
-        <UserProfile />
+        <UserProfile passwordChange={passwordChange} />
       </div>
     </header>
   );
