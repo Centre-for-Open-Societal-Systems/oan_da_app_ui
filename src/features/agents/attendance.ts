@@ -43,6 +43,16 @@ export function toTodayAttendance(day: ApiAttendanceDay | undefined): TodayAtten
 }
 
 /**
+ * GET /attendance-punches?user=&from_date=&to_date=: one row per day from `fromDate` to `toDate` (YYYY-MM-DD) on which
+ * the user punched; days without a punch are not sent. `user` is the DA's portal User.
+ */
+export async function listAttendanceDays(user: string, fromDate: string, toDate: string): Promise<ApiAttendanceDay[]> {
+  const params = new URLSearchParams({ user, from_date: fromDate, to_date: toDate, limit: "500" });
+  const res = await authRequest<{ data: ApiAttendanceDay[] | null }>(`/da-services/attendance-punches?${params}`);
+  return res.data ?? [];
+}
+
+/**
  * GET /attendance-punches?user=: today's attendance of one portal user (the backend takes today when no dates are sent).
  * `user` is the DA's portal User (the `user` of a my-team row).
  */

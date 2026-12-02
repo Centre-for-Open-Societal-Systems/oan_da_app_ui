@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  type AttendanceAgent,
-  AGENT_WEEKLY_STATS,
-} from "./attendanceData";
+import { type AttendanceAgent } from "./attendanceData";
 
 interface AgentAttendanceSummaryCardProps {
   agent?: AttendanceAgent | null;
@@ -34,7 +31,7 @@ export function AgentAttendanceSummaryCard({
           <div className="leading-tight">
             <h3 className="text-[16px] font-bold text-ink">All agents ({totalAgentsCount})</h3>
             <p className="mt-0.5 text-[13px] text-muted">
-              Dembi Dima & surrounding kebeles · Q4 2026
+              Your team
             </p>
           </div>
         </div>
@@ -61,7 +58,7 @@ export function AgentAttendanceSummaryCard({
 
           <div className="flex flex-col items-center text-center">
             <span className="text-[20px] font-bold text-ink leading-none sm:text-[22px]">
-              {hoursSoFar ?? "142h 20m"}
+              {hoursSoFar ?? "—"}
             </span>
             <span className="mt-1 text-[12px] font-medium text-muted">
               Hours so far
@@ -72,12 +69,8 @@ export function AgentAttendanceSummaryCard({
     );
   }
 
-  // Single Agent mode (Exact match for Image 3 when Chaltu Fikadu or any agent is selected)
-  const stats = AGENT_WEEKLY_STATS[agent.id] ?? {
-    checkedIn: checkedIn ?? 1,
-    notCheckedIn: notCheckedIn ?? 1,
-    hoursSoFar: hoursSoFar ?? "8h 28m",
-  };
+  // Single Agent mode
+  const stats = { checkedIn: 0, notCheckedIn: 0, hoursSoFar: "0h 00m" };
 
   const finalCheckedIn = checkedIn !== undefined ? checkedIn : stats.checkedIn;
   const finalNotCheckedIn = notCheckedIn !== undefined ? notCheckedIn : stats.notCheckedIn;

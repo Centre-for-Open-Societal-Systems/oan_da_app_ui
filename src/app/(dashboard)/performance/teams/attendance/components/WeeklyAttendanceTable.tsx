@@ -13,6 +13,7 @@ import {
   getWeeklyStats,
   parseIsoDate,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface WeeklyAttendanceTableProps {
   selectedAgentIds: Set<string>;
@@ -51,9 +52,10 @@ export function WeeklyAttendanceTable({
     });
   }, [effectiveWeekStart, todayIso]);
 
+  const src = useAttendanceSource();
   const weeklyRecords = useMemo(() => {
-    return getWeeklyAttendance(effectiveWeekStart, todayIso);
-  }, [effectiveWeekStart, todayIso]);
+    return getWeeklyAttendance(src, effectiveWeekStart, todayIso);
+  }, [src, effectiveWeekStart, todayIso]);
 
   const filteredRecords = useMemo(() => {
     return weeklyRecords.filter((record) => {

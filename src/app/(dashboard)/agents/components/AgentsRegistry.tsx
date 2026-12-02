@@ -51,16 +51,14 @@ interface Filters extends FilterSelection {
   woreda: Set<string>;
   kebele: Set<string>;
   specialisation: Set<string>;
-  fayda: Set<string>;
 }
-const EMPTY: Filters = { region: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set(), fayda: new Set() };
+const EMPTY: Filters = { region: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set() };
 // The API field each filter sends.
 const FIELD: Record<keyof Filters, AgentFilterField> = {
   region: "region",
   woreda: "woreda",
   kebele: "kebele",
   specialisation: "specialisation",
-  fayda: "fayda_status",
 };
 // Picking a Region resets the Woredas and Kebeles under it; picking a Woreda resets the Kebeles.
 const DEPENDENTS: Partial<Record<keyof Filters, (keyof Filters)[]>> = { region: ["woreda", "kebele"], woreda: ["kebele"] };
@@ -218,7 +216,6 @@ export function AgentsRegistry() {
     ...(team === "all" || woredaOptions.length > 1 ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
     { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
-    { key: "fayda", label: "Fayda status", allLabel: "All Fayda statuses", placeholder: "All", options: options("fayda") },
   ];
 
   // The backend has already applied the filters; the signed-in user's own row goes to the top.
@@ -485,6 +482,7 @@ export function AgentsRegistry() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
+          showDateRange={false}
           onApply={(next) => {
             const picked = Object.fromEntries((Object.keys(EMPTY) as (keyof Filters)[]).map((key) => [key, next[key] ?? new Set<string>()])) as Filters;
             const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((v) => b.has(v));

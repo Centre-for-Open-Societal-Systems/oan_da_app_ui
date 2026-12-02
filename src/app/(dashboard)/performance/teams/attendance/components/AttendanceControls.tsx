@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
-  ATTENDANCE_AGENTS,
   formatDayMonth,
   formatIsoDate,
   formatShortDateLabel,
@@ -20,6 +19,7 @@ import {
 } from "./attendanceData";
 import { CustomDateRangePicker } from "./CustomDateRangePicker";
 import { AgentDropdownMenu } from "./AgentDropdownMenu";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface AttendanceControlsProps {
   activeTab: AttendanceTab;
@@ -40,8 +40,8 @@ export function AttendanceControls({
   onTabChange,
   selectedAgentIds,
   onAgentSelectionChange,
-  checkedInCount = 7,
-  notCheckedInCount = 2,
+  checkedInCount = 0,
+  notCheckedInCount = 0,
   customRange,
   onCustomRangeChange,
   onDateChange,
@@ -196,10 +196,11 @@ export function AttendanceControls({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [dropdownOpen]);
 
-  const allSelected = selectedAgentIds.size === ATTENDANCE_AGENTS.length;
+  const { agents } = useAttendanceSource();
+  const allSelected = agents.length > 0 && selectedAgentIds.size === agents.length;
   const isSingle = selectedAgentIds.size === 1;
   const singleAgent = isSingle
-    ? ATTENDANCE_AGENTS.find((a) => selectedAgentIds.has(a.id))
+    ? agents.find((a) => selectedAgentIds.has(a.id))
     : null;
 
   const formatCustomRangeLabel = () => {

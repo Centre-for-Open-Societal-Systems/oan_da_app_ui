@@ -9,6 +9,7 @@ import {
   getTodayIso,
   parseIsoDate,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface SingleAgentWeeklyViewProps {
   agent: AttendanceAgent;
@@ -20,6 +21,7 @@ export function SingleAgentWeeklyView({
   selectedWeekStartIso = getCurrentWeekStartIso(),
 }: SingleAgentWeeklyViewProps) {
   const todayIso = getTodayIso();
+  const src = useAttendanceSource();
 
   const weekDays = useMemo(() => {
     const startIso = selectedWeekStartIso || getCurrentWeekStartIso();
@@ -31,7 +33,7 @@ export function SingleAgentWeeklyView({
       const cur = new Date(start);
       cur.setDate(start.getDate() + i);
       const curIso = formatIsoDate(cur);
-      const detail = getAgentDayAttendance(agent, curIso, todayIso);
+      const detail = getAgentDayAttendance(src, agent, curIso, todayIso);
 
       return {
         dayName: dayNames[i],
@@ -46,7 +48,7 @@ export function SingleAgentWeeklyView({
         location: detail.location,
       };
     });
-  }, [selectedWeekStartIso, agent, todayIso]);
+  }, [selectedWeekStartIso, agent, todayIso, src]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-white p-5 shadow-card animate-fade-in">
@@ -128,7 +130,7 @@ export function SingleAgentWeeklyView({
                           clipRule="evenodd"
                         />
                       </svg>
-                      <span className="truncate">{day.location || agent.kebele || "Dembi Dima"}</span>
+                      <span className="truncate">{day.location || agent.kebele || "—"}</span>
                     </div>
                   </div>
                 );

@@ -181,7 +181,6 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/surveys", title: "Surveys" },
   { prefix: "/training/agents", title: "Agent Training" },
   { prefix: "/training", title: "Training" },
-  { prefix: "/sync", title: "Sync Queue" },
   { prefix: "/department", title: "Department" },
   { prefix: "/users", title: "Users" },
   { prefix: "/roles", title: "Roles" },

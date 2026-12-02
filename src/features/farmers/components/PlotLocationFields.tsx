@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
-import { apiPlotToPlot, fetchFarmerLandDetails, resolveFarmerInternalId } from "../farmersApi";
+import { apiPlotToPlot, fetchFarmerCoords, fetchFarmerLandDetails, resolveFarmerInternalId } from "../farmersApi";
 import type { Farmer, Plot } from "../types";
 import { EMPTY_LOCATION, parseLocation, registryCode, type PlotLocation } from "./planVisit";
 
@@ -32,6 +32,24 @@ function useFarmerPlots(id: string) {
   return { plots, failed };
 }
 
+type Coords = { lat: number; lng: number };
+
+/** The farmer's own GPS from GET /farmers/{internal_id}/details (registration location); undefined while loading. */
+function useFarmerCoords(id: string) {
+  const [coords, setCoords] = useState<Coords | null | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    resolveFarmerInternalId(id).then(fetchFarmerCoords).then(
+      (c) => current && setCoords(c),
+      () => current && setCoords(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id]);
+  return coords;
+}
+
 const plotLabel = (p: Plot) => [p.code, p.areaHa ? `${p.areaHa} ha` : null, p.crop !== "—" ? p.crop : null].filter(Boolean).join(" · ");
 
 interface RowProps {
@@ -44,11 +62,22 @@ interface RowProps {
 
 const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
 
-// One farmer's location: the plot (from the registry) and the plot's latitude / longitude. Picking a plot fills its
-// latitude / longitude from the land record when the registry has them; they stay editable, and are typed otherwise.
-// A farmer with one plot gets it picked.
+// One farmer's location: the plot (from the registry) and latitude / longitude. Selecting the farmer fills latitude /
+// longitude from the farmer's registered GPS; picking a plot with its own GPS replaces them with the plot's. They stay
+// editable, and are typed when the registry has neither. A farmer with one plot gets it picked.
 function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
-  const { plots, failed } = useFarmerPlots(farmer.internalId ?? registryCode(farmer));
+  const registryId = farmer.internalId ?? registryCode(farmer);
+  const { plots, failed } = useFarmerPlots(registryId);
+  const home = useFarmerCoords(registryId);
+
+  // The farmer's GPS fills the boxes once, only while they are still empty.
+  const homeFilled = useRef(false);
+  useEffect(() => {
+    if (homeFilled.current || !home || value.lat.trim() || value.lng.trim()) return;
+    homeFilled.current = true;
+    onChange(farmer, { lat: String(home.lat), lng: String(home.lng) });
+  }, [home, value.lat, value.lng, farmer, onChange]);
+  const fromHome = !!home && value.lat === String(home.lat) && value.lng === String(home.lng);
   useEffect(() => {
     if (plots?.length === 1 && !value.plotRef) onChange(farmer, { plotRef: plots[0].code });
   }, [plots, value.plotRef, farmer, onChange]);
@@ -65,7 +94,15 @@ function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
 
   const id = (name: string) => `visit-${name}-${farmer.id}`;
   const { error } = parseLocation(value);
-  const latHint = error || (fromPlot ? "From the plot's record" : value.plotRef && plots && !hasCoords(picked) ? "No GPS on this plot, type it" : "");
+  const latHint =
+    error ||
+    (fromPlot
+      ? "From the plot's record"
+      : fromHome
+        ? "From the farmer's registered location"
+        : home === null && !(value.lat || value.lng) && plots && !hasCoords(picked)
+          ? "No GPS in the registry, type it"
+          : "");
   const placeholder = !plots ? "Loading plots…" : failed ? "Plots could not be loaded" : plots.length === 0 ? "No plots registered" : "Select a plot";
 
   return (

@@ -12,6 +12,7 @@ import {
   fetchFarmerVisits,
   listFarmers,
   profileToFarmer,
+  recordCoords,
   resolveFarmerInternalId,
   toFarmerStatus,
   type ApiFarmer,
@@ -236,5 +237,20 @@ describe("farmerActivity", () => {
     expect(farmerActivity("Verified")).toBe("Active");
     expect(farmerActivity("Pending")).toBe("Inactive");
     expect(farmerActivity("Flagged")).toBe("Inactive");
+  });
+});
+
+describe("recordCoords", () => {
+  it("reads latitude / longitude keys, strings included", () => {
+    expect(recordCoords({ latitude: "9.03", longitude: 38.74 })).toEqual({ lat: 9.03, lng: 38.74 });
+  });
+  it("reads a 'lat lng alt acc' GPS string, also nested as farmer_location", () => {
+    expect(recordCoords({ location: "9.0300 38.7400 2350 5" })).toEqual({ lat: 9.03, lng: 38.74 });
+    expect(recordCoords({ farmer_location: { location: "9.1 37.5" } })).toEqual({ lat: 9.1, lng: 37.5 });
+  });
+  it("is null without usable coordinates", () => {
+    expect(recordCoords({ location: "Bako" })).toBeNull();
+    expect(recordCoords({ latitude: 120, longitude: 38 })).toBeNull();
+    expect(recordCoords(null)).toBeNull();
   });
 });
