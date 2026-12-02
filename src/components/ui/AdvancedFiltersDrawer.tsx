@@ -13,6 +13,10 @@ export interface FilterFieldConfig {
   allLabel: string;
   placeholder: string;
   options: FilterOption[];
+  /** Shown in place of the options when there are none, e.g. "Choose a Woreda first". */
+  emptyText?: string;
+  /** A line under the field. */
+  hint?: string;
 }
 
 /** Map of field key -> selected values (empty set = all). */
@@ -108,6 +112,8 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
 
   const update = (patch: Partial<DraftState>) => setDraft((prev) => ({ ...prev, ...patch }));
 
+  // Built from `draft` here, not inside a setDraft updater: onDraftChange needs the result, and an updater must not
+  // call the parent. One change per click, so `draft` is current.
   const setSelection = (key: string, next: Set<string>) => {
     const changed = { ...draft.selections, [key]: next };
     const selections = normalize ? normalize(changed) : changed;
@@ -179,13 +185,14 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
 
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 green-scrollbar">
           {fields.map((field) => (
-            <FormField key={field.key} label={field.label} htmlFor={`${uid}-${field.key}`}>
+            <FormField key={field.key} label={field.label} htmlFor={`${uid}-${field.key}`} hint={field.hint}>
               <FilterDropdown
                 id={`${uid}-${field.key}`}
                 variant="select"
                 label={field.label}
                 allLabel={field.allLabel}
                 placeholder={field.placeholder}
+                emptyText={field.emptyText}
                 options={field.options}
                 selected={draft.selections[field.key] ?? new Set()}
                 onApply={(next) => setSelection(field.key, next)}

@@ -30,16 +30,15 @@ import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer } from "@/components/ui/AdvancedFiltersDrawer";
 import { FarmersPageHeader } from "./FarmersPageHeader";
 
-import { PAGE_SIZES, TablePagination, TotalBadge } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge } from "@/components/ui/TablePagination";
+import { useServerPagination } from "@/components/ui/useServerPagination";
 import { Spinner } from "@/components/ui/Spinner";
 import { RowAction } from "@/components/ui/RowAction";
 import { Banner } from "@/components/ui/Banner";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
-import { areaFilterBy, countAreaFilters, emptyAreaFilter, pruneAreaFilter, toAreaFilter, useAreaFilterFields, type AreaFilterSelection } from "@/features/geo";
-
-const SEARCH_DEBOUNCE_MS = 400;
+import { useAreaFilter } from "@/features/geo";
 
 const STATUS_ORDER = ["Active", "Inactive"];
 
@@ -70,10 +69,6 @@ export function FarmersTable() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [filters, setFilters] = useState<FarmerFilters>(EMPTY_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  // Area filters run on the server (filter_by), so they cover every page. `draftArea` is what the open drawer holds.
-  const [area, setArea] = useState<AreaFilterSelection>(emptyAreaFilter);
-  const [draftArea, setDraftArea] = useState<AreaFilterSelection>(emptyAreaFilter);
-  const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<ReactNode>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [noticeTone, setNoticeTone] = useState<"success" | "warning" | "error">("success");
@@ -86,50 +81,24 @@ export function FarmersTable() {
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
-  // GET /farmers is scoped by the backend: a DA gets farmers in their kebele, a supervisor in their woreda, Admin all.
-  // Search, paging and the area filters run on the server; the Status filter only narrows the page on screen.
-  const [loaded, setLoaded] = useState<{ key: string; rows: Farmer[]; total: number; totalPages: number; error: string | null } | null>(null);
-  const [searchText, setSearchText] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
-
-  // One request per pause in typing, not per key press.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearchText(query);
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const areaKey = JSON.stringify(areaFilterBy(area));
-  useEffect(() => {
-    let current = true;
-    const key = `${searchText}|${page}|${pageSize}|${areaKey}`;
-    listFarmers({ searchText, page, pageSize, filterBy: JSON.parse(areaKey) as Record<string, unknown> })
-      .then(({ items, total, totalPages }) => current && setLoaded({ key, rows: items.map(apiFarmerToFarmer), total, totalPages, error: null }))
-      .catch((err: unknown) => current && setLoaded({ key, rows: [], total: 0, totalPages: 0, error: describeFarmerError(err) }));
-    return () => {
-      current = false;
-    };
-  }, [searchText, page, pageSize, areaKey]);
-
+  // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
+  // server, so they cover every page; the Status filter only narrows the page on screen.
+  const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
+  const { filterBy } = area;
+  const list = useServerPagination<Farmer>({
+    filterKey: area.filterKey,
+    describeError: describeFarmerError,
+    load: ({ searchText, page, pageSize }) =>
+      listFarmers({ searchText, page, pageSize, filterBy }).then(({ items, total, totalPages }) => ({ rows: items.map(apiFarmerToFarmer), total, totalPages })),
+  });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
-  const loading = loaded === null || loaded.key !== `${searchText}|${page}|${pageSize}|${areaKey}`;
-  const source = loading ? [] : loaded.rows;
+  const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
 
-  // The area filters of the user's role (none for a DA, Kebele for a Supervisor, … every level for an Admin), with
-  // their options from the geo Master Data. Inside the open drawer a level follows what is being chosen above it.
-  const areaFields = useAreaFilterFields(isFiltersOpen ? draftArea : area);
-  const kebeleField = areaFields.find((f) => f.key === "kebele");
-  const applyArea = (next: AreaFilterSelection) => {
-    setArea(pruneAreaFilter(next));
-    setPage(1);
-    setSelected(new Set());
-  };
+  // The Kebele column filters too when Kebele is one of the user's levels (it is not for a user posted to one Kebele).
+  const kebeleField = area.field("kebele");
   const statusOptions = optionsOf(source.map((f) => farmerActivity(f.status)), STATUS_ORDER);
   const filterFields: FilterFieldConfig[] = [
-    ...areaFields,
+    ...area.fields,
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
   ];
 
@@ -169,18 +138,7 @@ export function FarmersTable() {
   };
 
   const rows = applyFilters(source, filters);
-  const activeFilterCount = countActiveFilters(filters) + countAreaFilters(area);
-  const paginationProps = {
-    page,
-    pageSize,
-    total: loaded?.total ?? 0,
-    totalPages: loaded?.totalPages || undefined,
-    onPageChange: setPage,
-    onPageSizeChange: (size: number) => {
-      setPageSize(size);
-      setPage(1);
-    },
-  };
+  const activeFilterCount = countActiveFilters(filters) + area.activeCount;
   const allSelected = rows.length > 0 && rows.every((f) => selected.has(f.id));
 
   const setColumnFilter = (key: keyof FarmerFilters) => (next: Set<string>) =>
@@ -220,7 +178,7 @@ export function FarmersTable() {
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
             <h2 className="text-[15px] sm:text-[16px] font-semibold text-ink">My Farmers</h2>
             {/* Total farmers in the list; the selected count is on the Plan button. */}
-            {loaded && !loaded.error && <TotalBadge total={loaded.total} itemLabel="farmers" />}
+            {list.ready && !list.error && <TotalBadge total={list.total} itemLabel="farmers" />}
           </div>
 
           {/* Batch Actions Group */}
@@ -286,7 +244,7 @@ export function FarmersTable() {
             <AdvancedFiltersButton
               activeCount={activeFilterCount}
               onClick={() => {
-                setDraftArea(area);
+                area.openDrawer();
                 setIsFiltersOpen(true);
               }}
               className="h-9 sm:h-10 px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] shrink-0 whitespace-nowrap"
@@ -294,9 +252,9 @@ export function FarmersTable() {
           </div>
         </div>
 
-        {loaded?.error && (
+        {list.error && (
           <Banner tone="error" title="Farmers could not be loaded" className="mx-3.5 sm:mx-4 mb-3">
-            {loaded.error}
+            {list.error}
           </Banner>
         )}
         {notice && <Banner tone={noticeTone} className="mx-3.5 sm:mx-4 mb-3" onDismiss={() => setNotice(null)}>{notice}</Banner>}
@@ -315,7 +273,7 @@ export function FarmersTable() {
                 <th className="px-4 py-3 font-semibold">Farmer Details</th>
                 <th className="px-4 py-3 font-semibold">
                   {kebeleField ? (
-                    <FilterDropdown label="Kebele" allLabel={kebeleField.allLabel} options={kebeleField.options} selected={area.kebele} onApply={(next) => applyArea({ ...area, kebele: next })} />
+                    <FilterDropdown label="Kebele" allLabel={kebeleField.allLabel} options={kebeleField.options} emptyText={kebeleField.emptyText} selected={area.applied.kebele} onApply={(next) => area.setLevel("kebele", next)} />
                   ) : (
                     "Kebele"
                   )}
@@ -338,10 +296,10 @@ export function FarmersTable() {
                   </td>
                 </tr>
               )}
-              {!loading && rows.length === 0 && !loaded?.error && (
+              {!loading && rows.length === 0 && !list.error && (
                 <tr>
                   <td colSpan={8} className="px-4 py-6">
-                    {source.length === 0 && countAreaFilters(area) === 0 ? (
+                    {source.length === 0 && area.activeCount === 0 ? (
                       <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name, a Farmer-ID or a phone number." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
                     ) : (
                       <EmptyState title="No farmers match the selected filters" hint="Clear a filter or try a different search." />
@@ -403,14 +361,16 @@ export function FarmersTable() {
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
-          onClose={() => setIsFiltersOpen(false)}
+          onClose={() => {
+            area.closeDrawer();
+            setIsFiltersOpen(false);
+          }}
           fields={filterFields}
-          filters={{ ...area, status: filters.status }}
+          filters={{ ...area.applied, status: filters.status }}
           showDateRange={false}
-          normalize={(next) => ({ ...next, ...pruneAreaFilter(toAreaFilter(next)) })}
-          onDraftChange={(next) => setDraftArea(toAreaFilter(next))}
+          {...area.drawer}
           onApply={(next) => {
-            applyArea(toAreaFilter(next));
+            area.applyFrom(next);
             setFilters({ ...EMPTY_FILTERS, status: next.status ?? new Set() });
           }}
         />

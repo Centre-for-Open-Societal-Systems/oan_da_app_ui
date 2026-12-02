@@ -25,6 +25,8 @@ interface FilterDropdownProps {
   variant?: "header" | "select";
   /** Text shown in the select-box trigger when nothing is selected. */
   placeholder?: string;
+  /** Shown in place of the options when there are none, e.g. "Choose a Woreda first". */
+  emptyText?: string;
   id?: string;
 }
 
@@ -50,6 +52,7 @@ export function FilterDropdown({
   onApply,
   variant = "header",
   placeholder = "All",
+  emptyText = "Nothing to choose from yet",
   id,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -252,7 +255,7 @@ export function FilterDropdown({
             </div>
 
             <ul className="max-h-[240px] min-h-0 overflow-y-auto overscroll-contain green-scrollbar">
-              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">{q ? `No matches for “${query.trim()}”` : "Nothing to choose from yet"}</li>}
+              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">{q ? `No matches for “${query.trim()}”` : emptyText}</li>}
               {visibleOptions.map((option) => {
                 const checked = draft.has(option.value);
                 return (

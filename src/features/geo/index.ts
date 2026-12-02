@@ -5,4 +5,4 @@ export * from "./useAreaNames";
 export * from "./useScopeKebeles";
 export * from "./useGeoChildren";
 export * from "./areaFilters";
-export * from "./useAreaFilterFields";
+export * from "./useAreaFilter";
