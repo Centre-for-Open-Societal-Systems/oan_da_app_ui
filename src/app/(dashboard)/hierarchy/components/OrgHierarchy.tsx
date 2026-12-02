@@ -48,7 +48,8 @@ const PlusIcon = () => (
   </svg>
 );
 
-// Org Hierarchy: the employee tree (from the user's place down) and the supervisors and teams of a woreda, per role. UI only.
+// Org Hierarchy: the employee tree from the DA Hierarchy (GET /agents/my-team/tree), and the supervisors and teams of
+// a woreda per role (still sample data: there is no Teams API yet).
 export function OrgHierarchy() {
   const role = useAuthStore((s) => s.role);
   const [tab, setTab] = useState<Tab>("hierarchy");

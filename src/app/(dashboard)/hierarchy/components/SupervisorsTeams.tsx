@@ -15,10 +15,18 @@ import {
   type ChangeLogEntry,
   type IndividualAssignment,
   type Team,
+  type Viewer,
 } from "@/features/hierarchy";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useViewer, SpecialismTag } from "./HierarchyTree";
+import { SpecialismTag } from "./HierarchyTree";
+
+/** Names from the login that place the user in the sample tree of Supervisors and teams (no API call). */
+function useViewer(): Viewer {
+  const user = useAuthStore((s) => s.user);
+  const loc = useAuthStore((s) => s.profile?.location);
+  return { name: user?.name, region: loc?.region?.name, woreda: loc?.woreda?.name, kebele: loc?.kebele?.name };
+}
 
 interface StatProps {
   label: string;

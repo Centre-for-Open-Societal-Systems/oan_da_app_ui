@@ -1,6 +1,6 @@
 // Employee hierarchy (who reports to whom) and the supervisors-and-teams view of a woreda.
-// UI only for now: there is no Employee / Teams / reporting-line API, so everything here is static sample data.
-// Swap for the API when it lands.
+// The Org Hierarchy tab now reads the DA Hierarchy (see fromApi.ts). The static sample tree below still backs the
+// Supervisors and teams tab (there is no Teams API yet). Swap for the API when it lands.
 
 export type EmployeeRole = "Admin" | "Executive" | "WoredaHead" | "Supervisor" | "DA";
 
@@ -16,11 +16,17 @@ export interface Employee {
   id: string;
   name: string;
   role: EmployeeRole;
+  /** Their designation, shown instead of the role label when the roles do not cover it (e.g. "Zone Head"). */
+  title?: string;
   /** Where they sit, e.g. "Oromia", "Bako Tibe woreda", "Team North", or a DA's kebele. */
   place: string;
   specialism?: string;
   /** Set when an agent reports to someone other than their team lead. */
   individual?: boolean;
+  /** The login (User id) of a DA Hierarchy node; null for a node without a user. */
+  user?: string | null;
+  /** The DA-ID when the person has a DA record. */
+  daId?: string | null;
   reports?: Employee[];
 }
 
@@ -131,7 +137,7 @@ export function chainTo(id: string, root: Employee = EMPLOYEE_TREE): Employee[] 
 export function employeeMatches(e: Employee, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const own = [e.name, EMPLOYEE_ROLE_LABELS[e.role], e.place, e.specialism ?? ""].some((v) => v.toLowerCase().includes(q));
+  const own = [e.name, e.title ?? EMPLOYEE_ROLE_LABELS[e.role], e.place, e.specialism ?? ""].some((v) => v.toLowerCase().includes(q));
   return own || (e.reports ?? []).some((r) => employeeMatches(r, q));
 }
 
