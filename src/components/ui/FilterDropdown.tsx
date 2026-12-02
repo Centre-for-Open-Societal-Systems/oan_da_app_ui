@@ -8,7 +8,8 @@ import { Checkbox } from "./Checkbox";
 export interface FilterOption {
   value: string;
   label: string;
-  count: number;
+  /** Rows that hold this value; left out when the list is filtered on the server and the number is not known. */
+  count?: number;
 }
 
 interface FilterDropdownProps {
@@ -58,7 +59,8 @@ export function FilterDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  const totalCount = options.reduce((sum, o) => sum + o.count, 0);
+  const hasCounts = options.some((o) => o.count !== undefined);
+  const totalCount = options.reduce((sum, o) => sum + (o.count ?? 0), 0);
   const allSelected = draft.size === 0;
   const isDirty = !setsEqual(draft, selected);
   const isActive = selected.size > 0;
@@ -219,14 +221,16 @@ export function FilterDropdown({
                   </svg>
                 )}
               </span>
-              <span
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[13px] font-semibold",
-                  allSelected ? "bg-emerald-100 text-brand-green" : "bg-line-soft text-slate-600",
-                )}
-              >
-                {totalCount.toLocaleString()}
-              </span>
+              {hasCounts && (
+                <span
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[13px] font-semibold",
+                    allSelected ? "bg-emerald-100 text-brand-green" : "bg-line-soft text-slate-600",
+                  )}
+                >
+                  {totalCount.toLocaleString()}
+                </span>
+              )}
             </label>
 
             <div className="shrink-0 border-b border-line px-3 py-2.5">
@@ -248,7 +252,7 @@ export function FilterDropdown({
             </div>
 
             <ul className="max-h-[240px] min-h-0 overflow-y-auto overscroll-contain green-scrollbar">
-              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">No matches for “{query.trim()}”</li>}
+              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">{q ? `No matches for “${query.trim()}”` : "Nothing to choose from yet"}</li>}
               {visibleOptions.map((option) => {
                 const checked = draft.has(option.value);
                 return (
@@ -256,9 +260,11 @@ export function FilterDropdown({
                     <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface">
                       <Checkbox checked={checked} onChange={() => toggleOption(option.value)} aria-label={option.label} />
                       <span className="flex-1 text-ink">{option.label}</span>
-                      <span className="rounded-md bg-line-soft px-2 py-0.5 text-[13px] font-semibold text-slate-600">
-                        {option.count.toLocaleString()}
-                      </span>
+                      {option.count !== undefined && (
+                        <span className="rounded-md bg-line-soft px-2 py-0.5 text-[13px] font-semibold text-slate-600">
+                          {option.count.toLocaleString()}
+                        </span>
+                      )}
                     </label>
                   </li>
                 );

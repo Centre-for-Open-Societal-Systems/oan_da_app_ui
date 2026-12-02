@@ -26,9 +26,10 @@ function plan(level: AreaLevel, preset: AreaPreset): { from: string; via: AreaLe
  * Region, every Region. One level further up is walked too (an Executive's Kebeles: every Woreda of their Zone). Null
  * while loading; empty when the user has no area to read it under (an Admin's Woredas and Kebeles).
  */
-export function useScopeAreas(level: AreaLevel): KbGeo[] | null {
+export function useScopeAreas(level: AreaLevel, enabled = true): KbGeo[] | null {
   const preset = useUserAreaPreset();
-  const steps = plan(level, preset);
+  // Not enabled: nothing is read and the list is empty (a level the caller does not show).
+  const steps = enabled ? plan(level, preset) : null;
   const key = steps ? `${level}:${steps.from}:${steps.via ?? ""}` : null;
   const [loaded, setLoaded] = useState<{ key: string; areas: KbGeo[] } | null>(null);
 

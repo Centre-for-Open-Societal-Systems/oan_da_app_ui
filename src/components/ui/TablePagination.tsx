@@ -54,6 +54,8 @@ interface TablePaginationProps {
   totalPages?: number;
   /** Noun shown after the total, e.g. "farmers". */
   itemLabel: string;
+  /** False when the list already shows its TotalBadge elsewhere (e.g. in its header), so the footer does not repeat it. */
+  showTotal?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }
@@ -220,8 +222,19 @@ function PageSizeDropdown({
   );
 }
 
-// Table footer: "Showing [10] of N items" on the left, Previous · 1 2 3 … 10 · Next on the right.
-export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, onPageChange, onPageSizeChange }: TablePaginationProps) {
+/** "Total (30)": the number of rows across all pages, in the green circle. One look for every table. */
+export function TotalBadge({ total, itemLabel = "records", className }: { total: number; itemLabel?: string; className?: string }) {
+  const count = total.toLocaleString();
+  return (
+    <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", className)} title={`Total ${itemLabel}`} aria-label={`${count} ${itemLabel} in total`}>
+      <span className="text-[12.5px] sm:text-[13px] text-muted">Total</span>
+      <span className="flex h-5.5 min-w-5.5 sm:h-6 sm:min-w-6 items-center justify-center rounded-full bg-brand-green px-1.5 text-[11px] sm:text-[12px] font-semibold text-white">{count}</span>
+    </span>
+  );
+}
+
+// Table footer: "Total (N) · Showing [10] per page" on the left, Previous · 1 2 3 … 10 · Next on the right.
+export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, showTotal = true, onPageChange, onPageSizeChange }: TablePaginationProps) {
   const totalPages = Math.max(1, serverPages ?? Math.ceil(total / pageSize));
 
   // Every list shows its footer (even a single page) so the total and page size are always visible; only an empty list has none.
@@ -230,13 +243,14 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
   return (
         <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 sm:px-6 sm:py-3.5 min-[480px]:flex-row min-[480px]:items-center min-[480px]:justify-between">
           <div className="flex items-center justify-center min-[480px]:justify-start gap-2 text-[12.5px] sm:text-[13.5px] text-slate-600 whitespace-nowrap">
+            {showTotal && <TotalBadge total={total} itemLabel={itemLabel} className="mr-1.5 sm:mr-3" />}
             <span>Showing</span>
             <PageSizeDropdown
               value={pageSize}
               options={PAGE_SIZES}
               onChange={onPageSizeChange}
             />
-            <span>of {total.toLocaleString()} {itemLabel}</span>
+            <span>per page</span>
           </div>
 
             <nav className="flex items-center justify-center min-[480px]:justify-end gap-1.5 sm:gap-2 shrink-0" aria-label="Pagination">

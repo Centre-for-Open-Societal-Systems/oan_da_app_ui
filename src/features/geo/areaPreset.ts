@@ -27,6 +27,15 @@ export const EMPTY_AREA: AreaSelection = { region: null, zone: null, woreda: nul
  */
 const ROLE_LEVEL: Partial<Record<string, AreaLevel>> = { DA: "kebele", Supervisor: "woreda", Executive: "zone" };
 
+/**
+ * The levels a role can still choose between, i.e. the levels below its own: none for a DA (one Kebele), Kebele for a
+ * Supervisor, Woreda and Kebele for an Executive, every level for a role that sits at the Country (Admin, …).
+ */
+export function pickableAreaLevels(role: string | null | undefined): AreaLevel[] {
+  const own = role ? ROLE_LEVEL[role] : undefined;
+  return own ? AREA_LEVELS.slice(AREA_LEVELS.indexOf(own) + 1) : [...AREA_LEVELS];
+}
+
 /** Length of a level's code: Region ET01, Zone ET0101, Woreda ET010101 (a Kebele's is longer). */
 const CODE_LENGTH: Record<Exclude<AreaLevel, "kebele">, number> = { region: 4, zone: 6, woreda: 8 };
 const GEO_CODE = /^ET\d+$/;
