@@ -1,6 +1,9 @@
 import { forwardRef, type InputHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
+/** Label styling of a form field; the same one Input uses for its own `label`. */
+export const INPUT_LABEL = "text-sm font-bold text-zinc-700";
+
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   startAdornment?: React.ReactNode;
@@ -12,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="flex flex-col gap-1.5">
         {label && (
-          <label htmlFor={id} className="text-sm font-bold text-zinc-700">
+          <label htmlFor={id} className={INPUT_LABEL}>
             {label}
           </label>
         )}

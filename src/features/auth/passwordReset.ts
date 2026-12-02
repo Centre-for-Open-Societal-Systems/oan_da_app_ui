@@ -12,7 +12,8 @@ export const VERIFY_CHANGE_PASSWORD_PATH = "/da-services/password/change/verify"
 
 /**
  * POST /password/forgot. Returns the masked mobile number the OTP is for. An unknown
- * username (404 USER_NOT_FOUND) or one with no mobile (400 NO_MOBILE) comes back as ApiError.
+ * username (404 USER_NOT_FOUND) or one with no mobile (400 NO_MOBILE) comes back as ApiError;
+ * the forgot-password form shows those like a success, so it does not reveal which accounts exist.
  */
 export async function requestPasswordOtp(username: string): Promise<string> {
   const { data } = await apiPost<{ data: { destination: string } }>(FORGOT_PASSWORD_PATH, { username: username.trim() });

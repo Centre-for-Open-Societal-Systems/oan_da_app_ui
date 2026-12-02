@@ -3,10 +3,12 @@
 import { Button } from "@/components/ui/Button";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
 import { Input } from "@/components/ui/Input";
+import { useCountdown } from "@/components/ui/useCountdown";
 import { requestPasswordOtp, verifyOtpAndResetPassword } from "@/features/auth";
 import { ApiError } from "@/lib/api";
+import { MIN_PASSWORD_LENGTH, OTP_PATTERN, OTP_RESEND_SECONDS, requestErrorMessage } from "@/lib/password";
 import { createPortal } from "react-dom";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AUTH_INPUT, AUTH_LABEL, PasswordInput } from "../../components/AuthCard";
 
 interface ForgotPasswordModalProps {
@@ -16,86 +18,108 @@ interface ForgotPasswordModalProps {
 
 type Step = "request" | "verify" | "done";
 
-const RESEND_SECONDS = 60;
-
 const SUBTITLES: Record<Step, string> = {
   request: "Enter your username and we'll send you a one-time code.",
   verify: "Enter the 6-digit code we sent and choose a new password.",
   done: "Your password has been changed.",
 };
 
-function messageOf(err: unknown): string {
-  return err instanceof ApiError ? err.message : "Something went wrong. Please try again.";
+// The form answers every username the same way, so it does not tell which accounts exist: an
+// unknown username or one with no mobile number moves on to the code step like a known one, and
+// its code is then refused like a wrong one.
+const ACCOUNT_CODES = new Set(["USER_NOT_FOUND", "NO_MOBILE"]);
+const INVALID_CODE = "Invalid or expired OTP";
+
+function isAccountError(err: unknown): boolean {
+  return err instanceof ApiError && err.code !== undefined && ACCOUNT_CODES.has(err.code);
+}
+
+/** The first problem with the code step's fields, or null when they can be sent. */
+function resetProblem(otp: string, password: string, confirm: string): string | null {
+  if (!OTP_PATTERN.test(otp.trim())) return "Enter the 6-digit code.";
+  if (password.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (password !== confirm) return "Passwords do not match.";
+  return null;
 }
 
 export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProps) {
   const [mounted, setMounted] = useState(false);
   const [step, setStep] = useState<Step>("request");
   const [username, setUsername] = useState("");
-  const [destination, setDestination] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [resendIn, setResendIn] = useState(0);
+  // A new key remounts the OTP input, which clears it.
+  const [otpKey, setOtpKey] = useState(0);
+  const resend = useCountdown();
+  // Request counter: close() bumps it, so a request that finishes after the modal closed is ignored.
+  const run = useRef(0);
 
   const close = () => {
+    run.current += 1;
     setStep("request");
     setUsername("");
-    setDestination("");
     setError(null);
-    setResendIn(0);
+    setBusy(false);
+    resend.reset();
     onClose();
   };
 
   useEffect(() => {
-    const t = setTimeout(() => setMounted(true), 0); return () => clearTimeout(t);
+    const t = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(t);
   }, []);
 
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendIn]);
-
   const sendOtp = async (name: string) => {
+    const id = ++run.current;
     setError(null);
     setBusy(true);
     try {
-      setDestination(await requestPasswordOtp(name));
+      try {
+        await requestPasswordOtp(name);
+      } catch (err) {
+        if (!isAccountError(err)) throw err;
+      }
+      if (id !== run.current) return;
       setUsername(name);
       setStep("verify");
-      setResendIn(RESEND_SECONDS);
+      setOtpKey((k) => k + 1);
+      resend.start(OTP_RESEND_SECONDS);
     } catch (err) {
-      setError(messageOf(err));
+      if (id === run.current) setError(requestErrorMessage(err));
     } finally {
-      setBusy(false);
+      if (id === run.current) setBusy(false);
     }
   };
 
   const onRequest = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const name = String(new FormData(e.currentTarget).get("username") ?? "").trim();
+    // The API layer trims the username.
+    const name = String(new FormData(e.currentTarget).get("username") ?? "");
     if (name) void sendOtp(name);
   };
 
   const onVerify = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const otp = String(form.get("otp") ?? "").trim();
+    const otp = String(form.get("otp") ?? "");
     const password = String(form.get("new_password") ?? "");
     const confirm = String(form.get("confirm_password") ?? "");
-    if (!/^\d{6}$/.test(otp)) return setError("Enter the 6-digit code.");
-    if (password.length < 8) return setError("Password must be at least 8 characters.");
-    if (password !== confirm) return setError("Passwords do not match.");
+    const problem = resetProblem(otp, password, confirm);
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
+    const id = ++run.current;
     setError(null);
     setBusy(true);
     try {
       await verifyOtpAndResetPassword(username, otp, password);
-      setStep("done");
+      if (id === run.current) setStep("done");
     } catch (err) {
-      setError(messageOf(err));
+      if (id === run.current) setError(isAccountError(err) ? INVALID_CODE : requestErrorMessage(err));
     } finally {
-      setBusy(false);
+      if (id === run.current) setBusy(false);
     }
   };
 
@@ -141,11 +165,11 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
           {step === "verify" && (
             <form className="flex flex-col gap-5" onSubmit={onVerify}>
               <p className="text-[14px] text-zinc-600">
-                A code valid for 5 minutes has been sent to <span className="font-semibold">{destination}</span>, the phone number registered for <span className="font-semibold">{username}</span>.
+                If an account exists for <span className="font-semibold">{username}</span>, a code has been sent to its registered phone number.
               </p>
               <div className="flex flex-col gap-1.5">
                 <label className={AUTH_LABEL} htmlFor="reset-otp">One-time code<span className="ml-1 text-danger">*</span></label>
-                <Input id="reset-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required className={AUTH_INPUT} />
+                <Input key={otpKey} id="reset-otp" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required className={AUTH_INPUT} />
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className={AUTH_LABEL} htmlFor="reset-new-password">New password<span className="ml-1 text-danger">*</span></label>
@@ -160,11 +184,11 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
               </Button>
               <button
                 type="button"
-                disabled={busy || resendIn > 0}
+                disabled={busy || resend.left > 0}
                 onClick={() => void sendOtp(username)}
                 className="self-center text-sm font-semibold text-brand-green transition-colors hover:text-brand-green-dark disabled:cursor-not-allowed disabled:text-zinc-400"
               >
-                {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
+                {resend.left > 0 ? `Resend code in ${resend.left}s` : "Resend code"}
               </button>
             </form>
           )}
