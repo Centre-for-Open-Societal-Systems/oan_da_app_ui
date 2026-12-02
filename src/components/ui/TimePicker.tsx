@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 interface TimePickerProps {
   /** 24-hour time string "HH:MM", e.g. "09:00", "14:30" */
@@ -83,42 +84,7 @@ export function TimePicker({
   const popupId = useId();
 
   // Click outside, escape key, scroll close
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
-        setIsOpen(false);
-      }
-    };
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    const onScroll = (e: Event) => {
-      if (!popoverRef.current?.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const onResize = () => setIsOpen(false);
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
-
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [isOpen]);
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef });
 
   const openPicker = () => {
     if (disabled) return;

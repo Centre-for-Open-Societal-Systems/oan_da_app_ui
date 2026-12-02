@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import type { FilterOption } from "@/components/ui/FilterDropdown";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
+import { RowMenu } from "@/components/ui/RowMenu";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
@@ -48,48 +49,23 @@ interface TeamFilters extends FilterSelection {
 }
 const EMPTY: TeamFilters = { kebele: new Set(), role: new Set(), figures: new Set() };
 
-// "…" row menu for agents whose figures are already in.
-function RowMenu({ row, onRemind }: { row: TeamMemberRow; onRemind: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+const TARGET_TABS: [label: string, tab: string][] = [
+  ["View targets", "targets"],
+  ["Monthly figures", "figures"],
+  ["Appraisal", "appraisal"],
+];
 
+// "…" row menu for agents whose figures are already in.
+function TeamRowMenu({ row, onRemind }: { row: TeamMemberRow; onRemind: () => void }) {
   return (
-    <div ref={ref} className="relative inline-block">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={`Actions for ${row.name}`}
-        aria-expanded={open}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-zinc-100 hover:text-ink"
-      >
-        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
-        </svg>
-      </button>
-      {open && (
-        <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-line bg-white py-1 text-left text-[13.5px] shadow-lg">
-          {[
-            ["View targets", "targets"],
-            ["Monthly figures", "figures"],
-            ["Appraisal", "appraisal"],
-          ].map(([label, tab]) => (
-            <Link key={tab} href={`/performance/teams/targets?agent=${encodeURIComponent(row.name)}&tab=${tab}`} className="block px-4 py-2.5 text-ink hover:bg-surface">
-              {label}
-            </Link>
-          ))}
-          <div className="my-1 border-t border-line" />
-          <button type="button" onClick={() => { setOpen(false); onRemind(); }} className="block w-full px-4 py-2.5 text-left text-ink hover:bg-surface">
-            Send reminder
-          </button>
-        </div>
-      )}
-    </div>
+    <RowMenu
+      label={`Actions for ${row.name}`}
+      items={[
+        ...TARGET_TABS.map(([label, tab]) => ({ label, href: `/performance/teams/targets?agent=${encodeURIComponent(row.name)}&tab=${tab}` })),
+        { divider: true },
+        { label: "Send reminder", onSelect: onRemind },
+      ]}
+    />
   );
 }
 
@@ -224,7 +200,7 @@ export function SupervisorTeam() {
                       {m.figures === "Not yet" ? (
                         <button type="button" onClick={() => setEntering(m)} className="text-[14px] font-semibold text-brand-green hover:underline">Fill in</button>
                       ) : (
-                        <RowMenu row={m} onRemind={() => setReminder(m)} />
+                        <TeamRowMenu row={m} onRemind={() => setReminder(m)} />
                       )}
                     </td>
                   </tr>

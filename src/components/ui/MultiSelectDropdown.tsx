@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 interface MultiSelectDropdownProps {
   id?: string;
@@ -38,41 +39,7 @@ export function MultiSelectDropdown({
   }, []);
 
   // Close when clicking outside or scrolling outside
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
-        setIsOpen(false);
-      }
-    };
-
-    const onScroll = (e: Event) => {
-      if (!menuRef.current?.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus({ preventScroll: true });
-      }
-    };
-
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", () => setIsOpen(false));
-    document.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", () => setIsOpen(false));
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isOpen]);
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: menuRef });
 
   const open = () => {
     if (disabled) return;

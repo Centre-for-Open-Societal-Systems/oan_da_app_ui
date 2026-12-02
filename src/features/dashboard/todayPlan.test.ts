@@ -5,11 +5,16 @@ const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
 
 import { fetchTodayPlan } from "./agentSummary";
+import { clearMyProfileCache } from "@/features/profile";
 
 const items = [{ kind: "gathering", id: "G-1", time: "10:00", title: "Training", subtitle: null, status: "Cancelled", href: "/gatherings/G-1" }];
 const wantsDaId = () => new ApiError("da_id is required.", 400, undefined, "VALIDATION_ERROR");
 
-beforeEach(() => authRequest.mockReset());
+// The DA's own profile is shared between calls; each test reads it afresh.
+beforeEach(() => {
+  authRequest.mockReset();
+  clearMyProfileCache();
+});
 
 describe("fetchTodayPlan", () => {
   it("asks for the day only (no da_id)", async () => {

@@ -201,6 +201,7 @@ export function SupervisorDashboard() {
   return (
     <div className="flex w-full flex-col gap-4">
       <PageHeader
+        hiddenTitle={woredaName ? `${woredaName} programme health` : "Programme health"}
         description={description}
         actions={<DateRangeDropdown ranges={RANGES} defaultValue={DEFAULT_RANGE} onChange={setRange} />}
       />

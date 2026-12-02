@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 interface DatePickerProps {
   /** ISO date string: "YYYY-MM-DD" or "" for no date. */
@@ -132,51 +133,29 @@ export function DatePicker({
     return () => document.removeEventListener("mousedown", onPointerDownInside);
   }, [isMonthOpen, isYearOpen]);
 
-  // Outside click & keyboard escape
+  // Outside press, scroll and resize close the calendar and its month / year lists.
+  const closeAll = () => {
+    setIsOpen(false);
+    setIsMonthOpen(false);
+    setIsYearOpen(false);
+  };
+  useAnchoredPopover({ open: isOpen, onClose: closeAll, anchorRef: triggerRef, popoverRef, closeOnEscape: false });
+
+  // Escape closes an open month / year list first, then the calendar.
   useEffect(() => {
     if (!isOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
-        setIsOpen(false);
-        setIsMonthOpen(false);
-        setIsYearOpen(false);
-      }
-    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isMonthOpen || isYearOpen) {
-          setIsMonthOpen(false);
-          setIsYearOpen(false);
-          return;
-        }
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onScroll = (e: Event) => {
-      if (!popoverRef.current?.contains(e.target as Node)) {
-        setIsOpen(false);
+      if (e.key !== "Escape") return;
+      if (isMonthOpen || isYearOpen) {
         setIsMonthOpen(false);
         setIsYearOpen(false);
+        return;
       }
-    };
-    const onResize = () => {
       setIsOpen(false);
-      setIsMonthOpen(false);
-      setIsYearOpen(false);
+      triggerRef.current?.focus();
     };
-
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [isOpen, isMonthOpen, isYearOpen]);
 
   const openCalendar = () => {

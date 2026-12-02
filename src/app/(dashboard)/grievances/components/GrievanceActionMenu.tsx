@@ -1,6 +1,6 @@
 "use client";
 
-import { HoverActionMenu, MENU_ICONS } from "@/components/ui/HoverActionMenu";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 
 interface Props {
   ticketId: string;
@@ -8,10 +8,11 @@ interface Props {
   onView: () => void;
 }
 
-// The grievance row's actions behind the shared three-dot hover menu.
+// The grievance row's actions behind the shared three-dot menu.
 export function GrievanceActionMenu({ ticketId, onUploadEvidence, onView }: Props) {
   return (
-    <HoverActionMenu
+    <RowMenu
+      openOnHover
       label={`Actions for grievance ${ticketId}`}
       items={[
         { label: "Upload Evidence", icon: MENU_ICONS.upload, onSelect: onUploadEvidence },

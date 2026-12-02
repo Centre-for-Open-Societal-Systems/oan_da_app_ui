@@ -1,5 +1,6 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
+import { isLatLng } from "@/lib/coords";
 import { labelOfCode } from "./cropSownSpecApply";
 import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
 
@@ -443,7 +444,7 @@ export function recordCoords(rec: Record<string, unknown> | null | undefined): {
       if (lat !== null && lng !== null) break;
     }
   }
-  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (lat === null || lng === null || !isLatLng(lat, lng)) return null;
   return { lat, lng };
 }
 

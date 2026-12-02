@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
-import { HoverActionMenu, MENU_ICONS } from "@/components/ui/HoverActionMenu";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -15,10 +16,10 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchAgentRecord, fetchMyTeamTree, fetchTodayAttendance, importStatusLabel, listMyTeam, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
-import { FarmerAvatar } from "@/features/farmers";
-import { fetchMyProfile } from "@/features/profile";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
+import { logFailedRequest } from "@/lib/devLog";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { ImportAgentsModal } from "./ImportAgentsModal";
@@ -89,27 +90,16 @@ export function AgentsRegistry() {
   const showAttendance = role === "Supervisor" || role === "Admin";
   const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const myEmail = useAuthStore((s) => s.user?.email || s.user?.id || "").toLowerCase();
-  // /me sends no DA-ID, so the signed-in user's own DA-ID comes from GET /profile/my_profile, which also names (by
-  // DA-ID) whom they report to: the last fallback for "Reports to", for every role.
-  const [registryDaId, setRegistryDaId] = useState<string | null>(null);
-  const [profileBossId, setProfileBossId] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    fetchMyProfile().then(
-      (my) => {
-        if (!current) return;
-        setRegistryDaId(my.profile?.da_id || null);
-        setProfileBossId(typeof my.profile?.reports_to === "string" ? my.profile.reports_to.trim() || null : null);
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
-  const myDaId = profileDaId ?? registryDaId;
+  // /me sends no DA-ID, so the signed-in user's own DA-ID comes from GET /profile/my_profile (shared, cached), which
+  // also names (by DA-ID) whom they report to: the last fallback for "Reports to", for every role.
+  const myProfile = useMyProfile()?.profile;
+  const profileBossId = typeof myProfile?.reports_to === "string" ? myProfile.reports_to.trim() || null : null;
+  const myDaId = profileDaId ?? (myProfile?.da_id || null);
   /** The signed-in user's own row: by DA-ID, or by the portal user (email) bound to the DA record. */
-  const isMe = (a: Agent) => (!!myDaId && a.daId === myDaId) || (!!myEmail && a.user?.toLowerCase() === myEmail);
+  const isMe = useCallback(
+    (a: Agent) => (!!myDaId && a.daId === myDaId) || (!!myEmail && a.user?.toLowerCase() === myEmail),
+    [myDaId, myEmail],
+  );
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
   const [page, setPage] = useState(1);
@@ -157,40 +147,8 @@ export function AgentsRegistry() {
     };
   }, [searchText, page, pageSize, attempt, requestKey, filterKey]);
 
-  // "Reports to", first source that answers: reports_to of GET /agents/my-team; for a DA the root of their team tree
-  // (team "peers" hangs from their boss); else the boss's DA-ID from my_profile, named from GET /agents/{da_id}
-  // (the DA-ID itself when that record is out of scope or has no name).
-  const [treeBoss, setTreeBoss] = useState<HierarchyNode | null>(null);
-  const [treeTried, setTreeTried] = useState(false);
-  const needTreeBoss = loaded !== null && !loaded.error && !boss && isDA;
-  useEffect(() => {
-    if (!needTreeBoss) return;
-    let current = true;
-    fetchMyTeamTree()
-      .then(({ team: kind, tree }) => current && kind === "peers" && tree && setTreeBoss(tree))
-      .catch(() => undefined)
-      .finally(() => current && setTreeTried(true));
-    return () => {
-      current = false;
-    };
-  }, [needTreeBoss]);
-
-  const [profileBossName, setProfileBossName] = useState<string | null>(null);
-  const needProfileBoss = loaded !== null && !loaded.error && !boss && !treeBoss && (!isDA || treeTried) && !!profileBossId;
-  useEffect(() => {
-    if (!needProfileBoss || !profileBossId) return;
-    let current = true;
-    fetchAgentRecord(profileBossId).then(
-      (rec) => current && setProfileBossName(rec.full_name?.trim() || profileBossId),
-      () => current && setProfileBossName(profileBossId),
-    );
-    return () => {
-      current = false;
-    };
-  }, [needProfileBoss, profileBossId]);
-
-  const reportsToName =
-    (boss && (boss.full_name || boss.user || boss.name)) || (treeBoss && (treeBoss.full_name || treeBoss.user || treeBoss.name)) || (needProfileBoss ? profileBossName : null);
+  // "Reports to": the team list's reports_to, else the fallbacks of useReportsTo, once the team list has answered.
+  const reportsToName = useReportsTo({ ready: loaded !== null && !loaded.error, teamBossName: hierarchyNodeName(boss), isDA, profileBossId });
 
   // The registry reads every DA's record, so a page can take a few seconds on the first load.
   const loading = loaded === null || loaded.key !== requestKey;
@@ -219,12 +177,7 @@ export function AgentsRegistry() {
   ];
 
   // The backend has already applied the filters; the signed-in user's own row goes to the top.
-  const rows = useMemo(() => {
-    const mine = source.filter(isMe);
-    return mine.length > 0 ? [...mine, ...source.filter((a) => !isMe(a))] : source;
-    // isMe reads only myDaId and myEmail.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, myDaId, myEmail]);
+  const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
   // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA). For the Admin this is up to
   // a page size (50) of calls per page change across the whole registry; a batch endpoint is asked of the backend.
@@ -237,7 +190,10 @@ export function AgentsRegistry() {
       if (!a.user) continue;
       fetchTodayAttendance(a.user).then(
         (today) => current && setAttendance((prev) => ({ ...prev, [a.daId]: today })),
-        () => current && setAttendance((prev) => ({ ...prev, [a.daId]: null })),
+        (err: unknown) => {
+          logFailedRequest(`Today's attendance of ${a.daId}`, err);
+          if (current) setAttendance((prev) => ({ ...prev, [a.daId]: null }));
+        },
       );
     }
     return () => {
@@ -297,22 +253,20 @@ export function AgentsRegistry() {
       header: "Development Agent",
       className: "whitespace-nowrap px-2.5 sm:px-3.5",
       cell: (a) => (
-        <div className="flex items-center gap-2.5">
-          <FarmerAvatar name={a.fullName} />
-          <div className="leading-tight">
-            <span className="flex items-center gap-2 whitespace-nowrap text-[13.5px] sm:text-[14px] font-semibold text-ink">
-              {isDA ? (
-                a.fullName
-              ) : (
-                <Link href={`/agents/${a.daId}`} className="hover:text-brand-green">
-                  {a.fullName}
-                </Link>
-              )}
-              {isMe(a) && <Pill tone="green">You</Pill>}
-            </span>
-            <p className="mt-0.5 whitespace-nowrap text-[12px] sm:text-[12.5px] text-muted">{a.daId}</p>
-          </div>
-        </div>
+        <PersonCell
+          name={a.fullName}
+          subtitle={a.daId}
+          badge={isMe(a) && <Pill tone="green">You</Pill>}
+          renderName={
+            isDA
+              ? undefined
+              : (name) => (
+                  <Link href={`/agents/${a.daId}`} className="hover:text-brand-green">
+                    {name}
+                  </Link>
+                )
+          }
+        />
       ),
     },
     {
@@ -363,11 +317,12 @@ export function AgentsRegistry() {
             className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
             cell: (a: Agent) => (
               <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                <HoverActionMenu
+                <RowMenu
+                  openOnHover
                   label={`Actions for ${a.fullName}`}
                   items={[
-                    { label: "View", icon: MENU_ICONS.view, onSelect: () => router.push(`/agents/${a.daId}`) },
-                    { label: "Attendance", icon: MENU_ICONS.calendar, onSelect: () => router.push(`/performance/teams/attendance?agent=${encodeURIComponent(a.daId)}`) },
+                    { label: "View", icon: MENU_ICONS.view, href: `/agents/${a.daId}` },
+                    { label: "Attendance", icon: MENU_ICONS.calendar, href: `/performance/teams/attendance?agent=${encodeURIComponent(a.daId)}` },
                   ]}
                 />
               </div>

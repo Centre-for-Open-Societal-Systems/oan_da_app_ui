@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Banner } from "@/components/ui/Banner";
 import { cn } from "@/lib/utils";
+import { logFailedRequest } from "@/lib/devLog";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   fetchGrievanceOptions,
@@ -21,7 +22,7 @@ import {
   type SubmitGrievanceResult,
 } from "../api";
 import { AreaPicker, type AreaSelection } from "@/features/geo";
-import { fetchMyProfile } from "@/features/profile";
+import { useMyProfile, type DaProfile } from "@/features/profile";
 import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
 import { VoiceRecorder } from "./VoiceRecorder";
 
@@ -49,6 +50,11 @@ const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITT
 const PRIORITIES = ["Low", "Medium", "High", "Critical"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
+/** A typed Farmer ID is looked up once it has this many characters, after typing pauses for the delay. */
+const MIN_FARMER_ID_LOOKUP = 4;
+const FARMER_LOOKUP_DEBOUNCE_MS = 400;
+/** Rows asked for when looking up a Farmer ID: the exact match is picked from them. */
+const FARMER_LOOKUP_PAGE_SIZE = 5;
 
 // FR-12 / FR-12a: native raise form → POST /grievances → external case ID. When the Grievance Service is down
 // DA Services queues the grievance and returns no ticket yet; it is forwarded once the service is back.
@@ -57,18 +63,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const accountName = useAuthStore((s) => s.user?.name);
   const agent = useAuthStore((s) => s.profile?.agent);
   // /me sends no DA record (agent is null), so a DA's own name and mobile come from GET /profile/my_profile.
-  const [myRecord, setMyRecord] = useState<Record<string, unknown> | null>(null);
-  useEffect(() => {
-    if (!isOpen || role !== "DA" || agent) return;
-    let current = true;
-    fetchMyProfile().then(
-      (my) => current && setMyRecord(my.profile),
-      () => current && setMyRecord(null),
-    );
-    return () => {
-      current = false;
-    };
-  }, [isOpen, role, agent]);
+  const myProfile = useMyProfile(isOpen && role === "DA" && !agent);
+  const myRecord: DaProfile | null = myProfile?.profile ?? null;
   const self = useMemo(() => selfSubmitter(agent ?? myRecord, accountName), [agent, myRecord, accountName]);
 
   const [forWhom, setForWhom] = useState<"farmer" | "me">(farmerId ? "farmer" : "me");
@@ -80,18 +76,21 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const typedRef = farmerRef.trim();
   const givenName = farmerName?.trim() && typedRef === (farmerId ?? "").trim() ? farmerName.trim() : "";
   useEffect(() => {
-    if (!isOpen || forWhom !== "farmer" || givenName || typedRef.length < 4) return;
+    if (!isOpen || forWhom !== "farmer" || givenName || typedRef.length < MIN_FARMER_ID_LOOKUP) return;
     let current = true;
     const timer = setTimeout(() => {
-      listFarmers({ searchText: typedRef, pageSize: 5 }).then(
+      listFarmers({ searchText: typedRef, pageSize: FARMER_LOOKUP_PAGE_SIZE }).then(
         ({ items }) => {
           if (!current) return;
           const row = items.find((f) => f.functional_record_id?.toLowerCase() === typedRef.toLowerCase());
           setLookup({ ref: typedRef, name: row ? apiFarmerToFarmer(row).name || null : null });
         },
-        () => current && setLookup({ ref: typedRef, name: null }),
+        (err: unknown) => {
+          logFailedRequest("Farmer ID lookup", err);
+          if (current) setLookup({ ref: typedRef, name: null });
+        },
       );
-    }, 400);
+    }, FARMER_LOOKUP_DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -101,7 +100,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const resolvedFarmerName = givenName || lookedUp?.name || "";
   const farmerNameHint = givenName
     ? "From the farmer's profile."
-    : typedRef.length < 4
+    : typedRef.length < MIN_FARMER_ID_LOOKUP
       ? "Filled in from the Farmer ID."
       : !lookedUp
         ? "Looking up the Farmer ID…"

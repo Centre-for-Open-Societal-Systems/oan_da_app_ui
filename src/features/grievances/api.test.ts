@@ -94,7 +94,7 @@ describe("grievances api", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/v1/da-services/grievances/options",
       "/v1/da-services/grievances/summary",
-      "/v1/da-services/grievances?page=1&page_size=100&status=In+Progress",
+      "/v1/da-services/grievances?page=1&page_size=100&sort_by=created_at&sort_order=desc&status=In+Progress",
       "/v1/da-services/grievances/GRV-000001",
       "/v1/da-services/grievances/GRV-000001/timeline",
     ]);

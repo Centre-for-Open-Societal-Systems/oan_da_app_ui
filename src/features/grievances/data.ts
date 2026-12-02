@@ -157,8 +157,8 @@ export function buildCase(grievance: Grievance): GrievanceCase {
 
   return {
     grievance,
-    // Latest first, as the API thread is.
-    thread: thread.reverse(),
+    // Latest first, as the API thread is (written oldest first above; a reversed copy).
+    thread: [...thread].reverse(),
     submitter: {
       name: grievance.submitter,
       kind: "Individual Farmer",

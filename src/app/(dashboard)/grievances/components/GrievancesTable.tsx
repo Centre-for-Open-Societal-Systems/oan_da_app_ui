@@ -8,12 +8,12 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { GrievanceActionMenu } from "./GrievanceActionMenu";
 import { GrievanceDetailsCell } from "./GrievanceDetailsCell";
-import { FarmerAvatar } from "@/features/farmers";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { fetchGrievanceSummary, GRIEVANCE_PAGE_MAX, listGrievances, toGrievance, type GrievanceSummaryCard } from "@/features/grievances";
-import { newestFirst } from "@/lib/utils";
+import { logFailedRequest } from "@/lib/devLog";
 import { GrievanceStatusPill } from "@/features/grievances";
 import { GrievanceDetailModal, UploadEvidenceModal, uploadEvidenceDocument } from "@/features/grievances";
 import type { Grievance } from "@/features/grievances";
@@ -48,10 +48,15 @@ export function GrievancesTable() {
 
   useEffect(() => {
     let current = true;
-    // One page at the API's maximum; the table searches, filters and pages it here. Stat cards come from the
-    // summary endpoint (whole-dataset counts), falling back to the fetched page's counts if that call fails.
-    Promise.all([listGrievances({ page: 1, pageSize: GRIEVANCE_PAGE_MAX }), fetchGrievanceSummary().catch(() => [] as GrievanceSummaryCard[])])
-      .then(([list, cards]) => current && setLoaded({ reload, rows: newestFirst(list.items, (g) => g.created_at).map(toGrievance), total: list.total, cards, error: null, at: new Date() }))
+    // One page at the API's maximum, newest first as the API sorts it, so the newest tickets are always on it; the
+    // table searches, filters and pages that page here. Stat cards come from the summary endpoint (whole-dataset
+    // counts), falling back to the fetched page's counts if that call fails.
+    const summary = fetchGrievanceSummary().catch((err: unknown) => {
+      logFailedRequest("GET /grievances/summary", err);
+      return [] as GrievanceSummaryCard[];
+    });
+    Promise.all([listGrievances({ page: 1, pageSize: GRIEVANCE_PAGE_MAX }), summary])
+      .then(([list, cards]) => current && setLoaded({ reload, rows: list.items.map(toGrievance), total: list.total, cards, error: null, at: new Date() }))
       .catch((err: unknown) => current && setLoaded((prev) => ({ reload, rows: prev?.rows ?? [], total: prev?.total ?? 0, cards: prev?.cards ?? [], error: err instanceof Error ? err.message : "Could not load grievances.", at: new Date() })));
     return () => {
       current = false;
@@ -177,7 +182,7 @@ export function GrievancesTable() {
             <thead>
               <tr className="border-y border-line bg-surface text-[13.5px] sm:text-[14px] font-semibold text-slate-500">
                 <th className="w-12 sm:w-14 px-3 sm:px-4 py-3 text-center font-semibold whitespace-nowrap">S.No.</th>
-                <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Farmer</th>
+                <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Submitted by</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Ticket ID</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Details</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">
@@ -216,14 +221,9 @@ export function GrievancesTable() {
                       {sNo}
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 align-middle">
-                      {/* As on My Farmers: avatar, name, then the Farmer-ID ("—" until the list sends farmer_id). */}
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <FarmerAvatar name={g.submitter || "—"} />
-                        <div className="min-w-0 leading-tight">
-                          <p className="truncate text-[13.5px] sm:text-[14px] font-semibold text-ink" title={g.submitter || undefined}>{g.submitter || "—"}</p>
-                          <p className="mt-0.5 truncate text-[12px] sm:text-[12.5px] text-muted" title={g.farmerId || undefined}>{g.farmerId || "—"}</p>
-                        </div>
-                      </div>
+                      {/* Whoever raised it: a DA raising for themselves shows here too, so it is not a farmer column.
+                          The Farmer ID shows under the name once the list sends farmer_id. */}
+                      <PersonCell truncate name={g.submitter || "—"} subtitle={g.farmerId ? `Farmer ${g.farmerId}` : null} />
                     </td>
                     <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
                       {g.ticketId}

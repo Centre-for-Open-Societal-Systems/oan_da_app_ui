@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -11,6 +11,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { cn } from "@/lib/utils";
 import { optionsFor, type FieldOption, type FieldOptions } from "@/features/farmers";
 import { FALLBACK_CHOICES, OPTION_LISTS, type OptionList } from "../registrySpec";
+import { useAnchoredPopover } from "@/components/ui/useAnchoredPopover";
 
 // The inputs the Register Farmer steps are made of. Choices come from the registry's field-options lists only.
 
@@ -191,41 +192,7 @@ export function MultiOptionField({
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Click outside, escape key, scroll close
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
-        setIsOpen(false);
-      }
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    const onScroll = (e: Event) => {
-      if (!menuRef.current?.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", () => setIsOpen(false));
-
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", () => setIsOpen(false));
-    };
-  }, [isOpen]);
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: menuRef });
 
   const toggleOpen = () => {
     if (loading || choices.length === 0) return;
