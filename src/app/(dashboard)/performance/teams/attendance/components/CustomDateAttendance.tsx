@@ -7,12 +7,12 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import {
-  ATTENDANCE_AGENTS,
   getAgentDayAttendance,
   getTodayIso,
   type AttendanceAgent,
   type CustomRangeState,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface CustomDateAttendanceProps {
   selectedAgentIds: Set<string>;
@@ -79,6 +79,7 @@ export function CustomDateAttendance({
   customRange,
 }: CustomDateAttendanceProps) {
   const [query, setQuery] = useState("");
+  const src = useAttendanceSource();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
 
@@ -87,13 +88,13 @@ export function CustomDateAttendance({
 
   // Filter agents based on selection
   const targetedAgents = useMemo(() => {
-    return ATTENDANCE_AGENTS.filter((a) => {
+    return src.agents.filter((a) => {
       if (selectedAgentIds.size > 0 && !selectedAgentIds.has(a.id)) {
         return false;
       }
       return true;
     });
-  }, [selectedAgentIds]);
+  }, [selectedAgentIds, src.agents]);
 
   // Mode: if single day, show daily records. If multi-day range, allow toggling between summary and daily logs
   const [viewMode, setViewMode] = useState<"daily" | "summary">(() => {
@@ -116,7 +117,7 @@ export function CustomDateAttendance({
     for (const day of workingDays) {
       if (day.iso > todayIso) continue;
       for (const agent of targetedAgents) {
-        const detail = getAgentDayAttendance(agent, day.iso, todayIso);
+        const detail = getAgentDayAttendance(src, agent, day.iso, todayIso);
         const isCheckedIn = detail.status === "Checked In";
 
         records.push({
@@ -135,7 +136,7 @@ export function CustomDateAttendance({
     }
 
     return records;
-  }, [customRange, targetedAgents]);
+  }, [customRange, targetedAgents, src]);
 
   // Generate Summary Records for multiple agents
   const summaryRecords = useMemo<CustomAttendanceSummaryRecord[]>(() => {

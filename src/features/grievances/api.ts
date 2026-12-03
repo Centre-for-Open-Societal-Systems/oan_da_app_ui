@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { newestFirst } from "@/lib/utils";
 import type { Grievance, GrievanceCase, ThreadMessage } from "./types";
 
 // DA Services proxies the external OAN Grievance Service: a DA sees their own tickets, a Supervisor their
@@ -110,6 +111,8 @@ export interface ApiGrievance {
   updated_at?: string | null;
   /** Free-text location label (e.g. a Kebele name), or null. */
   location: string | null;
+  /** The Farmer-ID a grievance raised for a farmer carries. Not in the list on backend develop yet; asked for. */
+  farmer_id?: string | null;
 }
 
 /** Page size the API allows at most. */
@@ -128,7 +131,9 @@ export interface ListGrievancesParams {
 
 export async function listGrievances(params: ListGrievancesParams = {}): Promise<{ items: ApiGrievance[]; total: number }> {
   const { page = 1, pageSize = 20, status, category, location, fromDate, toDate, search } = params;
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  // Newest first, asked of the API so each page holds the newest tickets. DA Services already lists the Grievance
+  // Service newest first (sort_order desc); the order is sent too so the request says what it relies on.
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize), sort_by: "created_at", sort_order: "desc" });
   // Sent only when set, matching the collection's pre-request script.
   const optional: Record<string, string | undefined> = { status, category, location, from_date: fromDate, to_date: toDate, search };
   for (const [key, value] of Object.entries(optional)) if (value) query.set(key, value);
@@ -258,6 +263,7 @@ export function formatGrievanceTime(iso: string | null | undefined): string {
 export function toGrievance(g: ApiGrievance): Grievance {
   return {
     ticketId: g.ticket_number || g.ticket_id || "",
+    farmerId: g.farmer_id?.trim() || "",
     title: g.subject,
     submitter: g.complainant_name ?? "",
     region: "",
@@ -279,9 +285,10 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
   const createdAt = detail?.created_at ?? null;
   const submittedOn = createdAt ? new Date(createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : grievance.submittedAt;
   const events = (timeline.length > 0 ? timeline : detail?.timeline ?? []);
-  const thread: ThreadMessage[] = [];
+  // Each entry with its raw timestamp, so the thread can be sorted latest first.
+  const entries: { ts: string | null | undefined; message: ThreadMessage }[] = [];
   if (detail) {
-    thread.push({
+    entries.push({ ts: createdAt, message: {
       kind: "submission",
       id: "submission",
       author: detail.complainant_name || grievance.submitter || "Submitter",
@@ -289,15 +296,17 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
       at: formatGrievanceTime(createdAt),
       body: detail.description || detail.subject || grievance.title,
       attachments: [],
-    });
+    } });
   }
   // The timeline's own "submission"/"created" entry is the block above; later events become thread lines.
   events
     .filter((e) => e.action !== "created" && e.action !== "submission")
-    .forEach((e, i) => thread.push({ kind: "event", id: `event-${i}`, action: e.action, actor: e.actor, at: formatGrievanceTime(e.timestamp), detail: e.detail }));
+    .forEach((e, i) => entries.push({ ts: e.timestamp, message: { kind: "event", id: `event-${i}`, action: e.action, actor: e.actor, at: formatGrievanceTime(e.timestamp), detail: e.detail } }));
   if (detail?.resolution) {
-    thread.push({ kind: "internal-note", id: "resolution", author: detail.assigned_to ?? "Grievance Service", role: "Resolution", at: formatGrievanceTime(detail.resolved_at), body: detail.resolution });
+    entries.push({ ts: detail.resolved_at, message: { kind: "internal-note", id: "resolution", author: detail.assigned_to ?? "Grievance Service", role: "Resolution", at: formatGrievanceTime(detail.resolved_at), body: detail.resolution } });
   }
+  // Latest first; an entry without a time goes after the dated ones.
+  const thread = newestFirst(entries, (e) => e.ts).map((e) => e.message);
 
   const dueOn = detail?.sla_due_date ? formatGrievanceTime(detail.sla_due_date) : "—";
   return {

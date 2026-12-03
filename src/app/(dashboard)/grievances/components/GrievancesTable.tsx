@@ -6,11 +6,14 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { RowAction } from "@/components/ui/RowAction";
+import { GrievanceActionMenu } from "./GrievanceActionMenu";
+import { GrievanceDetailsCell } from "./GrievanceDetailsCell";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { fetchGrievanceSummary, GRIEVANCE_PAGE_MAX, listGrievances, toGrievance, type GrievanceSummaryCard } from "@/features/grievances";
+import { logFailedRequest } from "@/lib/devLog";
 import { GrievanceStatusPill } from "@/features/grievances";
 import { GrievanceDetailModal, UploadEvidenceModal, uploadEvidenceDocument } from "@/features/grievances";
 import type { Grievance } from "@/features/grievances";
@@ -45,9 +48,14 @@ export function GrievancesTable() {
 
   useEffect(() => {
     let current = true;
-    // One page at the API's maximum; the table searches, filters and pages it here. Stat cards come from the
-    // summary endpoint (whole-dataset counts), falling back to the fetched page's counts if that call fails.
-    Promise.all([listGrievances({ page: 1, pageSize: GRIEVANCE_PAGE_MAX }), fetchGrievanceSummary().catch(() => [] as GrievanceSummaryCard[])])
+    // One page at the API's maximum, newest first as the API sorts it, so the newest tickets are always on it; the
+    // table searches, filters and pages that page here. Stat cards come from the summary endpoint (whole-dataset
+    // counts), falling back to the fetched page's counts if that call fails.
+    const summary = fetchGrievanceSummary().catch((err: unknown) => {
+      logFailedRequest("GET /grievances/summary", err);
+      return [] as GrievanceSummaryCard[];
+    });
+    Promise.all([listGrievances({ page: 1, pageSize: GRIEVANCE_PAGE_MAX }), summary])
       .then(([list, cards]) => current && setLoaded({ reload, rows: list.items.map(toGrievance), total: list.total, cards, error: null, at: new Date() }))
       .catch((err: unknown) => current && setLoaded((prev) => ({ reload, rows: prev?.rows ?? [], total: prev?.total ?? 0, cards: prev?.cards ?? [], error: err instanceof Error ? err.message : "Could not load grievances.", at: new Date() })));
     return () => {
@@ -158,21 +166,23 @@ export function GrievancesTable() {
 
         {/* Table */}
         <div className="overflow-x-auto green-scrollbar">
-          {/* Sized to content with generous Details width; S.No. centered at the start; Actions fits View + Upload Evidence. */}
-          <table className="w-full min-w-[1100px] lg:min-w-[1180px] table-fixed border-collapse text-left">
+          {/* Fixed columns and one-line cells, so every row is the same height; Details shows the rest on hover. */}
+          <table className="w-full min-w-[1080px] table-fixed border-collapse text-left">
             <colgroup>
-              <col className="w-[56px] sm:w-[64px]" />
-              <col className="w-[130px] sm:w-[140px]" />
+              <col className="w-[56px]" />
+              <col className="w-[200px]" />
+              <col className="w-[120px]" />
               <col />
-              <col className="w-[160px] sm:w-[175px]" />
-              <col className="w-[160px] sm:w-[180px]" />
-              <col className="w-[130px] sm:w-[140px]" />
-              <col className="w-[150px] sm:w-[165px]" />
-              <col className="w-[230px] sm:w-[250px]" />
+              <col className="w-[140px]" />
+              <col className="w-[140px]" />
+              <col className="w-[120px]" />
+              <col className="w-[140px]" />
+              <col className="w-[72px]" />
             </colgroup>
             <thead>
               <tr className="border-y border-line bg-surface text-[13.5px] sm:text-[14px] font-semibold text-slate-500">
                 <th className="w-12 sm:w-14 px-3 sm:px-4 py-3 text-center font-semibold whitespace-nowrap">S.No.</th>
+                <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Submitted by</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Ticket ID</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Details</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">
@@ -189,12 +199,12 @@ export function GrievancesTable() {
             <tbody className="text-[13.5px] sm:text-[14px] text-slate-700">
               {loading && all.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-[13.5px] text-muted">Loading grievances…</td>
+                  <td colSpan={9} className="px-4 py-8 text-center text-[13.5px] text-muted">Loading grievances…</td>
                 </tr>
               )}
               {!loading && pageRows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6">
+                  <td colSpan={9} className="px-4 py-6">
                     {all.length === 0 ? (
                       <EmptyState title={loaded?.error ? "Could not load grievances" : "No grievances yet"} hint={loaded?.error ?? "Grievances you raise show up here."} tone={loaded?.error ? "error" : "muted"} />
                     ) : (
@@ -206,47 +216,37 @@ export function GrievancesTable() {
               {pageRows.map((g, index) => {
                 const sNo = (currentPage - 1) * pageSize + index + 1;
                 return (
-                  <tr key={g.ticketId} className="border-b border-line-soft transition-colors last:border-0 hover:bg-surface">
-                    <td className="whitespace-nowrap px-3 sm:px-4 py-3.5 sm:py-4 text-center text-[13px] font-medium text-slate-500 align-middle">
+                  <tr key={g.ticketId} className="h-[68px] border-b border-line-soft transition-colors last:border-0 hover:bg-surface">
+                    <td className="whitespace-nowrap px-3 sm:px-4 py-3 text-center text-[13px] font-medium text-slate-500 align-middle">
                       {sNo}
                     </td>
-                    <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3.5 sm:py-4 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
+                    <td className="px-3.5 sm:px-4 py-3 align-middle">
+                      {/* Whoever raised it: a DA raising for themselves shows here too, so it is not a farmer column.
+                          The Farmer ID shows under the name once the list sends farmer_id. */}
+                      <PersonCell truncate name={g.submitter || "—"} subtitle={g.farmerId ? `Farmer ${g.farmerId}` : null} />
+                    </td>
+                    <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
                       {g.ticketId}
                     </td>
-                    <td className="px-3.5 sm:px-4 py-3.5 sm:py-4 align-middle">
-                      <p className="text-[13.5px] sm:text-[14px] font-semibold text-ink leading-snug break-words line-clamp-2" title={g.title}>
-                        {g.title}
-                      </p>
-                      {g.submitter && (
-                        <p className="mt-1 truncate text-[12px] sm:text-[12.5px] text-muted" title={g.submitter}>
-                          {g.submitter}
-                        </p>
-                      )}
-                      {g.type && <p className="mt-0.5 text-[12px] text-muted">{g.type}</p>}
+                    <td className="px-3.5 sm:px-4 py-3 align-middle">
+                      <GrievanceDetailsCell grievance={g} />
                     </td>
-                    <td className="px-3.5 sm:px-4 py-3.5 sm:py-4 text-[13px] text-slate-700 leading-snug align-middle">
+                    <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] text-slate-700 align-middle" title={g.category || undefined}>
                       {g.category || "-"}
                     </td>
-                    <td className="px-3.5 sm:px-4 py-3.5 sm:py-4 text-[13px] leading-snug text-slate-700 align-middle">
+                    <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] text-slate-700 align-middle" title={g.location || undefined}>
                       {g.location || <span className="text-muted">-</span>}
                     </td>
-                    <td className="whitespace-nowrap px-3.5 sm:px-4 py-3.5 sm:py-4 text-[12.5px] sm:text-[13px] leading-snug text-slate-700 align-middle">
+                    <td className="whitespace-nowrap px-3.5 sm:px-4 py-3 text-[12.5px] sm:text-[13px] leading-snug text-slate-700 align-middle">
                       {g.submittedAt.split(", ").slice(0, 2).join(", ")},
                       <br />
                       <span className="text-muted text-[12px]">{g.submittedAt.split(", ")[2]}</span>
                     </td>
-                    <td className="whitespace-nowrap px-3.5 sm:px-4 py-3.5 sm:py-4 text-center align-middle">
+                    <td className="whitespace-nowrap px-3.5 sm:px-4 py-3 text-center align-middle">
                       <GrievanceStatusPill status={g.status} />
                     </td>
-                    <td className="px-3.5 sm:px-4 py-3.5 sm:py-4 text-center align-middle">
-                      <div className="flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap">
-                        <RowAction onClick={() => setUploading(g)} icon="upload" className="border-brand-border text-[12px] sm:text-[13px]">
-                          Upload Evidence
-                        </RowAction>
-                        <RowAction onClick={() => setSelected(g)} icon="view" className="border-brand-border text-[12px] sm:text-[13px]">
-                          View
-                        </RowAction>
-                      </div>
+                    <td className="px-3.5 sm:px-4 py-3 text-center align-middle">
+                      <GrievanceActionMenu ticketId={g.ticketId} onUploadEvidence={() => setUploading(g)} onView={() => setSelected(g)} />
                     </td>
                   </tr>
                 );

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { cancelChangeRequest, changedFields, describeProfileError, fetchMyProfile, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
+import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -71,7 +71,11 @@ export function ProfileView() {
     };
   }, [attempt]);
 
-  const reload = () => setAttempt((n) => n + 1);
+  // The other screens' shared copy of the profile is dropped too, so they see the change.
+  const reload = () => {
+    clearMyProfileCache();
+    setAttempt((n) => n + 1);
+  };
   const startEditing = () => setEditing(true);
 
   // One request per section, idempotent on client_op_id: a retry after a network error does not create a second one.

@@ -6,7 +6,6 @@ export function QuickActionsSection() {
     { title: "Crop Sown Survey", desc: "Log yield and pest surveys", icon: "clipboard-list", href: "/farmers/crop-report" },
     { title: "Livestock Survey", desc: "Log herd counts and vaccinations", icon: "livestock", href: "/farmers/livestock-report" },
     { title: "Start Farm Visit", desc: "Activate GPS route and inspection logs", icon: "location", href: "/visits" },
-    { title: "Sync Queue", desc: "Offline captures and conflicts", icon: "sync", href: "/sync" },
   ];
 
   return (
@@ -14,7 +13,7 @@ export function QuickActionsSection() {
       <div className="border-b border-line px-4 py-3 sm:px-5 sm:py-3.5">
         <h3 className="text-[14px] sm:text-[15px] font-semibold text-ink">Quick actions</h3>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 p-3 sm:p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 p-3 sm:p-4">
         {actions.map((act) => (
           <Link 
             key={act.href} 
@@ -38,11 +37,6 @@ export function QuickActionsSection() {
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="sm:w-6 sm:h-6">
                   <path d="M5 4l2 3M19 4l-2 3M7 7h10a2 2 0 012 2v3a7 7 0 01-14 0V9a2 2 0 012-2z" />
                   <path d="M9 17h6M10 12h.01M14 12h.01" />
-                </svg>
-              )}
-              {act.icon === "sync" && (
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="sm:w-6 sm:h-6">
-                  <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
                 </svg>
               )}
               {act.icon === "location" && (

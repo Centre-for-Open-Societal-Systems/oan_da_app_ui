@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "./Checkbox";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export interface FilterOption {
   value: string;
@@ -89,33 +90,8 @@ export function FilterDropdown({
     );
   }, [isOpen, variant]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const close = () => setIsOpen(false);
-    // Scrolling the option list itself must not close the panel; any other scroll would detach it from the trigger.
-    const onScroll = (e: Event) => {
-      if (panelRef.current?.contains(e.target as Node)) return;
-      close();
-    };
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      close();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [isOpen]);
+  // Scrolling the option list itself does not close the panel; any other scroll would detach it from the trigger.
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: panelRef });
 
   const toggleOption = (value: string) =>
     setDraft((prev) => {

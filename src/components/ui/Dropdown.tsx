@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { createPortal } from "react-dom";
 import { matchesQuery } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export interface DropdownOption {
   value: string;
@@ -80,26 +81,8 @@ export function Dropdown({
 
   const visible = searchable && query.trim() ? items.filter((o) => matchesQuery(query, o.label, o.description)) : items;
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setIsOpen(false);
-    };
-    // A fixed menu would drift away from its trigger, so any outside scroll or resize closes it.
-    const onScroll = (e: Event) => {
-      if (!menuRef.current?.contains(e.target as Node)) setIsOpen(false);
-    };
-    const onResize = () => setIsOpen(false);
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [isOpen]);
+  // Escape is handled in onKeyDown, so it can stop there and leave a surrounding modal open.
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: rootRef, popoverRef: menuRef, closeOnEscape: false });
 
   // Keep the highlighted row visible while navigating with the keyboard
   useEffect(() => {

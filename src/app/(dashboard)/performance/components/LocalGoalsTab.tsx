@@ -133,7 +133,7 @@ export function LocalGoalsTab({ first }: { first: string }) {
           first={first}
           onClose={() => setAdding(false)}
           onAdd={(goal) => {
-            setGoals((prev) => [...prev, goal]);
+            setGoals((prev) => [goal, ...prev]);
             setNotice(`Local goal added for ${first}.`);
           }}
         />

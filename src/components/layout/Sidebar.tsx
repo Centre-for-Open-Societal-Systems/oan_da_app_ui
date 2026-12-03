@@ -125,7 +125,6 @@ function IdentityFooter({ expanded }: { expanded: boolean }) {
 const OWNERS: Record<string, string | string[]> = {
   "/visits": "/farmers",
   "/assignments": "/farmers",
-  "/sync": "/dashboard",
   "/performance/teams": ["/agents", "/my-teams"],
 };
 // Routes that are a tab of another module's strip (see ModuleStrip) — their parent stays active over their own item.

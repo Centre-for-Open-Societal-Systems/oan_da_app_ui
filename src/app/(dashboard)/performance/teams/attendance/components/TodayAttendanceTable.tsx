@@ -10,6 +10,7 @@ import {
   getTodayIso,
   getTodayLabel,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface TodayAttendanceTableProps {
   selectedAgentIds: Set<string>;
@@ -24,10 +25,11 @@ export function TodayAttendanceTable({
 }: TodayAttendanceTableProps) {
   const [query, setQuery] = useState("");
   const todayIso = getTodayIso();
+  const src = useAttendanceSource();
 
   const records = useMemo(() => {
-    return getTodayAttendanceForDate(selectedDateIso, todayIso);
-  }, [selectedDateIso, todayIso]);
+    return getTodayAttendanceForDate(src, selectedDateIso, todayIso);
+  }, [src, selectedDateIso, todayIso]);
 
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {

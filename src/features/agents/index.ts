@@ -4,6 +4,8 @@ export * from "./attendance";
 export * from "./approvals";
 export * from "./data";
 export * from "./team";
+export * from "./myTeam";
+export * from "./useReportsTo";
 export * from "./types";
 export * from "./components/ExceptionsPanel";
 export * from "./components/RecentImportsPanel";

@@ -4,10 +4,10 @@ import { useMemo } from "react";
 import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/utils";
 import {
-  ATTENDANCE_AGENTS,
   getMonthlyAttendance,
   getSingleAgentCalendar,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface MonthlyAgentCalendarProps {
   agentId: string;
@@ -24,21 +24,11 @@ export function MonthlyAgentCalendar({
   monthIndex = 10,
   year = 2026,
 }: MonthlyAgentCalendarProps) {
-  const agent = useMemo(() => {
-    return ATTENDANCE_AGENTS.find((a) => a.id === agentId) ?? ATTENDANCE_AGENTS[1];
-  }, [agentId]);
-
-  const monthlyRecords = useMemo(() => {
-    return getMonthlyAttendance(monthIndex, year);
-  }, [monthIndex, year]);
-
-  const summary = useMemo(() => {
-    return monthlyRecords.find((m) => m.agent.id === agent.id) ?? monthlyRecords[1];
-  }, [monthlyRecords, agent]);
-
-  const calendarDays = useMemo(() => {
-    return getSingleAgentCalendar(agent.id, monthIndex, year);
-  }, [agent, monthIndex, year]);
+  const src = useAttendanceSource();
+  const agent = useMemo(() => src.agents.find((a) => a.id === agentId), [src.agents, agentId]);
+  // Only this DA's month: the team's records would read every DA.
+  const summary = useMemo(() => getMonthlyAttendance({ ...src, agents: agent ? [agent] : [] }, monthIndex, year)[0], [src, agent, monthIndex, year]);
+  const calendarDays = useMemo(() => getSingleAgentCalendar(src, agentId, monthIndex, year), [src, agentId, monthIndex, year]);
 
   // First day offset (0 = Mon, 6 = Sun)
   const prefixPaddingDays = useMemo(() => {
@@ -49,6 +39,9 @@ export function MonthlyAgentCalendar({
   const prevMonthLastDay = useMemo(() => {
     return new Date(year, monthIndex, 0).getDate();
   }, [year, monthIndex]);
+
+  // The DA is not in the team (yet): nothing to show until it loads.
+  if (!agent || !summary) return null;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 xl:grid-cols-4">

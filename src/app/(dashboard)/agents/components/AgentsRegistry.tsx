@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
-import { RowAction } from "@/components/ui/RowAction";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -15,8 +16,10 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, importStatusLabel, listMyTeam, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
+import { logFailedRequest } from "@/lib/devLog";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { ImportAgentsModal } from "./ImportAgentsModal";
@@ -49,16 +52,14 @@ interface Filters extends FilterSelection {
   woreda: Set<string>;
   kebele: Set<string>;
   specialisation: Set<string>;
-  fayda: Set<string>;
 }
-const EMPTY: Filters = { region: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set(), fayda: new Set() };
+const EMPTY: Filters = { region: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set() };
 // The API field each filter sends.
 const FIELD: Record<keyof Filters, AgentFilterField> = {
   region: "region",
   woreda: "woreda",
   kebele: "kebele",
   specialisation: "specialisation",
-  fayda: "fayda_status",
 };
 // Picking a Region resets the Woredas and Kebeles under it; picking a Woreda resets the Kebeles.
 const DEPENDENTS: Partial<Record<keyof Filters, (keyof Filters)[]>> = { region: ["woreda", "kebele"], woreda: ["kebele"] };
@@ -82,13 +83,23 @@ const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<strin
 export function AgentsRegistry() {
   const router = useRouter();
   const role = useAuthStore((s) => s.role);
-  const canEdit = role === "Supervisor" || role === "Admin";
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
   const canImport = role === "Admin";
   const isDA = role === "DA";
   // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
   const showAttendance = role === "Supervisor" || role === "Admin";
-  const myDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const myEmail = useAuthStore((s) => s.user?.email || s.user?.id || "").toLowerCase();
+  // /me sends no DA-ID, so the signed-in user's own DA-ID comes from GET /profile/my_profile (shared, cached), which
+  // also names (by DA-ID) whom they report to: the last fallback for "Reports to", for every role.
+  const myProfile = useMyProfile()?.profile;
+  const profileBossId = typeof myProfile?.reports_to === "string" ? myProfile.reports_to.trim() || null : null;
+  const myDaId = profileDaId ?? (myProfile?.da_id || null);
+  /** The signed-in user's own row: by DA-ID, or by the portal user (email) bound to the DA record. */
+  const isMe = useCallback(
+    (a: Agent) => (!!myDaId && a.daId === myDaId) || (!!myEmail && a.user?.toLowerCase() === myEmail),
+    [myDaId, myEmail],
+  );
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
   const [page, setPage] = useState(1);
@@ -136,6 +147,9 @@ export function AgentsRegistry() {
     };
   }, [searchText, page, pageSize, attempt, requestKey, filterKey]);
 
+  // "Reports to": the team list's reports_to, else the fallbacks of useReportsTo, once the team list has answered.
+  const reportsToName = useReportsTo({ ready: loaded !== null && !loaded.error, teamBossName: hierarchyNodeName(boss), isDA, profileBossId });
+
   // The registry reads every DA's record, so a page can take a few seconds on the first load.
   const loading = loaded === null || loaded.key !== requestKey;
   const source = useMemo(() => (loading || !loaded ? [] : loaded.rows), [loading, loaded]);
@@ -160,11 +174,10 @@ export function AgentsRegistry() {
     ...(team === "all" || woredaOptions.length > 1 ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
     { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
-    { key: "fayda", label: "Fayda status", allLabel: "All Fayda statuses", placeholder: "All", options: options("fayda") },
   ];
 
-  // The backend has already applied the filters.
-  const rows = source;
+  // The backend has already applied the filters; the signed-in user's own row goes to the top.
+  const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
   // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA). For the Admin this is up to
   // a page size (50) of calls per page change across the whole registry; a batch endpoint is asked of the backend.
@@ -177,7 +190,10 @@ export function AgentsRegistry() {
       if (!a.user) continue;
       fetchTodayAttendance(a.user).then(
         (today) => current && setAttendance((prev) => ({ ...prev, [a.daId]: today })),
-        () => current && setAttendance((prev) => ({ ...prev, [a.daId]: null })),
+        (err: unknown) => {
+          logFailedRequest(`Today's attendance of ${a.daId}`, err);
+          if (current) setAttendance((prev) => ({ ...prev, [a.daId]: null }));
+        },
       );
     }
     return () => {
@@ -232,26 +248,26 @@ export function AgentsRegistry() {
       ),
     },
     {
-      key: "daId",
-      header: "DA-ID",
-      className: "whitespace-nowrap px-2.5 sm:px-3.5",
-      cell: (a) => <span className="whitespace-nowrap text-[13px] font-semibold text-ink">{a.daId}</span>,
-    },
-    {
+      // As on My Farmers: avatar, the name, and the DA-ID underneath.
       key: "name",
-      header: "Full Name",
+      header: "Development Agent",
       className: "whitespace-nowrap px-2.5 sm:px-3.5",
-      cell: (a) =>
-        isDA ? (
-          <span className="flex items-center gap-2 whitespace-nowrap text-[13.5px] font-medium text-ink">
-            {a.fullName}
-            {a.daId === myDaId && <Pill tone="green">You</Pill>}
-          </span>
-        ) : (
-          <Link href={`/agents/${a.daId}`} className="whitespace-nowrap text-[13.5px] font-medium text-ink hover:text-brand-green">
-            {a.fullName}
-          </Link>
-        ),
+      cell: (a) => (
+        <PersonCell
+          name={a.fullName}
+          subtitle={a.daId}
+          badge={isMe(a) && <Pill tone="green">You</Pill>}
+          renderName={
+            isDA
+              ? undefined
+              : (name) => (
+                  <Link href={`/agents/${a.daId}`} className="hover:text-brand-green">
+                    {name}
+                  </Link>
+                )
+          }
+        />
+      ),
     },
     {
       key: "fayda",
@@ -300,13 +316,15 @@ export function AgentsRegistry() {
             align: "center" as const,
             className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
             cell: (a: Agent) => (
-              <div className="flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                <RowAction href={`/agents/${a.daId}`} icon="view" className="px-2.5 py-1 text-[12px]">
-                  View
-                </RowAction>
-                <RowAction href={`/performance/teams/attendance?agent=${encodeURIComponent(a.daId)}`} icon="calendar" className="px-2.5 py-1 text-[12px]">
-                  Attendance
-                </RowAction>
+              <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                <RowMenu
+                  openOnHover
+                  label={`Actions for ${a.fullName}`}
+                  items={[
+                    { label: "View", icon: MENU_ICONS.view, href: `/agents/${a.daId}` },
+                    { label: "Attendance", icon: MENU_ICONS.calendar, href: `/performance/teams/attendance?agent=${encodeURIComponent(a.daId)}` },
+                  ]}
+                />
               </div>
             ),
           },
@@ -335,15 +353,6 @@ export function AgentsRegistry() {
                 Import agents
               </button>
             )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setNotice("Sync from MoA queued — inbound batch will appear in Registry Sync with its receipt.")}
-                className="inline-flex shrink-0 whitespace-nowrap h-9 sm:h-10 items-center justify-center gap-2 rounded-xl border border-brand-green bg-white px-3 sm:px-4 text-[12.5px] sm:text-[13.5px] font-semibold text-brand-green transition-colors hover:bg-brand-wash shadow-xs"
-              >
-                Sync from MoA
-              </button>
-            )}
             <ExportButton
               label="Export"
               icon={false}
@@ -354,10 +363,9 @@ export function AgentsRegistry() {
                 setNotice(`Exported ${rows.length} agent${rows.length === 1 ? "" : "s"} matching the current filters (${formatLabel(format)}).`);
               }}
             />
-            {boss && (
+            {reportsToName && (
               <span className="inline-flex h-9 sm:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] sm:text-[13.5px] text-muted shadow-xs">
-                Reports to <span className="font-semibold text-ink">{boss.full_name || boss.user || boss.name}</span>
-                {boss.designation && <span>({boss.designation})</span>}
+                Reports to <span className="font-semibold text-ink">{reportsToName}</span>
               </span>
             )}
           </div>
@@ -429,6 +437,7 @@ export function AgentsRegistry() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
+          showDateRange={false}
           onApply={(next) => {
             const picked = Object.fromEntries((Object.keys(EMPTY) as (keyof Filters)[]).map((key) => [key, next[key] ?? new Set<string>()])) as Filters;
             const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((v) => b.has(v));

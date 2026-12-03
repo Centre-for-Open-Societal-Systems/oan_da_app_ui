@@ -16,6 +16,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
 import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
 import {
   applyFilters,
@@ -354,13 +355,7 @@ export function FarmersTable() {
                       />
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <FarmerAvatar name={farmer.name} avatar={farmer.avatar} />
-                        <div className="leading-tight">
-                          <p className="font-semibold text-ink text-[13.5px] sm:text-[14px]">{farmer.name}</p>
-                          <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-muted">{[farmer.regId, farmer.phone || "—"].filter(Boolean).join(" · ")}</p>
-                        </div>
-                      </div>
+                      <PersonCell name={farmer.name} avatar={farmer.avatar} subtitle={[farmer.regId, farmer.phone || "—"].filter(Boolean).join(" · ")} />
                     </td>
                     <td className="px-4 py-3.5 leading-tight">
                       <span className="font-medium text-slate-800 text-[13px] sm:text-[13.5px] block">{farmer.kebele}</span>

@@ -12,6 +12,7 @@ import {
   fetchFarmerVisits,
   listFarmers,
   profileToFarmer,
+  recordCoords,
   resolveFarmerInternalId,
   toFarmerStatus,
   type ApiFarmer,
@@ -184,6 +185,9 @@ describe("mapping", () => {
     const plot = apiPlotToPlot({ internal_record_id: "LR-1", land_kebele: "Gedo", area_in_hectare: "0.800000", land_ownership_type: "OWNER", soil_fertility: "Good", current_land_use: "CROP_PRODUCTION", certificate_provided: true });
     expect(plot).toMatchObject({ code: "LR-1", crop: "Crop production", areaHa: 0.8, soil: "Good", zone: "Gedo", tenure: "Owner" });
     expect(Number.isNaN(plot.lat)).toBe(true);
+    expect(apiPlotToPlot({ ...LAND, latitude: "9.1234", longitude: 37.5678 })).toMatchObject({ lat: 9.1234, lng: 37.5678 });
+    expect(apiPlotToPlot({ ...LAND, gps_coordinates: "9.03 38.74 2350 5" })).toMatchObject({ lat: 9.03, lng: 38.74 });
+    expect(Number.isNaN(apiPlotToPlot({ ...LAND, latitude: "95", longitude: "38" }).lat)).toBe(true);
 
     expect(apiVisitToVisit({ name: "DA-VIS-1", scheduled_at: "2026-10-15T16:30:00", physical_status: "Physical Visit Complete", visit_type: "Advisory", outcome: "Rust found", da_id: "DA-000003", completed_at: null }))
       .toEqual({ title: "Advisory · Completed", summary: "Rust found", date: "15 Oct 2026", time: "16:30" });
@@ -195,6 +199,8 @@ describe("mapping", () => {
     expect(registryCode(FARMERS[0])).toMatch(/^FR-\d{5}$/);
   });
 });
+
+const LAND = { internal_record_id: "LR-2", land_kebele: null, area_in_hectare: "1", land_ownership_type: null, soil_fertility: null, current_land_use: null };
 
 // The collection's saved responses (OAN-DA-Farmers: "List farmers", "Farmer details", "Farmer land details").
 describe("mapping the collection's example responses", () => {
@@ -231,5 +237,20 @@ describe("farmerActivity", () => {
     expect(farmerActivity("Verified")).toBe("Active");
     expect(farmerActivity("Pending")).toBe("Inactive");
     expect(farmerActivity("Flagged")).toBe("Inactive");
+  });
+});
+
+describe("recordCoords", () => {
+  it("reads latitude / longitude keys, strings included", () => {
+    expect(recordCoords({ latitude: "9.03", longitude: 38.74 })).toEqual({ lat: 9.03, lng: 38.74 });
+  });
+  it("reads a 'lat lng alt acc' GPS string, also nested as farmer_location", () => {
+    expect(recordCoords({ location: "9.0300 38.7400 2350 5" })).toEqual({ lat: 9.03, lng: 38.74 });
+    expect(recordCoords({ farmer_location: { location: "9.1 37.5" } })).toEqual({ lat: 9.1, lng: 37.5 });
+  });
+  it("is null without usable coordinates", () => {
+    expect(recordCoords({ location: "Bako" })).toBeNull();
+    expect(recordCoords({ latitude: 120, longitude: 38 })).toBeNull();
+    expect(recordCoords(null)).toBeNull();
   });
 });

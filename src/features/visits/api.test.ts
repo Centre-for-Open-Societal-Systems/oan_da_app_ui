@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, formatVisitTime, listFarmerAdvisory, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
+import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, formatVisitTime, listFarmerAdvisory, listLatestVisits, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -53,6 +53,32 @@ describe("listVisits", () => {
     await listVisits({ date: "2026-10-16", da_id: undefined });
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?date=2026-10-16&da_id=DA-000003");
     expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/visits?date=2026-10-16");
+  });
+});
+
+describe("listLatestVisits", () => {
+  const at = (name: string, scheduled_at: string): ApiVisit => ({ ...apiVisit, name, scheduled_at });
+  const page = (data: ApiVisit[], total: number) => new Response(JSON.stringify({ data, meta: { total } }));
+
+  it("returns one page newest scheduled first when everything fits", async () => {
+    fetchMock.mockResolvedValueOnce(page([at("A", "2026-10-01 09:00:00"), at("B", "2026-10-03T08:00:00"), at("C", "2026-10-02 10:00:00")], 3));
+
+    const { items, total } = await listLatestVisits({ da_id: "DA-000003" }, 5);
+    expect(items.map((v) => v.name)).toEqual(["B", "C", "A"]);
+    expect(total).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?da_id=DA-000003&limit=5");
+  });
+
+  it("reads the last page instead when there are more than the limit, since the API lists earliest first", async () => {
+    fetchMock
+      .mockResolvedValueOnce(page([at("V1", "2026-01-01 09:00:00"), at("V2", "2026-01-02 09:00:00")], 5))
+      .mockResolvedValueOnce(page([at("V4", "2026-01-04 09:00:00"), at("V5", "2026-01-05 09:00:00")], 5));
+
+    const { items, total } = await listLatestVisits({}, 2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/visits?limit=2&start=3");
+    expect(items.map((v) => v.name)).toEqual(["V5", "V4"]);
+    expect(total).toBe(5);
   });
 });
 

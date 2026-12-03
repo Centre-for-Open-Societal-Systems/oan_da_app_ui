@@ -104,7 +104,7 @@ export function SyncEvents() {
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-[15px] font-semibold text-ink">Registry sync</h2>
-            <p className="mt-0.5 text-[12.5px] text-ink-soft">Registry-sync (OAN ⇄ MoA) is distinct from device-sync (app ⇄ server, see Sync queue).</p>
+            <p className="mt-0.5 text-[12.5px] text-ink-soft">Registry-sync between OAN and MoA.</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
             <SearchInput value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />

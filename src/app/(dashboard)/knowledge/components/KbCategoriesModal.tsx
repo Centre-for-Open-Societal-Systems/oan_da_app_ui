@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
 import { createKbCategory, isKbCategoryEnabled, listKbCategoryRows, updateKbCategory, type KbCategory } from "@/features/communication";
+import { newestFirst } from "@/lib/utils";
 
 const FORM_ID = "kb-category-form";
 const EMPTY = { name: "", nameAm: "", sortOrder: "", enabled: true };
@@ -33,7 +34,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
   useEffect(() => {
     let live = true;
     listKbCategoryRows().then(
-      (rows) => live && setList({ rows, error: null }),
+      (rows) => live && setList({ rows: newestFirst(rows, (c) => c.category_id), error: null }),
       (err: unknown) => live && setList({ rows: [], error: err instanceof Error ? err.message : "Could not load the categories." }),
     );
     return () => {

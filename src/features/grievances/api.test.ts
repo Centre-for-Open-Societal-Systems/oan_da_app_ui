@@ -94,7 +94,7 @@ describe("grievances api", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/v1/da-services/grievances/options",
       "/v1/da-services/grievances/summary",
-      "/v1/da-services/grievances?page=1&page_size=100&status=In+Progress",
+      "/v1/da-services/grievances?page=1&page_size=100&sort_by=created_at&sort_order=desc&status=In+Progress",
       "/v1/da-services/grievances/GRV-000001",
       "/v1/da-services/grievances/GRV-000001/timeline",
     ]);
@@ -131,8 +131,9 @@ describe("grievances api", () => {
 
 describe("mapping", () => {
   it("maps a ticket onto a table row", () => {
-    expect(toGrievance(row)).toMatchObject({
+    expect(toGrievance({ ...row, farmer_id: " FRM-0001 " })).toMatchObject({
       ticketId: "GRV-000001",
+      farmerId: "FRM-0001",
       title: "Canal not cleaned",
       category: "Water & Resources",
       status: "In Progress",
@@ -148,7 +149,8 @@ describe("mapping", () => {
       { timestamp: "2026-09-21T08:00:00Z", action: "assignment", actor: "Woreda office", detail: "To inputs desk" },
     ]);
     // The timeline's own "submission" entry is dropped (we synthesise the submission block from the description).
-    expect(c.thread.map((m) => m.kind)).toEqual(["submission", "event"]);
+    // Latest first: the assignment (21 Sep) comes before the submission.
+    expect(c.thread.map((m) => m.kind)).toEqual(["event", "submission"]);
     expect(c.grievance).toMatchObject({ status: "In Progress", type: "Canal maintenance problems" });
     expect(c.submitter).toMatchObject({ name: "Abebe Bikila", kind: "Individual Farmer" });
     expect(c.sla.consumedPct).toBe(40);

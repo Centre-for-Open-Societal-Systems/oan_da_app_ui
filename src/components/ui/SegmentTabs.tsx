@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { tabClass } from "./PageTabs";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export interface SegmentTab<K extends string> {
   key: K;
@@ -60,26 +61,8 @@ function MoreTab<K extends string>({ tabs, active, onChange }: { tabs: SegmentTa
   const menuRef = useRef<HTMLUListElement>(null);
   const selected = tabs.find((t) => t.key === active);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!buttonRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
-    };
-    const close = () => setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    // The menu is fixed to the viewport, so a scroll or resize would leave it behind: close it instead.
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open]);
+  // The menu is fixed to the viewport, so a scroll or resize would leave it behind: it closes instead.
+  useAnchoredPopover({ open, onClose: () => setOpen(false), anchorRef: buttonRef, popoverRef: menuRef });
 
   const toggle = () => {
     if (open) return setOpen(false);

@@ -4,14 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { cn } from "@/lib/utils";
-import { ATTENDANCE_AGENTS, getTodayLabel } from "./attendanceData";
+import type { CsvColumn } from "@/lib/download";
+import { downloadTable, type ExportFormat } from "@/lib/export";
+import { attendanceExportRows, type AttendanceExportRow } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 import { AgentDropdownMenu } from "./AgentDropdownMenu";
 
 interface ExportAttendanceModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onExport: (format: string) => void;
-  initialDateRange?: string;
+  /** After the file was saved, with the number of rows in it. */
+  onExport: (format: ExportFormat, rows: number) => void;
+  /** The dates on screen (YYYY-MM-DD); their attendance is already loaded, so that is what is exported. */
+  from: string;
+  to: string;
+  /** The same dates as the page shows them, e.g. "01 – 07 Dec 2026". */
+  rangeLabel: string;
+  /** The attendance is still loading: nothing to export yet. */
+  loading?: boolean;
   initialSelectedAgentIds?: Set<string>;
 }
 
@@ -24,56 +34,74 @@ function ExportAttendanceModalContent({
   isOpen,
   onClose,
   onExport,
-  initialDateRange = `Today · ${getTodayLabel()}`,
+  from,
+  to,
+  rangeLabel,
+  loading = false,
   initialSelectedAgentIds,
 }: ExportAttendanceModalProps) {
-  const [format, setFormat] = useState<"xlsx" | "pdf" | "csv">("xlsx");
-  const [dateRange, setDateRange] = useState(initialDateRange);
-  const [dateDropdownOpen, setDateDropdownOpen] = useState(false);
+  const src = useAttendanceSource();
+  const { agents } = src;
+  const [format, setFormat] = useState<ExportFormat>("xlsx");
 
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(() =>
     initialSelectedAgentIds && initialSelectedAgentIds.size > 0
       ? new Set(initialSelectedAgentIds)
-      : new Set(ATTENDANCE_AGENTS.map((a) => a.id))
+      : new Set(agents.map((a) => a.id))
   );
   const [agentDropdownOpen, setAgentDropdownOpen] = useState(false);
 
   const [includeTimes, setIncludeTimes] = useState(true);
   const [includeHours, setIncludeHours] = useState(true);
-  const [includeGps, setIncludeGps] = useState(true);
-  const [includeNotes, setIncludeNotes] = useState(false);
-
-  const dateDropdownRef = useRef<HTMLDivElement>(null);
   const agentDropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdowns on outside click
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (dateDropdownRef.current && !dateDropdownRef.current.contains(e.target as Node)) {
-        setDateDropdownOpen(false);
-      }
       if (agentDropdownRef.current && !agentDropdownRef.current.contains(e.target as Node)) {
         setAgentDropdownOpen(false);
       }
     }
-    if (dateDropdownOpen || agentDropdownOpen) {
+    if (agentDropdownOpen) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [dateDropdownOpen, agentDropdownOpen]);
+  }, [agentDropdownOpen]);
 
-  const allAgentsSelected = selectedAgentIds.size === ATTENDANCE_AGENTS.length;
+  // Date, agent and status always; times and hours as ticked. The list API sends no GPS or notes.
+  const exportFile = () => {
+    const rows = attendanceExportRows(src, selectedAgentIds, from, to);
+    const columns: CsvColumn<AttendanceExportRow>[] = [
+      { header: "Date", value: (r) => r.date },
+      { header: "Day", value: (r) => r.day },
+      { header: "DA-ID", value: (r) => r.daId },
+      { header: "Agent", value: (r) => r.agent },
+      { header: "Kebele", value: (r) => r.kebele },
+      { header: "Status", value: (r) => r.status },
+      ...(includeTimes
+        ? [
+            { header: "Check-in", value: (r: AttendanceExportRow) => r.checkIn },
+            { header: "Check-out", value: (r: AttendanceExportRow) => r.checkOut },
+          ]
+        : []),
+      ...(includeHours ? [{ header: "Hours", value: (r: AttendanceExportRow) => r.hours }] : []),
+    ];
+    downloadTable(format, `attendance-${from}${to === from ? "" : `-to-${to}`}`, rows, columns, "Team attendance");
+    onExport(format, rows.length);
+  };
+
+  const allAgentsSelected = selectedAgentIds.size === agents.length;
   const singleAgent =
     selectedAgentIds.size === 1
-      ? ATTENDANCE_AGENTS.find((a) => selectedAgentIds.has(a.id))
+      ? agents.find((a) => selectedAgentIds.has(a.id))
       : null;
 
   const agentsLabel = allAgentsSelected
-    ? `All agents (${ATTENDANCE_AGENTS.length})`
+    ? `All agents (${agents.length})`
     : singleAgent
       ? singleAgent.name
       : selectedAgentIds.size === 0
-        ? `All agents (${ATTENDANCE_AGENTS.length})`
+        ? `All agents (${agents.length})`
         : `${selectedAgentIds.size} agents`;
 
   return (
@@ -186,65 +214,13 @@ function ExportAttendanceModalContent({
 
           {/* Date range & Agents Row */}
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {/* Date range selector */}
-            <div className="relative" ref={dateDropdownRef}>
-              <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-                Date range
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setDateDropdownOpen((o) => !o);
-                  setAgentDropdownOpen(false);
-                }}
-                className="flex h-10 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 text-[13.5px] text-slate-800 shadow-2xs hover:border-slate-300 transition-colors cursor-pointer"
-              >
-                <span className="truncate">{dateRange}</span>
-                <svg
-                  className="h-4 w-4 text-slate-500 shrink-0 ml-1.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-              </button>
-
-              {dateDropdownOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-50 animate-dropdown-in text-[13px]">
-                  {[
-                    `Today · ${getTodayLabel()}`,
-                    "This week · 16 – 22 Nov",
-                    "This month · Nov 2026",
-                    "October 2026",
-                    "Custom date range",
-                  ].map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => {
-                        setDateRange(opt);
-                        setDateDropdownOpen(false);
-                      }}
-                      className={cn(
-                        "w-full text-left px-3 py-2 rounded-lg font-medium transition-colors cursor-pointer",
-                        dateRange === opt
-                          ? "bg-emerald-50 text-brand-green font-semibold"
-                          : "text-slate-700 hover:bg-slate-50"
-                      )}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              )}
+            {/* Date range: the dates on screen, whose attendance is loaded */}
+            <div>
+              <span className="block text-[13px] font-semibold text-slate-700 mb-1.5">Date range</span>
+              <div className="flex h-10 w-full items-center rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-[13.5px] text-slate-800">
+                <span className="truncate">{rangeLabel}</span>
+              </div>
+              <p className="mt-1 text-[12px] text-muted">The dates on screen; change them on the page.</p>
             </div>
 
             {/* Agents dropdown */}
@@ -256,7 +232,6 @@ function ExportAttendanceModalContent({
                 type="button"
                 onClick={() => {
                   setAgentDropdownOpen((o) => !o);
-                  setDateDropdownOpen(false);
                 }}
                 className="flex h-10 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 text-[13.5px] text-slate-800 shadow-2xs hover:border-slate-300 transition-colors cursor-pointer"
               >
@@ -311,20 +286,6 @@ function ExportAttendanceModalContent({
                 />
                 <span>Hours worked</span>
               </label>
-              <label className="flex items-center gap-2.5 cursor-pointer">
-                <Checkbox
-                  checked={includeGps}
-                  onChange={(e) => setIncludeGps(e.target.checked)}
-                />
-                <span>GPS location</span>
-              </label>
-              <label className="flex items-center gap-2.5 cursor-pointer">
-                <Checkbox
-                  checked={includeNotes}
-                  onChange={(e) => setIncludeNotes(e.target.checked)}
-                />
-                <span>Notes</span>
-              </label>
             </div>
           </div>
         </div>
@@ -340,11 +301,12 @@ function ExportAttendanceModalContent({
           </button>
           <button
             type="button"
+            disabled={loading}
             onClick={() => {
-              onExport(format);
+              exportFile();
               onClose();
             }}
-            className="rounded-lg bg-brand-green hover:bg-emerald-700 text-white px-5 py-2 text-[13.5px] font-semibold shadow-2xs transition-colors flex items-center gap-2 cursor-pointer"
+            className="rounded-lg bg-brand-green hover:bg-emerald-700 text-white px-5 py-2 text-[13.5px] font-semibold shadow-2xs transition-colors flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
           >
             <svg
               className="h-4 w-4"

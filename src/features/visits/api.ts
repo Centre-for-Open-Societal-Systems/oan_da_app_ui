@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { newestFirst } from "@/lib/utils";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
 import type { PlannerStatus, VisitRecord, VisitStatus } from "./types";
 
@@ -71,6 +72,17 @@ export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[
   const res = await authRequest<{ data: ApiVisit[]; meta: { total: number } }>(`/da-services/visits?${query}`);
   await loadKebeleNames(res.data.map((v) => v.kebele));
   return { items: res.data, total: res.meta.total };
+}
+
+/**
+ * The latest `limit` visits of a query, newest scheduled first. GET /visits takes no sort order and lists the
+ * earliest scheduled first, so when there are more than `limit` the newest are on the last page: that page is read
+ * instead (one more request, only then).
+ */
+export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number }> {
+  let page = await listVisits({ ...q, limit });
+  if (page.total > page.items.length) page = await listVisits({ ...q, limit, start: Math.max(0, page.total - limit) });
+  return { items: newestFirst(page.items, (v) => v.scheduled_at), total: page.total };
 }
 
 const UI_STATUSES: readonly VisitStatus[] = ["Confirmed", "Planned", "Completed", "Missed"];

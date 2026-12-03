@@ -1,3 +1,4 @@
+import { isLatitude, isLongitude } from "@/lib/coords";
 import { FARMERS } from "../data";
 import type { Farmer } from "../types";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
@@ -139,8 +140,8 @@ export function parseLocation({ lat, lng }: Pick<PlotLocation, "lat" | "lng">): 
   if (!a || !b) return { error: "Enter both latitude and longitude, or neither." };
   const la = Number(a);
   const lo = Number(b);
-  if (!Number.isFinite(la) || la < -90 || la > 90) return { error: "Latitude must be a number from -90 to 90." };
-  if (!Number.isFinite(lo) || lo < -180 || lo > 180) return { error: "Longitude must be a number from -180 to 180." };
+  if (!isLatitude(la)) return { error: "Latitude must be a number from -90 to 90." };
+  if (!isLongitude(lo)) return { error: "Longitude must be a number from -180 to 180." };
   return { location: { lat: la, lng: lo } };
 }
 
