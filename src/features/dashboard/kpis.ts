@@ -36,12 +36,12 @@ export const FOLLOW_UP_VISIT_TYPE = "Follow-up";
  * pages hold only that type and the count is the same.
  */
 export async function countCompletedVisits(visitType: string, { from, to }: DateRange): Promise<number> {
-  return (await listAllVisits({ status: "Completed", from, to, visit_type: visitType })).filter((v) => v.visit_type === visitType).length;
+  return (await listAllVisits({ status: "Completed", from, to, visit_type: visitType })).items.filter((v) => v.visit_type === visitType).length;
 }
 
 const FETCHERS: Record<KpiKey, ((range: DateRange) => Promise<number>) | null> = {
   // GET /visits?status=Completed&from&to, every page counted (meta.total is only the page's size)
-  visitsCompleted: async ({ from, to }) => (await listAllVisits({ status: "Completed", from, to })).length,
+  visitsCompleted: async ({ from, to }) => (await listAllVisits({ status: "Completed", from, to })).items.length,
   // GET /visits?status=Completed&visit_type=Follow-up, counted by visit_type
   followUpsCompleted: (range) => countCompletedVisits(FOLLOW_UP_VISIT_TYPE, range),
   // GET /visits?status=Completed&visit_type=Advisory, counted by visit_type

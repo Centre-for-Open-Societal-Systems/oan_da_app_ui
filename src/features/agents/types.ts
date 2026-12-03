@@ -16,6 +16,8 @@ export interface Agent {
   activeStatus: ActiveStatus;
   educationTier: EducationTier;
   kebele: string;
+  /** The assigned Kebele's geo code, for Farmer Registry lookups; absent when the DA has no Kebele. */
+  kebeleCode?: string;
   woreda: string;
   region: string;
   farmerCount: number;

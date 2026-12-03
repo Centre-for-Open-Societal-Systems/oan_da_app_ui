@@ -8,8 +8,10 @@ const ACTION = "inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text
 
 interface CertificateDocumentsProps {
   certificates: Certificate[];
-  /** Called with the new pending records for every file dropped or browsed. */
-  onAdd: (added: Certificate[]) => void;
+  /** Called with the new pending records for every file dropped or browsed. Leave it out for a read-only list. */
+  onAdd?: (added: Certificate[]) => void;
+  /** Shown when there are no certificates. */
+  emptyText?: string;
   /** Pass a ref to open the file picker from outside (e.g. a header "Upload certificate" button). */
   inputRef?: RefObject<HTMLInputElement | null>;
   /** Opens a certificate that has no `url` of its own (e.g. a registry document whose link is fetched on click). */
@@ -18,13 +20,13 @@ interface CertificateDocumentsProps {
 }
 
 // Certificates list + compact drop bar; uploads are added as pending until a supervisor verifies them.
-export function CertificateDocuments({ certificates, onAdd, inputRef, onView, className }: CertificateDocumentsProps) {
+export function CertificateDocuments({ certificates, onAdd, inputRef, onView, emptyText = "No certificates on your record yet.", className }: CertificateDocumentsProps) {
   const localRef = useRef<HTMLInputElement>(null);
   const fileInput = inputRef ?? localRef;
   const [isDragging, setIsDragging] = useState(false);
 
   const addFiles = (files: FileList | null) => {
-    if (!files?.length) return;
+    if (!files?.length || !onAdd) return;
     onAdd(Array.from(files).map(certificateFromFile));
   };
 
@@ -44,11 +46,11 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, cl
       <div>
         <h3 className="text-[15px] font-semibold text-ink">Certificates &amp; documents</h3>
         <p className="mt-0.5 text-[12.5px] text-ink-soft">
-          Upload certificates for supervisor verification.
+          {onAdd ? "Upload certificates for supervisor verification." : "Certificates on the DA Registry record."}
         </p>
       </div>
 
-      {certificates.length === 0 && <p className="rounded-xl border border-line bg-white px-4 py-3.5 text-[13px] text-muted shadow-2xs">No certificates on your record yet.</p>}
+      {certificates.length === 0 && <p className="rounded-xl border border-line bg-white px-4 py-3.5 text-[13px] text-muted shadow-2xs">{emptyText}</p>}
       <ul className={cn("overflow-hidden rounded-xl border border-line bg-white shadow-2xs divide-y divide-line", certificates.length === 0 && "hidden")}>
         {certificates.map((cert) => {
           const badge = CERTIFICATE_BADGE[cert.status];
@@ -97,7 +99,9 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, cl
         })}
       </ul>
 
-      {/* Compact drop bar */}
+      {/* Compact drop bar (not on a read-only list) */}
+      {onAdd && (
+      <>
       <div
         onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
         onDragLeave={() => setIsDragging(false)}
@@ -127,6 +131,8 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, cl
         className="hidden"
         onChange={handleInputChange}
       />
+      </>
+      )}
     </div>
   );
 }

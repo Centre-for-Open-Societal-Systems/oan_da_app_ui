@@ -17,6 +17,7 @@ import {
   canWriteSurveys,
   closeSurveyTemplate,
   describeSurveyError,
+  downloadSurveyResponses,
   getSurveyTemplate,
   reopenSurveyTemplate,
   type SurveyTask,
@@ -88,6 +89,15 @@ export function TemplateDetail({ id }: { id: string }) {
     }
   };
 
+  const exportXlsx = async () => {
+    setError(null);
+    try {
+      await downloadSurveyResponses(template.id);
+    } catch (err) {
+      setError(describeSurveyError(err));
+    }
+  };
+
   const questions = writtenQuestions(template.parameters);
 
   return (
@@ -105,6 +115,9 @@ export function TemplateDetail({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-2.5">
           <Button variant="outline" className="h-10 gap-2 px-4 font-semibold" onClick={() => router.push(`/surveys?view=results&survey=${encodeURIComponent(template.id)}`)}>
             <Icon d="M6 20V12M12 20V6M18 20v-5" /> Results
+          </Button>
+          <Button variant="outline" className="h-10 gap-2 px-4 font-semibold" onClick={exportXlsx}>
+            <Icon d="M12 3v12M7 10l5 5 5-5M5 21h14" /> Export Excel
           </Button>
           {canWrite && (
             <>

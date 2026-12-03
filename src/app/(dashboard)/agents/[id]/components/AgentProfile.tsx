@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useEffect, useState, type JSX } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
@@ -11,16 +11,17 @@ import { Banner } from "@/components/ui/Banner";
 import { FormField } from "@/components/ui/FormField";
 import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
-import { StatCard } from "@/components/ui/StatCard";
-import { ACTIVE_TONE, APPROVAL_TONE, FAYDA_TONE, PUBLICATION_TONE } from "@/features/agents";
+import { ACTIVE_TONE, FAYDA_TONE } from "@/features/agents";
+import { listFarmers } from "@/features/farmers";
+import { logFailedRequest } from "@/lib/devLog";
 import { EDUCATION_TIER_OPTIONS, describeProfileError, submitChangeRequest } from "@/features/profile";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import type { Agent } from "@/features/agents";
 import { BackLink } from "@/components/ui/BackLink";
+import { AgentDocuments } from "./AgentDocuments";
 import { cn } from "@/lib/utils";
 
-type Tab = "overview" | "activity" | "documents" | "history";
+type Tab = "overview" | "documents";
 
 function FieldCard({
   label,
@@ -74,9 +75,51 @@ interface UpdateDraft {
 const MIN_UPDATE_REASON = 3;
 const canSubmitUpdate = (u: UpdateDraft) => u.value.trim() !== "" && u.reason.trim().length >= MIN_UPDATE_REASON;
 
-// Appendix C.2 "DA profile 360": tabs Overview / Activity / Documents / History; Request update.
+/**
+ * How many farmers the Farmer Registry has in a Kebele (GET /farmers filtered by kebele_code, its total): undefined
+ * while loading, null when it could not be read, 0 without a Kebele.
+ */
+function useKebeleFarmerCount(kebeleCode: string | undefined): number | null | undefined {
+  const [count, setCount] = useState<{ kebele: string; total: number | null } | null>(null);
+  useEffect(() => {
+    if (!kebeleCode) return;
+    let current = true;
+    listFarmers({ pageSize: 1, filterBy: { kebele_code: { eq: kebeleCode } } }).then(
+      ({ total }) => current && setCount({ kebele: kebeleCode, total }),
+      (err: unknown) => {
+        logFailedRequest(`Farmer count of Kebele ${kebeleCode}`, err);
+        if (current) setCount({ kebele: kebeleCode, total: null });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [kebeleCode]);
+  if (!kebeleCode) return 0;
+  return count?.kebele === kebeleCode ? count.total : undefined;
+}
+
+// Appendix C.2 "DA profile 360": tabs Overview / Documents; Request update.
 export function AgentProfile({ agent }: { agent: Agent }) {
   const [tab, setTab] = useState<Tab>("overview");
+  const linkedFarmers = useKebeleFarmerCount(agent.kebeleCode);
+  const has = (v: string | undefined) => !!v && v.trim() !== "" && v !== "—";
+  // The header line after the DA-ID; linked farmers: the farmers of the DA's Kebele in the Farmer Registry.
+  const headerFacts = [
+    has(agent.specialisation) && { key: "spec", node: <span className="font-medium text-slate-700">{agent.specialisation}</span> },
+    has(agent.kebele) && { key: "area", node: <span>{[agent.kebele, agent.woreda].filter(has).join(", ")}</span> },
+    has(agent.region) && { key: "region", node: <span>{agent.region}</span> },
+    // Shown for every DA: without a Kebele nothing is linked, so it reads 0.
+    {
+      key: "farmers",
+      node: (
+        <span className="inline-flex items-center gap-1 font-medium text-brand-green" title={!agent.kebeleCode ? "No Kebele assigned" : linkedFarmers === null ? "Could not be read from the Farmer Registry" : `Farmers in ${agent.kebele}, from the Farmer Registry`}>
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8z" /></svg>
+          {linkedFarmers === undefined ? "…" : linkedFarmers === null ? "—" : linkedFarmers.toLocaleString()} linked farmer{linkedFarmers === 1 ? "" : "s"}
+        </span>
+      ),
+    },
+  ].filter((f): f is { key: string; node: JSX.Element } => !!f);
   const [update, setUpdate] = useState<UpdateDraft | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -131,12 +174,13 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                 <span className="font-mono font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md text-[11.5px] sm:text-[12px]">
                   {agent.daId}
                 </span>
-                <span className="text-slate-300">•</span>
-                <span className="font-medium text-slate-700">{agent.specialisation}</span>
-                <span className="text-slate-300">•</span>
-                <span>{agent.kebele === "—" ? "Unassigned" : `${agent.kebele}, ${agent.woreda}`}</span>
-                <span className="text-slate-300">•</span>
-                <span>{agent.region}</span>
+                {/* Only the parts the record has: no "—" or "Unassigned" placeholders. */}
+                {headerFacts.map((fact) => (
+                  <Fragment key={fact.key}>
+                    <span className="text-slate-300" aria-hidden="true">•</span>
+                    {fact.node}
+                  </Fragment>
+                ))}
               </div>
             </div>
           </div>
@@ -154,14 +198,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
           </div>
         </div>
       </Card>
-
-      {/* KPI Stats Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
-        <StatCard label="Linked farmers" value={agent.farmerCount.toLocaleString()} hint="From Farmer Registry" accent="border-l-brand-green" tile="bg-brand-tint text-brand-green" icon={<svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8z" /></svg>} />
-        <StatCard label="Approval" value={agent.approvalStatus} accent="border-l-blue-600" tile="bg-blue-50 text-blue-600" icon={<svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" /></svg>} />
-        <StatCard label="MoA publication" value={agent.moaPublication} hint="Separate from approval" accent="border-l-amber-600" tile="bg-warning-wash text-amber-600" icon={<svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" /></svg>} />
-        <StatCard label="In service since" value={agent.joinedAt.split(" ").slice(-1)[0]} hint={agent.joinedAt} accent="border-l-violet-600" tile="bg-violet-50 text-violet-600" icon={<svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>} />
-      </div>
 
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
 
@@ -181,15 +217,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               ),
             },
             {
-              key: "activity",
-              label: "Activity",
-              icon: (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-                </svg>
-              ),
-            },
-            {
               key: "documents",
               label: "Documents",
               icon: (
@@ -198,16 +225,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                   <polyline points="14 2 14 8 20 8" />
                   <line x1="16" y1="13" x2="8" y2="13" />
                   <line x1="16" y1="17" x2="8" y2="17" />
-                </svg>
-              ),
-            },
-            {
-              key: "history",
-              label: "History",
-              icon: (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
                 </svg>
               ),
             },
@@ -293,17 +310,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                     </svg>
                   }
                 />
-                <FieldCard
-                  label="Source"
-                  value={agent.source}
-                  icon={
-                    <svg className="h-4 w-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                      <ellipse cx="12" cy="5" rx="9" ry="3" />
-                      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-                    </svg>
-                  }
-                />
               </div>
             </div>
 
@@ -323,10 +329,12 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                       <p className="text-[11.5px] text-muted">Field operations deployment</p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 border border-emerald-200/70">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                    {agent.kebele === "—" ? "Unassigned" : "Assigned"}
-                  </span>
+                  {agent.kebele !== "—" && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 border border-emerald-200/70">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                      Assigned
+                    </span>
+                  )}
                 </div>
 
                 {agent.kebele === "—" ? (
@@ -350,15 +358,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                       <p className="mt-1 text-[13.5px] font-bold text-ink">{agent.woreda}</p>
                     </div>
                     <div className="border-t border-line-soft pt-2.5 p-1">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Geofence</span>
-                      <div className="mt-1 flex items-center gap-1 text-[12.5px] font-medium text-emerald-700">
-                        <svg className="h-3.5 w-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <span>In-boundary (validated)</span>
-                      </div>
-                    </div>
-                    <div className="border-t border-line-soft pt-2.5 p-1">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Effective Since</span>
                       <p className="mt-1 text-[12.5px] font-semibold text-ink">{agent.joinedAt}</p>
                     </div>
@@ -366,30 +365,14 @@ export function AgentProfile({ agent }: { agent: Agent }) {
                 )}
               </div>
 
-              <div className="border-t border-line-soft pt-3.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-muted">Registry Synchronization:</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Pill tone={APPROVAL_TONE[agent.approvalStatus]} dot>Registry: {agent.approvalStatus}</Pill>
-                  <Pill tone={PUBLICATION_TONE[agent.moaPublication]}>MoA: {agent.moaPublication}</Pill>
-                </div>
-              </div>
             </div>
           </div>
         )}
 
-        {/* Activity, Documents and History: the DA Registry has no API for them yet, so nothing is shown. */}
-        {tab !== "overview" && (
+        {/* Documents: the DA's education records and certificates, as on My Profile. */}
+        {tab === "documents" && (
           <div className="p-4 sm:p-5 md:p-6">
-            <EmptyState
-              title={tab === "activity" ? "No activity available yet" : tab === "documents" ? "No documents available yet" : "No history available yet"}
-              hint={
-                tab === "activity"
-                  ? "The agent's activity log will show here once the DA Registry provides it."
-                  : tab === "documents"
-                    ? "The agent's certificates and documents will show here once the DA Registry provides them."
-                    : "The agent's audit trail and registry sync events will show here once the DA Registry provides them."
-              }
-            />
+            <AgentDocuments daId={agent.daId} />
           </div>
         )}
       </Card>

@@ -1,5 +1,6 @@
 import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
+import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
 import type { PlannerStatus, VisitRecord, VisitStatus } from "./types";
 
@@ -80,13 +81,17 @@ export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[
 }
 
 /**
- * The `limit` most recently planned visits of a query, newest first. GET /visits takes no sort order, so every page is
- * read and ordered here by the visit id (DA-VIS-2026-0000123), which the backend hands out in the order visits are
- * planned; the scheduled time breaks a tie.
+ * Visits for the Visits table. A picked day (`q.date`) is that day's schedule, earliest time first. Without one it is
+ * the `limit` most recently planned visits, newest first, by visit id (DA-VIS-2026-0000123), which the backend hands
+ * out in the order visits are planned (the scheduled time breaks a tie). GET /visits takes no sort order, so every
+ * page is read and ordered here.
  */
-export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number }> {
-  const all = newestFirst(newestFirst(await listAllVisits(q), visitTime), (v) => v.name);
-  return { items: all.slice(0, limit), total: all.length };
+export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number; capped: boolean }> {
+  const { items: read, capped } = await listAllVisits(q);
+  const all = q.date
+    ? [...read].sort((a, b) => (visitTime(a) ?? "").localeCompare(visitTime(b) ?? ""))
+    : newestFirst(newestFirst(read, visitTime), (v) => v.name);
+  return { items: all.slice(0, limit), total: all.length, capped };
 }
 
 /** Rows per page when every visit is read, the API's maximum. */
@@ -94,18 +99,36 @@ const VISIT_PAGE = 500;
 /** Pages read at most for one list (10,000 visits). */
 const MAX_VISIT_PAGES = 20;
 
+/** Every visit of a query, and whether the read stopped at MAX_VISIT_PAGES (so counts from it are a lower bound). */
+export interface AllVisits {
+  items: ApiVisit[];
+  capped: boolean;
+}
+
+// Reads in flight, by user and query: the table and the tiles mount together and share one read. Nothing is kept once
+// it settles, so a later read (after an action, or by another user) is fresh.
+const inFlight = new Map<string, Promise<AllVisits>>();
+
 /**
  * Every visit matching `q`, read page by page. GET /visits sends meta.total as the size of the page, not of the whole
- * list, so the pages are read until a short one.
+ * list, so the pages are read until a short one, at most MAX_VISIT_PAGES.
  */
-export async function listAllVisits(q: Omit<VisitQuery, "limit" | "start"> = {}): Promise<ApiVisit[]> {
-  const all: ApiVisit[] = [];
-  for (let page = 0; page < MAX_VISIT_PAGES; page++) {
-    const { items } = await listVisits({ ...q, limit: VISIT_PAGE, start: all.length });
-    all.push(...items);
-    if (items.length < VISIT_PAGE) break;
+export function listAllVisits(q: Omit<VisitQuery, "limit" | "start"> = {}): Promise<AllVisits> {
+  const key = JSON.stringify([useAuthStore.getState().user?.id ?? "", q]);
+  let read = inFlight.get(key);
+  if (!read) {
+    read = (async () => {
+      const items: ApiVisit[] = [];
+      for (let page = 0; page < MAX_VISIT_PAGES; page++) {
+        const { items: rows } = await listVisits({ ...q, limit: VISIT_PAGE, start: items.length });
+        items.push(...rows);
+        if (rows.length < VISIT_PAGE) return { items, capped: false };
+      }
+      return { items, capped: true };
+    })().finally(() => inFlight.delete(key));
+    inFlight.set(key, read);
   }
-  return all;
+  return read;
 }
 
 /** When a visit happens: scheduled, else started, completed or last changed (a visit that was never scheduled). */

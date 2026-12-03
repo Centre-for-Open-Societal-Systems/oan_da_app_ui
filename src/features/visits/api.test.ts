@@ -82,6 +82,12 @@ describe("listLatestVisits", () => {
     expect(total).toBe(501);
   });
 
+  it("lists a picked day by time, earliest first", async () => {
+    fetchMock.mockResolvedValueOnce(page([at("DA-VIS-2026-0000012", "2026-12-03 15:00:00"), at("DA-VIS-2026-0000009", "2026-12-03 09:00:00")], 2));
+    const { items } = await listLatestVisits({ date: "2026-12-03" }, 10);
+    expect(items.map((v) => v.scheduled_at)).toEqual(["2026-12-03 09:00:00", "2026-12-03 15:00:00"]);
+  });
+
   it("keeps a visit that was never scheduled in the list", async () => {
     fetchMock.mockResolvedValueOnce(page([{ ...at("U", "x"), scheduled_at: null, completed_at: "2026-10-05 11:00:00" }], 1));
     const { items } = await listLatestVisits({}, 5);

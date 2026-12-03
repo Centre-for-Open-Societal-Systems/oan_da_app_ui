@@ -10,23 +10,24 @@ export function VisitsStats() {
   const isDA = useAuthStore((s) => s.role === "DA");
   const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const daFilter = (isDA ? ownDaId : null) ?? undefined;
-  const [tiles, setTiles] = useState<{ key: string; value: VisitTiles | null } | null>(null);
+  const [tiles, setTiles] = useState<{ key: string; value: VisitTiles | null; capped: boolean } | null>(null);
   const key = daFilter ?? "";
 
   useEffect(() => {
     let live = true;
     listAllVisits({ da_id: daFilter }).then(
-      (visits) => live && setTiles({ key, value: visitTiles(visits) }),
-      () => live && setTiles({ key, value: null }),
+      ({ items, capped }) => live && setTiles({ key, value: visitTiles(items), capped }),
+      () => live && setTiles({ key, value: null, capped: false }),
     );
     return () => {
       live = false;
     };
   }, [daFilter, key]);
 
-  // "…" while loading, "—" when the visits could not be read.
+  // "…" while loading, "—" when the visits could not be read, "N+" when there were more visits than were read.
   const ready = tiles?.key === key ? tiles.value : undefined;
-  const show = (n: number | undefined) => (ready === undefined ? "…" : ready === null ? "—" : String(n));
+  const plus = tiles?.key === key && tiles.capped ? "+" : "";
+  const show = (n: number | undefined) => (ready === undefined ? "…" : ready === null ? "—" : `${n?.toLocaleString()}${plus}`);
   const stats = {
     plannedThisWeek: show(ready?.plannedThisWeek),
     completed: show(ready?.completed),

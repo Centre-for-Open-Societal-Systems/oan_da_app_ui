@@ -1,9 +1,6 @@
-// Supervisor's Training view: one compliance row per agent in the woreda, derived from the sample agent
-// performance list until the Agrilearn compliance API is wired.
+// Supervisor's Training view: one compliance row per agent in the woreda, once the Agrilearn compliance API is wired.
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
-import type { FilterOption } from "@/components/ui/FilterDropdown";
 import type { PillTone } from "@/components/ui/Pill";
-import { AGENT_PERFORMANCE, WOREDA_SUMMARY } from "./supervisorData";
 
 export type IncentiveStatus = "Eligible" | "At risk" | "Not eligible";
 
@@ -30,43 +27,13 @@ export interface TeamComplianceRow {
   incentive: IncentiveStatus;
 }
 
-const incentiveFor = (compliance: number): IncentiveStatus =>
-  compliance >= 80 ? "Eligible" : compliance >= 60 ? "At risk" : "Not eligible";
-
-export const TEAM_COMPLIANCE: TeamComplianceRow[] = [...AGENT_PERFORMANCE]
-  .sort((a, b) => a.name.localeCompare(b.name))
-  .map((agent, i) => {
-    const mandatoryDone = Math.round((agent.training / 100) * MANDATORY_COURSE_COUNT);
-    const compliance = Math.round((mandatoryDone / MANDATORY_COURSE_COUNT) * 100);
-    return {
-      id: agent.id,
-      daId: agent.daId,
-      name: agent.name,
-      kebele: agent.kebele,
-      woreda: WOREDA_SUMMARY.woreda,
-      mandatoryDone,
-      compliance,
-      certificates: mandatoryDone,
-      lastSync: `0${5 - (i % 3)} Oct 2026, 06:00`,
-      incentive: incentiveFor(compliance),
-    };
-  });
-
-const optionsFor = (pick: (row: TeamComplianceRow) => string): FilterOption[] => {
-  const counts = new Map<string, number>();
-  TEAM_COMPLIANCE.forEach((row) => counts.set(pick(row), (counts.get(pick(row)) ?? 0) + 1));
-  return [...counts].map(([value, count]) => ({ value, label: value, count }));
-};
-
-export const COMPLIANCE_AGENT_OPTIONS = optionsFor((r) => r.name);
-export const COMPLIANCE_INCENTIVE_OPTIONS = optionsFor((r) => r.incentive);
-
+// Agent and incentive options come from the rows the page has (none until the compliance API exists).
 export const COMPLIANCE_FILTER_FIELDS: FilterFieldConfig[] = [
-  { key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agents", options: COMPLIANCE_AGENT_OPTIONS },
+  { key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agents", options: [] },
   // Kebele and Woreda are filled in by the component from the geo Master Data (useAreaFilterOptions).
   { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: [] },
   { key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: [] },
-  { key: "incentive", label: "Incentive", allLabel: "All statuses", placeholder: "All Statuses", options: COMPLIANCE_INCENTIVE_OPTIONS },
+  { key: "incentive", label: "Incentive", allLabel: "All statuses", placeholder: "All Statuses", options: [] },
 ];
 
 // --- One agent's training & compliance detail ---
@@ -118,7 +85,10 @@ export interface AgentTrainingDetail {
   nextDue?: string;
 }
 
-export const getTeamAgent = (daId: string) => TEAM_COMPLIANCE.find((r) => r.daId === daId);
+/** The team's compliance rows: none until the Agrilearn compliance API exists (no sample agents). */
+const TEAM: TeamComplianceRow[] = [];
+
+export const getTeamAgent = (daId: string): TeamComplianceRow | undefined => TEAM.find((r) => r.daId === daId);
 
 /** Courses completed in order, the next one in progress at 60%, the rest not started. */
 export function getAgentTraining(daId: string): AgentTrainingDetail | undefined {

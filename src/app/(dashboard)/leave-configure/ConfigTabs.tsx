@@ -23,7 +23,7 @@ import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
 const PENCIL = "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z";
 const CHECK_CIRCLE = "M12 22a10 10 0 100-20 10 10 0 000 20zM8 12l3 3 5-6";
 const CHEVRON = "M9 6l6 6-6 6";
-
+
 const NO_AGENTS: AgentRow[] = [];
 
 function EditButton({ label, onClick }: { label: string; onClick: () => void }) {

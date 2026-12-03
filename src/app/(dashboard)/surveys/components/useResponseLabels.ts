@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchFarmerDetails } from "@/features/farmers";
 import { fetchAgentRecord, listWholeTeam, type ApiAgent } from "@/features/agents";
+import { useAuthStore } from "@/store/useAuthStore";
 
 // GET /surveys/{id}/responses gives the farmer and the collector as internal ids only (farmer_id is the registry
 // internal_record_id). collector_da_id is the DA-ID when an officer collects for a DA, but the collecting user's
@@ -15,10 +16,29 @@ export interface FarmerLabel {
   name: string;
 }
 
+// The lookups are kept for the signed-in user only (cleared when another user signs in), and a lookup that came back
+// empty is not kept, so it is tried again next time.
 const farmerCache = new Map<string, Promise<FarmerLabel | null>>();
 const agentCache = new Map<string, Promise<string | null>>();
+let cacheUser: string | null = null;
+const forCurrentUser = () => {
+  const user = useAuthStore.getState().user?.id ?? "";
+  if (user === cacheUser) return;
+  cacheUser = user;
+  farmerCache.clear();
+  agentCache.clear();
+  teamNames = null;
+};
+const dropIfEmpty = <T,>(cache: Map<string, Promise<T | null>>, id: string) => {
+  const entry = cache.get(id)!;
+  void entry.then((v) => {
+    if (v === null && cache.get(id) === entry) cache.delete(id);
+  });
+  return entry;
+};
 
 const farmerLabel = (id: string) => {
+  forCurrentUser();
   if (!farmerCache.has(id)) {
     farmerCache.set(
       id,
@@ -30,7 +50,7 @@ const farmerLabel = (id: string) => {
         .catch(() => null),
     );
   }
-  return farmerCache.get(id)!;
+  return dropIfEmpty(farmerCache, id);
 };
 
 /** The keys a collector id can be: the DA-ID, the portal User (email) and its part before "@" (a username). */
@@ -51,12 +71,17 @@ const teamByCollector = () => {
       }
       return map;
     })
-    .catch(() => new Map<string, string>());
+    .catch(() => {
+      // Not kept: the next lookup reads the team again.
+      teamNames = null;
+      return new Map<string, string>();
+    });
   return teamNames;
 };
 
 /** The collector's name: from the team, else from GET /agents/{id} (a DA outside the team, or an older row). */
 const agentName = (id: string) => {
+  forCurrentUser();
   if (!agentCache.has(id)) {
     agentCache.set(
       id,
@@ -65,7 +90,7 @@ const agentName = (id: string) => {
       ),
     );
   }
-  return agentCache.get(id)!;
+  return dropIfEmpty(agentCache, id);
 };
 
 const unique = (ids: (string | null | undefined)[]) => [...new Set(ids.filter((v): v is string => !!v))].sort();

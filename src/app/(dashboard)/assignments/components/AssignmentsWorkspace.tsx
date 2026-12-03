@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, linkFarmer, listFarmers } from "@/features/farmers";
 import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
@@ -26,7 +26,6 @@ import {
   AGENT_STATUS_TONE,
   ASSIGNMENT_TONE,
   assignAgent,
-  linkFarmerToAgent,
   fetchMyAssignment,
   listAssignments,
   newClientOpId,
@@ -251,7 +250,7 @@ export function AssignmentsWorkspace() {
     setSaving(true);
     setSaveError(null);
     try {
-      const link = await linkFarmerToAgent({ da_id: draft.daId, farmer_id: draft.farmerId, client_op_id: draft.opId });
+      const link = await linkFarmer(draft.daId, draft.farmerId, draft.opId);
       setOutcome({
         tone: "success",
         title: `${farmerName} assigned to ${draftAgent.agent}.`,

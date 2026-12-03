@@ -139,9 +139,8 @@ export interface MyProfile {
   validation?: { record_found?: boolean; record_status?: string | null; is_active?: boolean } | null;
 }
 
-/** The signed-in user's own registry profile, for every role; the backend finds the record from the token. */
-export async function fetchMyProfile(): Promise<MyProfile> {
-  const { data } = await authRequest<{ data: MyProfile }>("/da-services/profile/my_profile");
+/** A profile answer with its lists always present. */
+function normaliseProfile(data: MyProfile): MyProfile {
   const profile = data.profile ?? ({} as DaProfile);
   return {
     ...data,
@@ -150,12 +149,27 @@ export async function fetchMyProfile(): Promise<MyProfile> {
   };
 }
 
+/** The signed-in user's own registry profile, for every role; the backend finds the record from the token. */
+export async function fetchMyProfile(): Promise<MyProfile> {
+  return normaliseProfile((await authRequest<{ data: MyProfile }>("/da-services/profile/my_profile")).data);
+}
+
 /**
- * GET /profile/documents/{document_id}: a short-lived (about one hour) link to a certificate on the user's own
- * record. Ask for it on every View and never cache it. 404 when the document is not on this record.
+ * GET /profile/agents/{da_id}: another DA's registry profile, the same shape as my_profile (Supervisor, Executive and
+ * Administrator, within their scope).
  */
-export async function fetchProfileDocument(documentId: string): Promise<{ da_id?: string; document_id: string; name?: string; url: string }> {
-  return (await authRequest<{ data: { da_id?: string; document_id: string; name?: string; url: string } }>(`/da-services/profile/documents/${encodeURIComponent(documentId)}`)).data;
+export async function fetchAgentProfile(daId: string): Promise<MyProfile> {
+  return normaliseProfile((await authRequest<{ data: MyProfile }>(`/da-services/profile/agents/${encodeURIComponent(daId)}`)).data);
+}
+
+/**
+ * GET /profile/documents/{document_id}: a short-lived (about one hour) link to a certificate on the user's own record,
+ * or with `daId` on that DA's record. Ask for it on every View and never cache it. 404 when the document is not on
+ * that record.
+ */
+export async function fetchProfileDocument(documentId: string, daId?: string): Promise<{ da_id?: string; document_id: string; name?: string; url: string }> {
+  const query = daId ? `?${new URLSearchParams({ da_id: daId })}` : "";
+  return (await authRequest<{ data: { da_id?: string; document_id: string; name?: string; url: string } }>(`/da-services/profile/documents/${encodeURIComponent(documentId)}${query}`)).data;
 }
 
 /** GET /agents/{da_id}: a DA registry card, scope-checked. */
