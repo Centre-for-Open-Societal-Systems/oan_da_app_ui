@@ -1,4 +1,4 @@
-import { ADVISORY_VISIT_TYPE, listVisits } from "@/features/visits";
+import { ADVISORY_VISIT_TYPE, listAllVisits } from "@/features/visits";
 import { fetchGrievanceSummary } from "@/features/grievances";
 import { listAgents } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
@@ -29,8 +29,6 @@ export async function fetchRaisedGrievances(): Promise<number> {
 
 /** The visit_type of a Follow Ups Completed visit (DA Visit's options); Advisories use ADVISORY_VISIT_TYPE. */
 export const FOLLOW_UP_VISIT_TYPE = "Follow-up";
-/** Pages of completed visits read for one count (500 each). */
-const MAX_VISIT_PAGES = 20;
 
 /**
  * Completed visits of `visitType` in the range: GET /visits?status=Completed&from&to&visit_type=. The backend does not
@@ -38,20 +36,12 @@ const MAX_VISIT_PAGES = 20;
  * pages hold only that type and the count is the same.
  */
 export async function countCompletedVisits(visitType: string, { from, to }: DateRange): Promise<number> {
-  let count = 0;
-  let start = 0;
-  for (let page = 0; page < MAX_VISIT_PAGES; page++) {
-    const { items, total } = await listVisits({ status: "Completed", from, to, visit_type: visitType, limit: 500, start });
-    count += items.filter((v) => v.visit_type === visitType).length;
-    start += items.length;
-    if (items.length === 0 || start >= total) break;
-  }
-  return count;
+  return (await listAllVisits({ status: "Completed", from, to, visit_type: visitType })).items.filter((v) => v.visit_type === visitType).length;
 }
 
 const FETCHERS: Record<KpiKey, ((range: DateRange) => Promise<number>) | null> = {
-  // GET /visits?status=Completed&from&to → meta.total
-  visitsCompleted: async ({ from, to }) => (await listVisits({ status: "Completed", from, to, limit: 1 })).total,
+  // GET /visits?status=Completed&from&to, every page counted (meta.total is only the page's size)
+  visitsCompleted: async ({ from, to }) => (await listAllVisits({ status: "Completed", from, to })).items.length,
   // GET /visits?status=Completed&visit_type=Follow-up, counted by visit_type
   followUpsCompleted: (range) => countCompletedVisits(FOLLOW_UP_VISIT_TYPE, range),
   // GET /visits?status=Completed&visit_type=Advisory, counted by visit_type

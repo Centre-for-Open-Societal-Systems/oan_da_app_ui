@@ -166,7 +166,8 @@ export function ProfileView() {
       {my && (
         <>
           <DaDemographicsSection editing={editing} profile={my.profile} onEdit={role === "Executive" ? undefined : startEditing} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
-          <ChangeRequestsSection refreshKey={attempt} daId={my.profile.da_id || undefined} cancelling={cancelling} onCancel={cancelRequest} />
+          {/* The Admin's profile has no "My change requests". */}
+          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} daId={my.profile.da_id || undefined} cancelling={cancelling} onCancel={cancelRequest} />}
           <DependentsSection members={my.profile.family_members ?? []} />
           <QualificationsSection qualifications={my.profile.qualifications ?? []} />
         </>

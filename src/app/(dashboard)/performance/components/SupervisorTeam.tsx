@@ -19,9 +19,6 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   FIGURES_STATUS_TONE,
-  TEAM_MEMBERS,
-  TEAM_SUMMARY,
-  WOREDA_SUMMARY,
   achievementTone,
   type TeamMemberRow,
 } from "@/features/performance";
@@ -71,8 +68,11 @@ function TeamRowMenu({ row, onRemind }: { row: TeamMemberRow; onRemind: () => vo
 
 // Supervisor's My Team: Tikimt figures status, half-year progress and waiting target discussions per agent.
 export function SupervisorTeam() {
-  const name = useAuthStore((s) => s.user?.name) ?? "Tadesse Alemu";
-  const [members, setMembers] = useState<TeamMemberRow[]>(TEAM_MEMBERS);
+  const name = useAuthStore((s) => s.user?.name) ?? "";
+  // No API for the team's monthly figures yet: the summary shows "—" instead of sample numbers.
+  const figuresMonth = "This month's";
+  // No API for the team's figures yet: the grid starts empty (no sample rows).
+  const [members, setMembers] = useState<TeamMemberRow[]>([]);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<TeamFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -93,20 +93,20 @@ export function SupervisorTeam() {
   const filterFields: FilterFieldConfig[] = [
     { key: "kebele", label: "Kebele", allLabel: "All Kebele", placeholder: "All Kebele", options: areaFilterOptions(members.map((m) => m.kebele), kebeleNames) },
     { key: "role", label: "Role", allLabel: "All Role", placeholder: "All Role", options: optionsOf(members.map((m) => m.role)) },
-    { key: "figures", label: TEAM_SUMMARY.figuresMonth, allLabel: `All ${TEAM_SUMMARY.figuresMonth}`, placeholder: `All ${TEAM_SUMMARY.figuresMonth}`, options: optionsOf(members.map((m) => m.figures)) },
+    { key: "figures", label: `${figuresMonth} figures`, allLabel: "All", placeholder: "All", options: optionsOf(members.map((m) => m.figures)) },
   ];
 
   const saveFigures = (row: TeamMemberRow) => {
     setMembers((prev) => prev.map((m) => (m.id === row.id ? { ...m, figures: "In · by you" } : m)));
-    setNotice(`Saved ${TEAM_SUMMARY.figuresMonth} figures for ${row.name}.`);
+    setNotice(`Saved ${figuresMonth.toLowerCase()} figures for ${row.name}.`);
     setEntering(null);
   };
 
   const stats = [
-    { label: `${TEAM_SUMMARY.figuresMonth} figures in`, value: `${TEAM_SUMMARY.figuresIn} of ${TEAM_SUMMARY.figuresTotal}`, note: TEAM_SUMMARY.figuresDue, tone: "text-ink" },
-    { label: "Team achievement", value: `${TEAM_SUMMARY.achievement}%`, note: TEAM_SUMMARY.cycle, tone: "text-brand-green" },
-    { label: "Discussions waiting", value: String(TEAM_SUMMARY.discussionsWaiting), note: `Oldest ${TEAM_SUMMARY.oldestWaitingDays} days`, tone: "text-orange-700" },
-    { label: "Entered by you this month", value: String(TEAM_SUMMARY.enteredByYou), note: "Agents without network", tone: "text-ink" },
+    { label: `${figuresMonth} figures in`, value: "—", note: "No data yet", tone: "text-ink" },
+    { label: "Team achievement", value: "—", note: "No data yet", tone: "text-brand-green" },
+    { label: "Discussions waiting", value: "—", note: "No data yet", tone: "text-orange-700" },
+    { label: "Entered by you this month", value: "—", note: "No data yet", tone: "text-ink" },
   ];
 
   return (
@@ -114,7 +114,7 @@ export function SupervisorTeam() {
       <PageHeader
         title="My Team"
         showDescription
-        description={`${name} · Woreda Supervisor · ${WOREDA_SUMMARY.woreda} · ${TEAM_SUMMARY.cycle}`}
+        description={[name, "Woreda Supervisor"].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button variant="outline" className="h-10 px-5 font-semibold" onClick={() => setReminder(true)}>
@@ -159,7 +159,7 @@ export function SupervisorTeam() {
                 <th className="px-4 py-3 font-semibold">Agent</th>
                 <th className="px-4 py-3 font-semibold">Kebele</th>
                 <th className="px-4 py-3 font-semibold">Role</th>
-                <th className="px-4 py-3 font-semibold">{TEAM_SUMMARY.figuresMonth} figures</th>
+                <th className="px-4 py-3 font-semibold">{figuresMonth} figures</th>
                 <th className="px-4 py-3 font-semibold">Half-year so far</th>
                 <th className="px-4 py-3 font-semibold">Discussions</th>
                 <th className="px-4 py-3 text-center font-semibold">Action</th>
@@ -168,7 +168,7 @@ export function SupervisorTeam() {
             <tbody className="text-[14px] text-slate-700">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6"><EmptyState title="No agents match the selected filters" hint="Clear a filter or try a different search." /></td>
+                  <td colSpan={8} className="px-4 py-6"><EmptyState title={members.length === 0 ? "No data yet" : "No agents match the selected filters"} hint={members.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try a different search."} /></td>
                 </tr>
               )}
               {pageRows.map((m) => {

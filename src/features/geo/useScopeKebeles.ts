@@ -65,14 +65,18 @@ export function useScopeAreaNames(level: AreaLevel): string[] {
 }
 
 /**
- * Filter options for an area column: `order` (useScopeAreaNames: the geo Master Data's areas), each with how many rows
- * hold it. An area no row holds is listed with 0.
+ * Filter options for an area column: `order` (useScopeAreaNames: the geo Master Data's areas) first, each with how many
+ * rows hold it (0 when none), then the areas the rows hold that `order` does not list, sorted. The second part keeps the
+ * filter usable when the Master Data list is empty (an Admin, Communications Officer or Super Admin has no area to read
+ * it under) or the rows name an area another way. Empty values and "—" are not offered.
  */
-export function areaFilterOptions(values: (string | null | undefined)[], order: string[], label?: (v: string) => string): { value: string; label: string; count: number }[] {
-  return order.map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
+export function areaFilterOptions(values: (string | null | undefined)[], order: readonly string[], label?: (v: string) => string): { value: string; label: string; count: number }[] {
+  const listed = new Set(order);
+  const extra = [...new Set(values.filter((v): v is string => !!v && v.trim() !== "" && v !== "—" && !listed.has(v)))].sort((a, b) => a.localeCompare(b));
+  return [...order, ...extra].map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
 }
 
-/** Filter options for an area column: the user's area from the geo Master Data only, with how many rows hold each. */
+/** Filter options for an area column: the user's area from the geo Master Data, then the rows' other areas (see areaFilterOptions). */
 export function useAreaFilterOptions(level: AreaLevel, values: (string | null | undefined)[]): { value: string; label: string; count: number }[] {
   const order = useScopeAreaNames(level);
   return areaFilterOptions(values, order);

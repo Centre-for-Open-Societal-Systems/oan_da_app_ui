@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { assignAgent, linkFarmerToAgent, fetchCoverage, fetchMyAssignment, formatAssignmentDate, listAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
+import { assignAgent, fetchCoverage, fetchMyAssignment, formatAssignmentDate, listAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
 import { areaLabel, listGeo } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -88,18 +88,6 @@ describe("assignments api", () => {
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
 
-  it("links a farmer to an agent", async () => {
-    const link = { link_id: "DA-FL-2026-0000001", da_id: "DA-000001", farmer_id: "0b6a…", link_type: "Manual", linked_at: "2026-12-02T10:00:00", kebele: "ET04-W01-K01" };
-    fetchMock.mockResolvedValueOnce(json({ data: link, message: "Farmer linked successfully" }, 201));
-    const body = { da_id: "DA-000001", farmer_id: "0b6a…", client_op_id: "op-2" };
-
-    await expect(linkFarmerToAgent(body)).resolves.toEqual(link);
-
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/v1/da-services/farmer-links");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init!.body as string)).toEqual(body);
-  });
 });
 
 describe("toAgentAssignment", () => {

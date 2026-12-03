@@ -22,7 +22,7 @@ import { CancelVisitModal, canActOnVisit, canCancel, canLogOutcome, canReschedul
 import { Banner } from "@/components/ui/Banner";
 import type { VisitRecord } from "@/features/visits";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
-import { useScopeAreaNames } from "@/features/geo";
+import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Date & time", "Agent", "Farmer", "Kebele", "Purpose", "Status"]);
 
@@ -94,7 +94,7 @@ export function VisitsTable() {
   const agentOptions = optionsOf(source.map((v) => v.agent));
   // Every Kebele of the user's own area from the geo Master Data (get_master_data), not the table's values.
   const kebeleNames = useScopeAreaNames("kebele");
-  const kebeleOptions = optionsOf(source.map((v) => v.kebele), kebeleNames);
+  const kebeleOptions = areaFilterOptions(source.map((v) => v.kebele), kebeleNames);
   const statuses = source.map(visitStatusLabel);
   const statusOptions = optionsOf(statuses, [...STATUS_ORDER.filter((s) => statuses.includes(s)), ...new Set(statuses.filter((s) => !STATUS_ORDER.includes(s)))]);
   const filterFields: FilterFieldConfig[] = [

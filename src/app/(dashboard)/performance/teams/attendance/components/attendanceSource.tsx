@@ -25,6 +25,7 @@ export function toAttendanceAgent(a: ApiAgent): AttendanceAgent {
     initials: initialsOf(name),
     phone: a.phone ?? "",
     areas: { region: a.region ?? null, zone: a.zone ?? null, woreda: a.woreda ?? null, kebele: a.kebele ?? null },
+    areaNames: { region: a.region_name ?? null, zone: a.zone_name ?? null, woreda: a.woreda_name ?? null, kebele: a.kebele_name ?? null },
   };
 }
 
@@ -101,8 +102,9 @@ function useDays(agents: AttendanceAgent[], from: string, to: string, areas: Par
 
 export interface TeamAttendance {
   source: AttendanceSource;
-  /** The whole team, before the area filters (for counts). */
+  /** The whole team, before the area filters (for counts and the filters' options). */
   teamSize: number;
+  team: AttendanceAgent[];
   /** The team or its days are still loading. */
   loading: boolean;
   error: string | null;
@@ -123,11 +125,14 @@ export function useTeamAttendance(from: string, to: string, filters: AreaFilters
   return {
     source,
     teamSize: team?.agents.length ?? 0,
+    team: team?.agents ?? NO_AGENTS,
     loading: !team || (agents.length > 0 && !days),
     error: team?.error ?? null,
     failed,
   };
 }
+
+const NO_AGENTS: AttendanceAgent[] = [];
 
 const AttendanceSourceContext = createContext<AttendanceSource>(EMPTY_SOURCE);
 

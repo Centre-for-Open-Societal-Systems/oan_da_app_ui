@@ -128,7 +128,7 @@ const OWNERS: Record<string, string | string[]> = {
   "/performance/teams": ["/agents", "/my-teams"],
 };
 // Routes that are a tab of another module's strip (see ModuleStrip) — their parent stays active over their own item.
-const TAB_PARENTS: Record<string, string> = { "/registry-sync": "/agents" };
+const TAB_PARENTS: Record<string, string> = {};
 
 export function Sidebar() {
   const { isOpen, isMobileOpen, closeMobile } = useSidebar();

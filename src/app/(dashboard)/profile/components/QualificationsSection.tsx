@@ -5,7 +5,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { CertificateDocuments, type Certificate } from "@/features/farmers";
-import { describeProfileError, fetchProfileDocument, type ProfileQualification } from "@/features/profile";
+import { describeProfileError, fetchProfileDocument, profileCertificates, type ProfileQualification } from "@/features/profile";
 import { UploadCertificateModal } from "./UploadCertificateModal";
 
 interface Props {
@@ -13,23 +13,11 @@ interface Props {
   qualifications?: ProfileQualification[];
 }
 
-/** The certificates of the education records as list rows; the id is the registry document_id. */
-function certificatesOf(qualifications: ProfileQualification[]): Certificate[] {
-  return qualifications.flatMap((q) =>
-    (q.certificates ?? []).map((c) => ({
-      id: c.document_id,
-      title: c.name || "Certificate",
-      status: "verified" as const,
-      issuer: [q.education_level_label || q.education_level, q.passout_year ? `passed ${q.passout_year}` : null, q.is_main ? "main record" : null].filter(Boolean).join(" · ") || "DA Registry",
-    })),
-  );
-}
-
 // The education records and their certificates as the registry holds them; education level and specialisation are
 // changed from "Edit profile" (a Qualifications change request). A certificate's file link is asked for on every
 // View (GET /profile/documents/{document_id}) because it lives only about an hour.
 export function QualificationsSection({ qualifications = [] }: Props) {
-  const registryCertificates = useMemo(() => certificatesOf(qualifications), [qualifications]);
+  const registryCertificates = useMemo(() => profileCertificates(qualifications), [qualifications]);
   // Files picked here stay on this page only: there is no upload API for the user's own record yet.
   const [uploaded, setUploaded] = useState<Certificate[]>([]);
   const [isUploading, setIsUploading] = useState(false);

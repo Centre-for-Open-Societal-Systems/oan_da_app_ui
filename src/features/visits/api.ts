@@ -1,5 +1,6 @@
 import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
+import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
 import type { PlannerStatus, VisitRecord, VisitStatus } from "./types";
 
@@ -26,8 +27,11 @@ export interface ApiVisit {
   farmer_name?: string | null;
   visit_type: string;
   purpose: string | null;
-  /** "2026-10-16T10:30:00", server local time. */
-  scheduled_at: string;
+  /** "2026-10-16T10:30:00", server local time. Empty on a visit that was never scheduled (unplanned / ODK-reported). */
+  scheduled_at: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  modified?: string | null;
   duration_min: number;
   /** High / Medium / Low, as planned. */
   priority?: string | null;
@@ -77,15 +81,59 @@ export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[
 }
 
 /**
- * The latest `limit` visits of a query, newest scheduled first. GET /visits takes no sort order and lists the
- * earliest scheduled first, so when there are more than `limit` the newest are on the last page: that page is read
- * instead (one more request, only then).
+ * Visits for the Visits table. A picked day (`q.date`) is that day's schedule, earliest time first. Without one it is
+ * the `limit` most recently planned visits, newest first, by visit id (DA-VIS-2026-0000123), which the backend hands
+ * out in the order visits are planned (the scheduled time breaks a tie). GET /visits takes no sort order, so every
+ * page is read and ordered here.
  */
-export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number }> {
-  let page = await listVisits({ ...q, limit });
-  if (page.total > page.items.length) page = await listVisits({ ...q, limit, start: Math.max(0, page.total - limit) });
-  return { items: newestFirst(page.items, (v) => v.scheduled_at), total: page.total };
+export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number; capped: boolean }> {
+  const { items: read, capped } = await listAllVisits(q);
+  const all = q.date
+    ? [...read].sort((a, b) => (visitTime(a) ?? "").localeCompare(visitTime(b) ?? ""))
+    : newestFirst(newestFirst(read, visitTime), (v) => v.name);
+  return { items: all.slice(0, limit), total: all.length, capped };
 }
+
+/** Rows per page when every visit is read, the API's maximum. */
+const VISIT_PAGE = 500;
+/** Pages read at most for one list (10,000 visits). */
+const MAX_VISIT_PAGES = 20;
+
+/** Every visit of a query, and whether the read stopped at MAX_VISIT_PAGES (so counts from it are a lower bound). */
+export interface AllVisits {
+  items: ApiVisit[];
+  capped: boolean;
+}
+
+// Reads in flight, by user and query: the table and the tiles mount together and share one read. Nothing is kept once
+// it settles, so a later read (after an action, or by another user) is fresh.
+const inFlight = new Map<string, Promise<AllVisits>>();
+
+/**
+ * Every visit matching `q`, read page by page. GET /visits sends meta.total as the size of the page, not of the whole
+ * list, so the pages are read until a short one, at most MAX_VISIT_PAGES.
+ */
+export function listAllVisits(q: Omit<VisitQuery, "limit" | "start"> = {}): Promise<AllVisits> {
+  const key = JSON.stringify([useAuthStore.getState().user?.id ?? "", q]);
+  let read = inFlight.get(key);
+  if (!read) {
+    read = (async () => {
+      const items: ApiVisit[] = [];
+      for (let page = 0; page < MAX_VISIT_PAGES; page++) {
+        const { items: rows } = await listVisits({ ...q, limit: VISIT_PAGE, start: items.length });
+        items.push(...rows);
+        if (rows.length < VISIT_PAGE) return { items, capped: false };
+      }
+      return { items, capped: true };
+    })().finally(() => inFlight.delete(key));
+    inFlight.set(key, read);
+  }
+  return read;
+}
+
+/** When a visit happens: scheduled, else started, completed or last changed (a visit that was never scheduled). */
+export const visitTime = (v: Pick<ApiVisit, "scheduled_at" | "started_at" | "completed_at" | "modified">): string | null =>
+  v.scheduled_at || v.started_at || v.completed_at || v.modified || null;
 
 const UI_STATUSES: readonly VisitStatus[] = ["Confirmed", "Planned", "Completed", "Missed"];
 
@@ -94,11 +142,13 @@ export const visitFarmerLabel = (v: { farmer_id: string; farmer_name?: string | 
 
 /** An API visit in the table's shape. The table shows physical_status; `status` keeps the backend's ui_status grouping. */
 export function toVisitRecord(v: ApiVisit): VisitRecord {
-  const at = new Date(v.scheduled_at);
+  // A visit that was never scheduled shows when it started / completed instead, rather than breaking the list.
+  const when = visitTime(v);
+  const at = when ? new Date(when.replace(" ", "T")) : null;
   return {
     id: v.name,
-    date: at.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }),
-    time: v.scheduled_at.slice(11, 16),
+    date: at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }) : "—",
+    time: when ? when.slice(11, 16) : "",
     agent: v.da_name?.trim() || v.da_id,
     daId: v.da_id,
     ownerUser: v.user ?? undefined,
@@ -112,7 +162,7 @@ export function toVisitRecord(v: ApiVisit): VisitRecord {
     durationMin: v.duration_min,
     assignedBy: v.assigned_by ?? undefined,
     physicalStatus: v.physical_status,
-    scheduledDate: v.scheduled_at.slice(0, 10),
+    scheduledDate: when ? when.slice(0, 10) : undefined,
     visitType: v.visit_type || undefined,
   };
 }
@@ -312,4 +362,38 @@ export async function fetchActivityReport(week?: string): Promise<ActivityReport
   const query = week ? `?${new URLSearchParams({ week })}` : "";
   const res = await authRequest<{ data: ActivityReportData }>(`/da-services/reports/activity${query}`);
   return res.data;
+}
+
+/** The Visits page tiles, from the visits the caller may see (the same list as the table). */
+export interface VisitTiles {
+  plannedThisWeek: number;
+  completed: number;
+  missed: number;
+  /** Completed on or before the scheduled day, of the completed visits that were scheduled; "—" without any. */
+  onTimeRate: string;
+}
+
+const OPEN_STATES = ["Planned", "Confirmed"];
+const DONE_STATE = "Physical Visit Complete";
+
+/**
+ * Planned this week: open (Planned / Confirmed) visits scheduled Monday to Sunday of this week. Completed: physical
+ * visit complete. Missed / rescheduled: Missed or Rescheduled. On-time rate: completed visits finished on or before
+ * their scheduled day.
+ */
+export function visitTiles(visits: ApiVisit[], now = new Date()): VisitTiles {
+  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  const [from, to] = [day(monday), day(sunday)];
+  const scheduledDay = (v: ApiVisit) => v.scheduled_at?.slice(0, 10) ?? "";
+  const done = visits.filter((v) => v.physical_status === DONE_STATE);
+  const timed = done.filter((v) => v.scheduled_at && v.completed_at);
+  const onTime = timed.filter((v) => v.completed_at!.slice(0, 10) <= scheduledDay(v)).length;
+  return {
+    plannedThisWeek: visits.filter((v) => OPEN_STATES.includes(v.physical_status) && scheduledDay(v) >= from && scheduledDay(v) <= to).length,
+    completed: done.length,
+    missed: visits.filter((v) => v.physical_status === "Missed" || v.physical_status === "Rescheduled").length,
+    onTimeRate: timed.length ? `${Math.round((onTime / timed.length) * 100)}%` : "—",
+  };
 }

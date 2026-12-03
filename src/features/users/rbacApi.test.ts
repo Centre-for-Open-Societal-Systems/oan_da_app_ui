@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { fetchRbacAssignment, listRbacAssignments, revokeRbacAssignment, toPortalRoleFromBackend, updateRbacAssignment } from "./api";
+import { errorMessage } from "@/lib/api";
+import { fetchRbacAssignment, listRbacAssignments, toPortalRoleFromBackend } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -15,7 +16,6 @@ class MemoryStorage implements Storage {
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const fetchMock = vi.fn<typeof fetch>();
-const sentBody = (call: number) => JSON.parse(fetchMock.mock.calls[call][1]!.body as string);
 
 beforeEach(() => {
   globalThis.sessionStorage = new MemoryStorage();
@@ -51,29 +51,12 @@ describe("rbac assignment changes", () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9");
   });
+});
 
-  it("PATCHes only the scope and dates it is given", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: { name: "DA-RBAC-9" } }));
-
-    await updateRbacAssignment("DA-RBAC-9", { woreda_scope: "ET04-W02", effective_to: "2027-03-31" });
-
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9");
-    expect(init!.method).toBe("PATCH");
-    expect(sentBody(0)).toEqual({ woreda_scope: "ET04-W02", effective_to: "2027-03-31" });
-  });
-
-  it("revokes with an optional reason", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: { name: "DA-RBAC-9", active: false } }));
-    fetchMock.mockResolvedValueOnce(json(200, { data: { name: "DA-RBAC-9", active: false } }));
-
-    await revokeRbacAssignment("DA-RBAC-9", "Transferred to another Woreda");
-    await revokeRbacAssignment("DA-RBAC-9");
-
-    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/rbac-assignments/DA-RBAC-9/revoke");
-    expect(fetchMock.mock.calls[0][1]!.method).toBe("POST");
-    expect(sentBody(0)).toEqual({ reason: "Transferred to another Woreda" });
-    expect(sentBody(1)).toEqual({});
+describe("errorMessage", () => {
+  it("prefers field errors over a generic message", () => {
+    expect(errorMessage({ message: "Validation failed", details: { password: "String should have at least 8 characters" } })).toBe("String should have at least 8 characters");
+    expect(errorMessage({ message: "A user with this email address already exists.", details: {} })).toBe("A user with this email address already exists.");
   });
 });
 

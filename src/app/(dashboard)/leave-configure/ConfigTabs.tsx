@@ -15,7 +15,7 @@ import { matchesQuery } from "@/lib/search";
 import { Icon } from "../lifecycle/components/shared";
 import { HelpDot, has, optionsOf } from "../leave-admin/shared";
 import {
-  AGENTS, ANNUAL_BASE, ASSIGN_COUNT, CHAINS, LEAVE_YEAR_OPTIONS, allowanceOf, effectLabel, overrideChange, serviceLabel,
+  ANNUAL_BASE, CHAINS, LEAVE_YEAR_OPTIONS, allowanceOf, effectLabel, overrideChange, serviceLabel,
   type AgentRow, type ChainRow, type LeaveTypeRow, type OverrideRow, type RuleRow,
 } from "./data";
 import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
@@ -23,6 +23,8 @@ import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
 const PENCIL = "M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z";
 const CHECK_CIRCLE = "M12 22a10 10 0 100-20 10 10 0 000 20zM8 12l3 3 5-6";
 const CHEVRON = "M9 6l6 6-6 6";
+
+const NO_AGENTS: AgentRow[] = [];
 
 function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -100,19 +102,24 @@ export function LeaveTypesTab({ rows, onAdd, onEdit }: { rows: LeaveTypeRow[]; o
 
 type RuleKey = "type" | "condition" | "when" | "scope";
 
+// No agents API for leave yet: the card says so instead of showing sample agents.
 function TryOnAgent() {
-  const [agentId, setAgentId] = useState(AGENTS[0].id);
-  const agent = AGENTS.find((a) => a.id === agentId)!;
-  const a = allowanceOf(agent);
+  const agents = NO_AGENTS;
+  const [agentId, setAgentId] = useState("");
+  const agent = agents.find((a) => a.id === agentId) ?? agents[0];
+  const a = agent ? allowanceOf(agent) : null;
   return (
     <Card className="p-0">
       <div className="flex items-center gap-2 border-b border-line-soft px-5 py-4">
         <h3 className="text-[17px] font-bold text-ink">Try it on an agent</h3>
         <HelpDot title="Try it on an agent" text="Pick an agent to see how the current rules work out their annual leave." />
       </div>
+      {!agent || !a ? (
+        <p className="px-5 py-6 text-[13.5px] text-ink-soft">No agents yet. They appear here once the API is connected.</p>
+      ) : (
       <div className="flex flex-col gap-3 px-5 py-4">
-        <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} className="h-10">
-          {AGENTS.slice(0, 6).map((x) => <option key={x.id} value={x.id}>{`${x.name} · ${x.kebele}`}</option>)}
+        <Select value={agent.id} onChange={(e) => setAgentId(e.target.value)} className="h-10">
+          {agents.slice(0, 6).map((x) => <option key={x.id} value={x.id}>{`${x.name} · ${x.kebele}`}</option>)}
         </Select>
         <dl className="flex flex-col gap-3 text-[13.5px] text-ink-soft">
           <div className="flex justify-between"><dt>Annual leave base</dt><dd className="font-semibold text-ink">{ANNUAL_BASE}</dd></div>
@@ -121,6 +128,7 @@ function TryOnAgent() {
           <div className="flex justify-between text-[14px] font-semibold text-ink"><dt>Allowance this year</dt><dd className="text-brand-green">{a.days} days</dd></div>
         </dl>
       </div>
+      )}
     </Card>
   );
 }
@@ -275,11 +283,13 @@ type AgentKey = "name" | "kebele" | "designation";
 export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign: () => void }) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(() => emptyFilters<AgentKey>(["name", "kebele", "designation"]));
+  // No API for the agents' leave allowances yet: the grid stays empty (no sample rows).
+  const agents: AgentRow[] = NO_AGENTS;
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
   const kebeleNames = useScopeAreaNames("kebele");
-  const options = { name: optionsOf(AGENTS.map((a) => a.name)), kebele: areaFilterOptions(AGENTS.map((a) => a.kebele), kebeleNames), designation: optionsOf(AGENTS.map((a) => a.designation)) };
+  const options = { name: optionsOf(agents.map((a) => a.name)), kebele: areaFilterOptions(agents.map((a) => a.kebele), kebeleNames), designation: optionsOf(agents.map((a) => a.designation)) };
   const fields: FilterFieldConfig[] = [
     { key: "name", label: "Agent", allLabel: "All Agents", placeholder: "All Agents", options: options.name },
     { key: "kebele", label: "Kebele", allLabel: "All Kebeles", placeholder: "All Kebeles", options: options.kebele },
@@ -288,7 +298,7 @@ export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign:
   const header = (key: AgentKey, label: string, all: string) => (
     <FilterDropdown label={label} allLabel={all} options={options[key]} selected={filters[key]} onApply={(next) => setFilters((p) => ({ ...p, [key]: next }))} />
   );
-  const shown = AGENTS.filter((a) => has(filters.name, a.name) && has(filters.kebele, a.kebele) && has(filters.designation, a.designation) && matchesQuery(query, a.name, a.kebele, a.designation));
+  const shown = agents.filter((a) => has(filters.name, a.name) && has(filters.kebele, a.kebele) && has(filters.designation, a.designation) && matchesQuery(query, a.name, a.kebele, a.designation));
 
   const columns: Column<AgentRow>[] = [
     { key: "name", header: header("name", "Agent", "All Agents"), cell: (a) => <span className="font-semibold text-ink">{a.name}</span> },
@@ -309,9 +319,9 @@ export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign:
 
   return (
     <div className="flex flex-col gap-4">
-      {assigned && <Banner tone="success" title={`Policy assigned to ${ASSIGN_COUNT} agents`}>Their allowances are being worked out from the rules.</Banner>}
-      <TableCard title="All Agents" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAssign}>Assign policy to {ASSIGN_COUNT} agents</Button>}>
-        <DataTable columns={columns} rows={shown} rowKey={(a) => a.id} itemLabel="agents" minWidth="840px" emptyTitle="No agents match these filters" emptyHint="Clear a filter or search for another agent." />
+      {assigned && <Banner tone="success" title={`Policy assigned to ${agents.length} agents`}>Their allowances are being worked out from the rules.</Banner>}
+      <TableCard title="All Agents" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAssign} disabled={agents.length === 0}>Assign policy to {agents.length} agents</Button>}>
+        <DataTable columns={columns} rows={shown} rowKey={(a) => a.id} itemLabel="agents" minWidth="840px" emptyTitle={agents.length === 0 ? "No data yet" : "No agents match these filters"} emptyHint={agents.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or search for another agent."} />
         <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ name: next.name ?? new Set(), kebele: next.kebele ?? new Set(), designation: next.designation ?? new Set() })} />
       </TableCard>
       <Banner tone="success">Allowances are recalculated each Hamle 1 and whenever a rule changes. Agents see how their days were worked out.</Banner>

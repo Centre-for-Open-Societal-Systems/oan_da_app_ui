@@ -22,6 +22,8 @@ export interface AttendanceAgent {
   phone: string;
   /** The DA's posting as geo Master Data codes, for the area filters. */
   areas?: { region: string | null; zone: string | null; woreda: string | null; kebele: string | null };
+  /** The same areas by name, for filter labels. */
+  areaNames?: { region: string | null; zone: string | null; woreda: string | null; kebele: string | null };
 }
 
 export interface TodayAttendanceRecord {

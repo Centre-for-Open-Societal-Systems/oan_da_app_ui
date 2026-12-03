@@ -422,40 +422,21 @@ export interface AgentPerformanceRow {
   tier: TierCode;
 }
 
-export const AGENT_PERFORMANCE: AgentPerformanceRow[] = [
-  { id: "p1", daId: "DA-OR-0412", name: "Almaz W.", kebele: "Kebele 05", visits: 18, quality: 94, training: 100, status: "On track", tier: "T1" },
-  { id: "p2", daId: "DA-OR-0418", name: "Bekele N.", kebele: "Kebele 12", visits: 15, quality: 82, training: 92, status: "On track", tier: "T2" },
-  { id: "p3", daId: "DA-OR-0431", name: "Chaltu D.", kebele: "Kebele 07", visits: 11, quality: 88, training: 84, status: "Check in", tier: "T2" },
-  { id: "p4", daId: "DA-OR-0447", name: "Dawit G.", kebele: "Kebele 09", visits: 9, quality: 71, training: 76, status: "Needs support", tier: "T3" },
-  { id: "p5", daId: "DA-OR-0452", name: "Hana T.", kebele: "Chefe", visits: 20, quality: 96, training: 100, status: "On track", tier: "T1" },
-  { id: "p6", daId: "DA-OR-0463", name: "Kedir A.", kebele: "Kebele 01", visits: 16, quality: 79, training: 88, status: "On track", tier: "T2" },
-  { id: "p7", daId: "DA-OR-0470", name: "Lensa M.", kebele: "Kebele 07", visits: 12, quality: 66, training: 82, status: "Check in", tier: "T3" },
-  { id: "p8", daId: "DA-OR-0488", name: "Mulugeta F.", kebele: "Kebele 09", visits: 17, quality: 85, training: 95, status: "On track", tier: "T2" },
-  { id: "p9", daId: "DA-OR-0491", name: "Selam K.", kebele: "Chefe", visits: 19, quality: 91, training: 100, status: "On track", tier: "T1" },
-  { id: "p10", daId: "DA-OR-0503", name: "Yared B.", kebele: "Kebele 12", visits: 7, quality: 55, training: 52, status: "Needs support", tier: "T4" },
-];
 
 export const TOTAL_DA_IDENTIFIERS = 8412;
 
-const optionsFor = (pick: (row: AgentPerformanceRow) => string): FilterOption[] => {
-  const counts = new Map<string, number>();
-  AGENT_PERFORMANCE.forEach((row) => counts.set(pick(row), (counts.get(pick(row)) ?? 0) + 1));
-  return [...counts].map(([value, count]) => ({ value, label: value, count }));
-};
-
-export const PERFORMANCE_AGENT_OPTIONS = optionsFor((r) => r.name);
-export const PERFORMANCE_STATUS_OPTIONS = optionsFor((r) => r.status);
 export const PERFORMANCE_TIER_OPTIONS: FilterOption[] = PERFORMANCE_TIERS.map((t) => ({
   value: t.code,
   label: `${t.code} · ${t.name}`,
-  count: AGENT_PERFORMANCE.filter((r) => r.tier === t.code).length,
+  count: 0,
 }));
 
+// Agent and status options come from the rows the page has (none until the agent performance API exists).
 export const PERFORMANCE_FILTER_FIELDS: FilterFieldConfig[] = [
-  { key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agents", options: PERFORMANCE_AGENT_OPTIONS },
+  { key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agents", options: [] },
   // Filled in by the component from the geo Master Data (useAreaFilterOptions).
   { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: [] },
-  { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: PERFORMANCE_STATUS_OPTIONS },
+  { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: [] },
   { key: "tier", label: "Tier", allLabel: "All tiers", placeholder: "All Tiers", options: PERFORMANCE_TIER_OPTIONS },
 ];
 

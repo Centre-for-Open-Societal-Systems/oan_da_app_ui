@@ -5,13 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, linkFarmer, listFarmers } from "@/features/farmers";
 import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
-import { StatCard } from "@/components/ui/StatCard";
 import { Banner } from "@/components/ui/Banner";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -27,7 +26,6 @@ import {
   AGENT_STATUS_TONE,
   ASSIGNMENT_TONE,
   assignAgent,
-  linkFarmerToAgent,
   fetchMyAssignment,
   listAssignments,
   newClientOpId,
@@ -36,9 +34,8 @@ import {
   type AssignmentSummary,
   type AssociationMode,
 } from "@/features/assignments";
-import { AreaPicker, areaCodesOf, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
+import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
 
-const icon = (d: string) => <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
 
 const STATUSES = ["Active", "Unassigned", "On-leave", "Separated"];
 const ASSIGNMENT_STATES = ["Proposed", "Validated", "Flagged", "Effective", "Superseded"];
@@ -146,7 +143,6 @@ export function AssignmentsWorkspace() {
     () => (list?.data?.rows ?? []).map((r) => ({ ...r, woreda: (r.woredaCode && woredaNames[r.woredaCode]) || r.woreda })),
     [list, woredaNames],
   );
-  const summary = list?.data?.summary ?? null;
   const listError = loading ? null : (list?.error ?? null);
 
   const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => pruneKebeles({ ...prev, [key]: next }));
@@ -162,12 +158,12 @@ export function AssignmentsWorkspace() {
     return [...new Set([...kebeles, NO_KEBELE])];
   };
   const pruneKebeles = (next: AgentFilters): AgentFilters => {
-    const allowed = new Set(kebelesFor(next.woreda));
+    const allowed = new Set([...kebelesFor(next.woreda), ...rows.filter((r) => has(next.woreda, r.woreda)).map((r) => r.kebele ?? NO_KEBELE)]);
     return { ...next, kebele: new Set([...next.kebele].filter((k) => allowed.has(k))) };
   };
 
-  const woredaOptions = optionsOf(rows.map((r) => r.woreda), woredaNameList);
-  const kebeleOptions = optionsOf(
+  const woredaOptions = areaFilterOptions(rows.map((r) => r.woreda), woredaNameList);
+  const kebeleOptions = areaFilterOptions(
     rows.filter((r) => has(filters.woreda, r.woreda)).map((r) => r.kebele ?? NO_KEBELE),
     kebelesFor(filters.woreda),
     (k) => (k === NO_KEBELE ? "No kebele yet" : k),
@@ -192,11 +188,6 @@ export function AssignmentsWorkspace() {
     );
   }, [rows, query, filters]);
 
-  const mine = isDA ? rows[0] : undefined;
-  const kebelesCovered = new Set(rows.filter((r) => r.kebele).map((r) => r.kebele)).size;
-  const unassigned = summary?.unassigned ?? rows.filter((r) => r.status === "Unassigned").length;
-  const assigned = rows.filter((r) => r.farmers > 0);
-  const avgLoad = Math.round(assigned.reduce((s, r) => s + r.farmers, 0) / Math.max(1, assigned.length));
 
   const openForm = (next: Omit<Draft, "opId">) => {
     setSaveError(null);
@@ -259,7 +250,7 @@ export function AssignmentsWorkspace() {
     setSaving(true);
     setSaveError(null);
     try {
-      const link = await linkFarmerToAgent({ da_id: draft.daId, farmer_id: draft.farmerId, client_op_id: draft.opId });
+      const link = await linkFarmer(draft.daId, draft.farmerId, draft.opId);
       setOutcome({
         tone: "success",
         title: `${farmerName} assigned to ${draftAgent.agent}.`,
@@ -388,22 +379,6 @@ export function AssignmentsWorkspace() {
           )
         }
       />
-
-      {isDA ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="My kebele" value={mine?.kebele ?? "—"} hint={mine ? `${mine.woreda} woreda` : "Not assigned yet"} accent="border-l-brand-green" tile="bg-brand-tint text-brand-green" icon={icon("M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0zM12 13a3 3 0 100-6 3 3 0 000 6z")} />
-          <StatCard label="Linked farmers" value={(mine?.farmers ?? 0).toLocaleString()} hint={mine && mine.farmers === 0 ? "No farmer assigned" : undefined} accent="border-l-blue-600" tile="bg-blue-50 text-blue-600" icon={icon("M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8z")} />
-          <StatCard label="Effective since" value={mine?.effectiveDate ?? "—"} accent="border-l-amber-600" tile="bg-warning-wash text-amber-600" icon={icon("M8 3v4M16 3v4M3 10h18M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z")} />
-          <StatCard label="Assigned by" value={mine?.assignedBy ?? "—"} hint="Woreda supervisor" accent="border-l-violet-600" tile="bg-violet-50 text-violet-600" icon={icon("M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM17 11l2 2 4-4")} />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Agents" value={String(summary?.agents ?? rows.length)} accent="border-l-brand-green" tile="bg-brand-tint text-brand-green" icon={icon("M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8z")} />
-          <StatCard label="Kebeles covered" value={String(kebelesCovered)} accent="border-l-blue-600" tile="bg-blue-50 text-blue-600" icon={icon("M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0zM12 13a3 3 0 100-6 3 3 0 000 6z")} />
-          <StatCard label="Unassigned" value={String(unassigned)} accent="border-l-amber-600" tile="bg-warning-wash text-amber-600" icon={icon("M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 11l-4 4M18 11l4 4")} />
-          <StatCard label="Average load" value={avgLoad.toLocaleString()} hint="farmers per assigned agent" accent="border-l-violet-600" tile="bg-violet-50 text-violet-600" icon={icon("M18 20V10M12 20V4M6 20v-6")} />
-        </div>
-      )}
 
       {outcome && <Banner tone={outcome.tone} title={outcome.title} onDismiss={() => setOutcome(null)}>{outcome.body}</Banner>}
       {listError && <Banner tone="error" title={isDA ? "Could not load your assignment" : "Could not load assignments"}>{listError}</Banner>}

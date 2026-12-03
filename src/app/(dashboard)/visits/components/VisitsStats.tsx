@@ -1,20 +1,45 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuthStore } from "@/store/useAuthStore";
-import { VISIT_STATS, supervisorVisitsFor, visitStatsFor } from "@/features/visits";
+import { listAllVisits, visitTiles, type VisitTiles } from "@/features/visits";
 
+// The Visits page tiles, from GET /visits: the same visits the table reads (a DA's own by DA-ID, an officer's scope).
 export function VisitsStats() {
-  // A DA's figures cover only the visits their supervisor assigned to them.
   const isDA = useAuthStore((s) => s.role === "DA");
-  const daName = useAuthStore((s) => s.user?.name ?? "");
-  const stats = isDA ? visitStatsFor(supervisorVisitsFor(daName)) : VISIT_STATS;
+  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const daFilter = (isDA ? ownDaId : null) ?? undefined;
+  const [tiles, setTiles] = useState<{ key: string; value: VisitTiles | null; capped: boolean } | null>(null);
+  const key = daFilter ?? "";
+
+  useEffect(() => {
+    let live = true;
+    listAllVisits({ da_id: daFilter }).then(
+      ({ items, capped }) => live && setTiles({ key, value: visitTiles(items), capped }),
+      () => live && setTiles({ key, value: null, capped: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [daFilter, key]);
+
+  // "…" while loading, "—" when the visits could not be read, "N+" when there were more visits than were read.
+  const ready = tiles?.key === key ? tiles.value : undefined;
+  const plus = tiles?.key === key && tiles.capped ? "+" : "";
+  const show = (n: number | undefined) => (ready === undefined ? "…" : ready === null ? "—" : `${n?.toLocaleString()}${plus}`);
+  const stats = {
+    plannedThisWeek: show(ready?.plannedThisWeek),
+    completed: show(ready?.completed),
+    missed: show(ready?.missed),
+    onTimeRate: ready === undefined ? "…" : ready === null ? "—" : ready.onTimeRate,
+  };
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
       <StatCard
         label="Planned this week"
-        value={String(stats.plannedThisWeek)}
+        value={stats.plannedThisWeek}
         accent="border-l-blue-600"
         tile="bg-info-tint text-blue-600"
         icon={
@@ -26,7 +51,7 @@ export function VisitsStats() {
       />
       <StatCard
         label="Completed"
-        value={String(stats.completed)}
+        value={stats.completed}
         accent="border-l-brand-green"
         tile="bg-brand-tint text-brand-green"
         valueClassName="text-brand-green"
@@ -39,7 +64,7 @@ export function VisitsStats() {
       />
       <StatCard
         label="Missed / rescheduled"
-        value={String(stats.missed)}
+        value={stats.missed}
         accent="border-l-danger"
         tile="bg-danger-tint text-danger"
         valueClassName="text-orange-700"
