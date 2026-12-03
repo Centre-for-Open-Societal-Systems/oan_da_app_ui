@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "./Checkbox";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export interface FilterOption {
   value: string;
   label: string;
-  count: number;
+  /** Rows that hold this value; left out when the list is filtered on the server and the number is not known. */
+  count?: number;
 }
 
 interface FilterDropdownProps {
@@ -24,6 +26,8 @@ interface FilterDropdownProps {
   variant?: "header" | "select";
   /** Text shown in the select-box trigger when nothing is selected. */
   placeholder?: string;
+  /** Shown in place of the options when there are none, e.g. "Choose a Woreda first". */
+  emptyText?: string;
   id?: string;
 }
 
@@ -49,6 +53,7 @@ export function FilterDropdown({
   onApply,
   variant = "header",
   placeholder = "All",
+  emptyText = "Nothing to choose from yet",
   id,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -58,7 +63,8 @@ export function FilterDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  const totalCount = options.reduce((sum, o) => sum + o.count, 0);
+  const hasCounts = options.some((o) => o.count !== undefined);
+  const totalCount = options.reduce((sum, o) => sum + (o.count ?? 0), 0);
   const allSelected = draft.size === 0;
   const isDirty = !setsEqual(draft, selected);
   const isActive = selected.size > 0;
@@ -89,41 +95,16 @@ export function FilterDropdown({
     );
   }, [isOpen, variant]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const close = () => setIsOpen(false);
-    // Scrolling the option list itself must not close the panel; any other scroll would detach it from the trigger.
-    const onScroll = (e: Event) => {
-      if (panelRef.current?.contains(e.target as Node)) return;
-      close();
-    };
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      close();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [isOpen]);
+  // Scrolling the option list itself does not close the panel; any other scroll would detach it from the trigger.
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: panelRef });
 
   const toggleOption = (value: string) =>
     setDraft((prev) => {
       const next = new Set(prev);
       if (next.has(value)) next.delete(value);
       else next.add(value);
-      // Selecting every option is the same as "all".
-      return next.size === options.length ? new Set() : next;
+      // Selecting every option (of several) is the same as "all"; a lone option stays picked.
+      return options.length > 1 && next.size === options.length ? new Set() : next;
     });
 
   const apply = () => {
@@ -219,14 +200,16 @@ export function FilterDropdown({
                   </svg>
                 )}
               </span>
-              <span
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[13px] font-semibold",
-                  allSelected ? "bg-emerald-100 text-brand-green" : "bg-line-soft text-slate-600",
-                )}
-              >
-                {totalCount.toLocaleString()}
-              </span>
+              {hasCounts && (
+                <span
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[13px] font-semibold",
+                    allSelected ? "bg-emerald-100 text-brand-green" : "bg-line-soft text-slate-600",
+                  )}
+                >
+                  {totalCount.toLocaleString()}
+                </span>
+              )}
             </label>
 
             <div className="shrink-0 border-b border-line px-3 py-2.5">
@@ -248,7 +231,7 @@ export function FilterDropdown({
             </div>
 
             <ul className="max-h-[240px] min-h-0 overflow-y-auto overscroll-contain green-scrollbar">
-              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">No matches for “{query.trim()}”</li>}
+              {visibleOptions.length === 0 && <li className="px-4 py-4 text-center text-[13px] text-muted">{q ? `No matches for “${query.trim()}”` : emptyText}</li>}
               {visibleOptions.map((option) => {
                 const checked = draft.has(option.value);
                 return (
@@ -256,9 +239,11 @@ export function FilterDropdown({
                     <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface">
                       <Checkbox checked={checked} onChange={() => toggleOption(option.value)} aria-label={option.label} />
                       <span className="flex-1 text-ink">{option.label}</span>
-                      <span className="rounded-md bg-line-soft px-2 py-0.5 text-[13px] font-semibold text-slate-600">
-                        {option.count.toLocaleString()}
-                      </span>
+                      {option.count !== undefined && (
+                        <span className="rounded-md bg-line-soft px-2 py-0.5 text-[13px] font-semibold text-slate-600">
+                          {option.count.toLocaleString()}
+                        </span>
+                      )}
                     </label>
                   </li>
                 );

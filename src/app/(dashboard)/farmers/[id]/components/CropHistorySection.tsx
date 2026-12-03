@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { describeCropSownError, isCropsNotFound, listAllFarmerCrops, type ApiFarmerCrop } from "@/features/farmers";
+import { newestFirst } from "@/lib/utils";
 import { SectionCard } from "./SectionCard";
 
 const COLUMNS: Column<ApiFarmerCrop>[] = [
@@ -21,7 +22,7 @@ export function CropHistorySection({ farmerCode }: { farmerCode: string }) {
   useEffect(() => {
     let current = true;
     listAllFarmerCrops(farmerCode)
-      .then((rows) => current && setCrops(rows))
+      .then((rows) => current && setCrops(newestFirst(rows, (r) => r.last_updated_at ?? r.first_created_at)))
       .catch((err: unknown) => {
         if (!current) return;
         if (isCropsNotFound(err)) setCrops([]);

@@ -1,5 +1,6 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
+import { isLatLng } from "@/lib/coords";
 import { labelOfCode } from "./cropSownSpecApply";
 import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
 
@@ -190,6 +191,12 @@ export interface ApiLandRecord {
   current_land_use: string | null;
   land_kebele: string | null;
   certificate_provided?: boolean;
+  /** The plot's centroid, when the registry's Lands tab carries one (not in the contract yet). */
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  /** Or as one GPS string, "latitude longitude [altitude accuracy]" like the registration form's location. */
+  gps_coordinates?: string | null;
+  location?: string | null;
 }
 
 /** GET /farmers/{internal_id}/land_details: the farmer's plots; the section with is_list true holds one record per plot. */
@@ -401,8 +408,54 @@ export function profileToFarmer(d: ApiFarmerDetails, visits: { total: number; la
   };
 }
 
-/** A registry plot for the Holdings tab. The registry has no centroid yet, so lat/lng are NaN (no map link). */
+/**
+ * A plot's centroid from its land record: latitude / longitude, or a "lat lng [alt acc]" GPS string; null when the record
+ * has none or it is out of range.
+ */
+export function landCoords(p: ApiLandRecord): { lat: number; lng: number } | null {
+  return recordCoords(p as unknown as Record<string, unknown>);
+}
+
+const LAT_KEYS = ["latitude", "lat", "farmer_latitude", "geo_latitude", "gps_latitude"];
+const LNG_KEYS = ["longitude", "lng", "lon", "farmer_longitude", "geo_longitude", "gps_longitude"];
+const GPS_KEYS = ["gps_coordinates", "gps_coordinate", "gps", "location", "farmer_location", "geo_location", "coordinates"];
+
+/**
+ * Coordinates from a registry record: latitude / longitude keys, or a "lat lng [alt acc]" GPS string (also inside a
+ * nested { location } object, as registration sends farmer_location). null when there are none or they are out of range.
+ */
+export function recordCoords(rec: Record<string, unknown> | null | undefined): { lat: number; lng: number } | null {
+  if (!rec) return null;
+  const pick = (keys: string[]) => keys.map((k) => toNumber(rec[k] as string | number | null | undefined)).find((n) => n !== null) ?? null;
+  let lat = pick(LAT_KEYS);
+  let lng = pick(LNG_KEYS);
+  if (lat === null || lng === null) {
+    for (const key of GPS_KEYS) {
+      const v = rec[key];
+      if (v && typeof v === "object") {
+        const nested = recordCoords(v as Record<string, unknown>);
+        if (nested) return nested;
+        continue;
+      }
+      if (typeof v !== "string" || !v.trim()) continue;
+      const [a, b] = v.split(/[\s,]+/).filter(Boolean);
+      lat = toNumber(a);
+      lng = toNumber(b);
+      if (lat !== null && lng !== null) break;
+    }
+  }
+  if (lat === null || lng === null || !isLatLng(lat, lng)) return null;
+  return { lat, lng };
+}
+
+/** The farmer's own GPS (registration location) from GET /farmers/{internal_id}/details; null when the record has none. */
+export async function fetchFarmerCoords(internalId: string): Promise<{ lat: number; lng: number } | null> {
+  return recordCoords((await fetchFarmerDetails(internalId)) as unknown as Record<string, unknown>);
+}
+
+/** A registry plot for the Holdings tab. lat/lng are NaN when the record has no centroid (no map link). */
 export function apiPlotToPlot(p: ApiLandRecord): Plot {
+  const coords = landCoords(p);
   return {
     code: p.internal_record_id,
     crop: humanize(p.current_land_use) || "—",
@@ -410,8 +463,8 @@ export function apiPlotToPlot(p: ApiLandRecord): Plot {
     // Registry codes (SF_HIGH, OWNER, CROP_SHARING) are shown by their labels.
     soil: (p.soil_fertility && (labelOfCode("SOIL_FERTILITY", p.soil_fertility) ?? humanize(p.soil_fertility))) || "—",
     zone: p.land_kebele ?? "—",
-    lat: Number.NaN,
-    lng: Number.NaN,
+    lat: coords?.lat ?? Number.NaN,
+    lng: coords?.lng ?? Number.NaN,
     tenure: (p.land_ownership_type && (labelOfCode("OWNERSHIP_TYPE", p.land_ownership_type) ?? humanize(p.land_ownership_type))) || "—",
   };
 }

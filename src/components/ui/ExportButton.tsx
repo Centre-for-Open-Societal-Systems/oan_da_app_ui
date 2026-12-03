@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { EXPORT_FORMATS, type ExportFormat } from "@/lib/export";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 interface ExportButtonProps {
   label?: string;
@@ -28,34 +29,7 @@ export function ExportButton({ label = "Export Report", onExport, formats = ["pd
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) setIsOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    // A fixed menu would drift away from its trigger, so any outside scroll or resize closes it.
-    const onScroll = (e: Event) => {
-      if (!menuRef.current?.contains(e.target as Node)) setIsOpen(false);
-    };
-    const onResize = () => setIsOpen(false);
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [isOpen]);
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: menuRef });
 
   const open = () => {
     const rect = triggerRef.current?.getBoundingClientRect();

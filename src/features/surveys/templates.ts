@@ -61,6 +61,12 @@ export const optionsOf =(raw: string) => [...new Set(raw.split(",").map((o) => o
 const hasOptions = (type: ResponseType) => QUESTION_TYPES.find((qt) => qt.value === type)?.hasOptions ?? false;
 
 /** Problems that block publishing, in form order; empty when the template is ready. Mirrors the API validation. */
+/**
+ * Most characters a new question may have, in English and in each translation: the question boxes stop typing there.
+ * Not a save check, so a template whose older questions are longer can still be edited and saved.
+ */
+export const QUESTION_MAX_LENGTH = 250;
+
 export function templateErrors(t: TemplateInput, { woredaRequired = false }: { woredaRequired?: boolean } = {}): string[] {
   const errors: string[] = [];
   if (t.name.trim().length < 3) errors.push("Give the template a name.");

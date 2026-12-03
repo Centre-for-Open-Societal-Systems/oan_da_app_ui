@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export const PAGE_SIZES = [10, 25, 50];
 
@@ -54,6 +55,11 @@ interface TablePaginationProps {
   totalPages?: number;
   /** Noun shown after the total, e.g. "farmers". */
   itemLabel: string;
+  /**
+   * False when the list shows its TotalBadge elsewhere (e.g. beside its title): the footer then reads "Showing [10] per
+   * page" and does not repeat the total. Default: the footer names it, "Showing [10] of N items".
+   */
+  showTotal?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }
@@ -74,40 +80,7 @@ function PageSizeDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
-        setIsOpen(false);
-      }
-    };
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    const onScrollOrResize = (e: Event) => {
-      if (menuRef.current?.contains(e.target as Node)) return;
-      setIsOpen(false);
-    };
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
-
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScrollOrResize, true);
-      window.removeEventListener("resize", onScrollOrResize);
-    };
-  }, [isOpen]);
+  useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: triggerRef, popoverRef: menuRef });
 
   const toggle = () => {
     if (isOpen) {
@@ -220,8 +193,19 @@ function PageSizeDropdown({
   );
 }
 
+/** "Total (30)": the number of rows across all pages, in the green circle, for a table that shows it beside its title. */
+export function TotalBadge({ total, itemLabel = "records", className }: { total: number; itemLabel?: string; className?: string }) {
+  const count = total.toLocaleString();
+  return (
+    <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", className)} title={`Total ${itemLabel}`} aria-label={`${count} ${itemLabel} in total`}>
+      <span className="text-[12.5px] sm:text-[13px] text-muted">Total</span>
+      <span className="flex h-5.5 min-w-5.5 sm:h-6 sm:min-w-6 items-center justify-center rounded-full bg-brand-green px-1.5 text-[11px] sm:text-[12px] font-semibold text-white">{count}</span>
+    </span>
+  );
+}
+
 // Table footer: "Showing [10] of N items" on the left, Previous · 1 2 3 … 10 · Next on the right.
-export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, onPageChange, onPageSizeChange }: TablePaginationProps) {
+export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, showTotal = true, onPageChange, onPageSizeChange }: TablePaginationProps) {
   const totalPages = Math.max(1, serverPages ?? Math.ceil(total / pageSize));
 
   // Every list shows its footer (even a single page) so the total and page size are always visible; only an empty list has none.
@@ -236,7 +220,7 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
               options={PAGE_SIZES}
               onChange={onPageSizeChange}
             />
-            <span>of {total.toLocaleString()} {itemLabel}</span>
+            <span>{showTotal ? `of ${total.toLocaleString()} ${itemLabel}` : "per page"}</span>
           </div>
 
             <nav className="flex items-center justify-center min-[480px]:justify-end gap-1.5 sm:gap-2 shrink-0" aria-label="Pagination">

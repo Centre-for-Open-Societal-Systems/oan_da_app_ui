@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, formatVisitTime, listFarmerAdvisory, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
+import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, formatVisitTime, listFarmerAdvisory, listLatestVisits, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -53,6 +53,45 @@ describe("listVisits", () => {
     await listVisits({ date: "2026-10-16", da_id: undefined });
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?date=2026-10-16&da_id=DA-000003");
     expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/visits?date=2026-10-16");
+  });
+});
+
+describe("listLatestVisits", () => {
+  const at = (name: string, scheduled_at: string): ApiVisit => ({ ...apiVisit, name, scheduled_at });
+  const page = (data: ApiVisit[], total: number) => new Response(JSON.stringify({ data, meta: { total } }));
+
+  it("returns the most recently planned first (highest visit id), up to the limit", async () => {
+    fetchMock.mockResolvedValueOnce(
+      page([at("DA-VIS-2026-0000009", "2026-12-20 09:00:00"), at("DA-VIS-2026-0000012", "2026-10-03T08:00:00"), at("DA-VIS-2026-0000010", "2026-10-02 10:00:00")], 3),
+    );
+
+    const { items, total } = await listLatestVisits({ da_id: "DA-000003" }, 2);
+    expect(items.map((v) => v.name)).toEqual(["DA-VIS-2026-0000012", "DA-VIS-2026-0000010"]);
+    expect(total).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?da_id=DA-000003&limit=500&start=0");
+  });
+
+  it("reads page after page until a short one (meta.total is only the page's size)", async () => {
+    const full = Array.from({ length: 500 }, (_, i) => at(`DA-VIS-2026-${String(i).padStart(7, "0")}`, "2026-01-01 09:00:00"));
+    fetchMock.mockResolvedValueOnce(page(full, 500)).mockResolvedValueOnce(page([at("DA-VIS-2026-0000600", "2026-01-01 09:00:00")], 1));
+
+    const { items, total } = await listLatestVisits({}, 1);
+    expect(fetchMock.mock.calls[1][0]).toBe("/v1/da-services/visits?limit=500&start=500");
+    expect(items.map((v) => v.name)).toEqual(["DA-VIS-2026-0000600"]);
+    expect(total).toBe(501);
+  });
+
+  it("lists a picked day by time, earliest first", async () => {
+    fetchMock.mockResolvedValueOnce(page([at("DA-VIS-2026-0000012", "2026-12-03 15:00:00"), at("DA-VIS-2026-0000009", "2026-12-03 09:00:00")], 2));
+    const { items } = await listLatestVisits({ date: "2026-12-03" }, 10);
+    expect(items.map((v) => v.scheduled_at)).toEqual(["2026-12-03 09:00:00", "2026-12-03 15:00:00"]);
+  });
+
+  it("keeps a visit that was never scheduled in the list", async () => {
+    fetchMock.mockResolvedValueOnce(page([{ ...at("U", "x"), scheduled_at: null, completed_at: "2026-10-05 11:00:00" }], 1));
+    const { items } = await listLatestVisits({}, 5);
+    expect(toVisitRecord(items[0])).toMatchObject({ id: "U", time: "11:00", scheduledDate: "2026-10-05" });
   });
 });
 

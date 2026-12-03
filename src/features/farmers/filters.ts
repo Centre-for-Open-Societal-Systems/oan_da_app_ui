@@ -60,9 +60,15 @@ export function countActiveFilters(filters: FarmerFilters): number {
   return (Object.keys(filters) as (keyof FarmerFilters)[]).filter((key) => filters[key].size > 0).length;
 }
 
-// Kebele options carry a sub-code ("Bako Tibe 01") while farmer records only store the kebele name.
-const matchesKebele = (farmer: Farmer, selected: Set<string>) =>
-  selected.size === 0 || [...selected].some((value) => value.startsWith(farmer.kebele));
+// Kebele options are geo Master Data names, which can carry a sub-code ("Bako Tibe 01") that farmer records do not
+// ("Bako Tibe"); the rows' own names are offered as they are. A farmer matches a picked name equal to theirs, or theirs
+// followed by a numeric sub-code ("Bako Tibe 01"), so "Bako" does not match "Bako Tibe 01". No Kebele matches nothing.
+export const matchesKebele = (farmer: Pick<Farmer, "kebele">, selected: Set<string>) => {
+  if (selected.size === 0) return true;
+  const k = farmer.kebele?.trim();
+  if (!k || k === "—") return false;
+  return [...selected].some((value) => value === k || (value.startsWith(`${k} `) && /^\d+$/.test(value.slice(k.length + 1))));
+};
 
 export function applyFilters(farmers: Farmer[], filters: FarmerFilters): Farmer[] {
   return farmers.filter(

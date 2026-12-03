@@ -1,3 +1,5 @@
+import type { ApiAttendanceDay } from "@/features/agents";
+
 export type AttendanceTab = "today" | "week" | "month" | "custom";
 
 export interface CustomRangeState {
@@ -9,12 +11,19 @@ export interface CustomRangeState {
 }
 
 export interface AttendanceAgent {
+  /** The DA-ID. */
   id: string;
+  /** The DA's portal User, which GET /attendance-punches takes; null without one. */
+  user: string | null;
   name: string;
   role: string;
   kebele: string;
   initials: string;
   phone: string;
+  /** The DA's posting as geo Master Data codes, for the area filters. */
+  areas?: { region: string | null; zone: string | null; woreda: string | null; kebele: string | null };
+  /** The same areas by name, for filter labels. */
+  areaNames?: { region: string | null; zone: string | null; woreda: string | null; kebele: string | null };
 }
 
 export interface TodayAttendanceRecord {
@@ -68,17 +77,6 @@ export interface SingleAgentCalendarDay {
   isWeekend?: boolean;
 }
 
-export const ATTENDANCE_AGENTS: AttendanceAgent[] = [
-  { id: "TA", name: "Tadesse Alemu", role: "DA – Crops", kebele: "Bako Tibe", initials: "TA", phone: "+251 91 123 4567" },
-  { id: "CF", name: "Chaltu Fikadu", role: "DA – Livestock", kebele: "Dembi Dima", initials: "CF", phone: "+251 92 234 5678" },
-  { id: "GD", name: "Gemechu Dinsa", role: "DA – Crops", kebele: "Dembi Gobu", initials: "GD", phone: "+251 93 345 6789" },
-  { id: "MT", name: "Meseret Tolosa", role: "DA – General", kebele: "Seden Kite", initials: "MT", phone: "+251 91 456 7890" },
-  { id: "BG", name: "Bekele Gutema", role: "DA – Natural Res.", kebele: "Bachara Oda Gibe", initials: "BG", phone: "+251 92 567 8901" },
-  { id: "HA", name: "Hirut Abdisa", role: "DA – Crops", kebele: "Bari Abo", initials: "HA", phone: "+251 93 678 9012" },
-  { id: "AM", name: "Abdi Mohammed", role: "DA – Livestock", kebele: "Gajo Kuyi", initials: "AM", phone: "+251 91 789 0123" },
-  { id: "TM", name: "Tigist Mulugeta", role: "DA – General", kebele: "Tulu Sangota", initials: "TM", phone: "+251 92 890 1234" },
-  { id: "DK", name: "Dawit Kebede", role: "DA – Natural Res.", kebele: "Tulu Sangota", initials: "DK", phone: "+251 93 901 2345" },
-];
 
 export interface AgentWeeklyStats {
   checkedIn: number;
@@ -200,77 +198,16 @@ export function getRecentMonthsList(count = 4): { label: string; monthIndex: num
   });
 }
 
-export const TODAY_ATTENDANCE: TodayAttendanceRecord[] = [
-  { sNo: 1, agent: ATTENDANCE_AGENTS[0], status: "Checked In", checkIn: "08:51", checkOut: "—", hours: "4h 27m" },
-  { sNo: 2, agent: ATTENDANCE_AGENTS[1], status: "Checked In", checkIn: "08:57", checkOut: "—", hours: "4h 21m" },
-  { sNo: 3, agent: ATTENDANCE_AGENTS[2], status: "Checked In", checkIn: "08:45", checkOut: "—", hours: "4h 33m" },
-  { sNo: 4, agent: ATTENDANCE_AGENTS[3], status: "Checked In", checkIn: "07:52", checkOut: "—", hours: "5h 26m" },
-  { sNo: 5, agent: ATTENDANCE_AGENTS[4], status: "Not Checked In", checkIn: "—", checkOut: "—", hours: "—" },
-  { sNo: 6, agent: ATTENDANCE_AGENTS[5], status: "Checked In", checkIn: "07:46", checkOut: "—", hours: "5h 32m" },
-  { sNo: 7, agent: ATTENDANCE_AGENTS[6], status: "Not Checked In", checkIn: "—", checkOut: "—", hours: "—" },
-  { sNo: 8, agent: ATTENDANCE_AGENTS[7], status: "Checked In", checkIn: "07:40", checkOut: "—", hours: "5h 38m" },
-  { sNo: 9, agent: ATTENDANCE_AGENTS[8], status: "Checked In", checkIn: "08:47", checkOut: "—", hours: "4h 31m" },
-];
+/**
+ * Where the page reads attendance from: the team (GET /agents/my-team) and each DA's days with a punch
+ * (GET /attendance-punches) for the dates on screen. A day without a row had no punch.
+ */
+export interface AttendanceSource {
+  agents: AttendanceAgent[];
+  day: (agentId: string, iso: string) => ApiAttendanceDay | undefined;
+}
 
-const MONTHLY_ABSENCES: Record<string, Record<string, number[]>> = {
-  // key: `${year}-${monthIndex}` (monthIndex: 10 = Nov, 9 = Oct, 8 = Sep, 7 = Aug)
-  "2026-10": {
-    TA: [3],
-    CF: [6],
-    GD: [11],
-    MT: [],
-    BG: [17],
-    HA: [12],
-    AM: [2, 9, 17],
-    TM: [],
-    DK: [],
-  },
-  "2026-9": {
-    TA: [7],
-    CF: [14],
-    GD: [21],
-    MT: [],
-    BG: [19],
-    HA: [13],
-    AM: [5, 27],
-    TM: [],
-    DK: [],
-  },
-  "2026-8": {
-    TA: [8],
-    CF: [15],
-    GD: [22],
-    MT: [],
-    BG: [9],
-    HA: [16],
-    AM: [3, 24],
-    TM: [],
-    DK: [],
-  },
-  "2026-7": {
-    TA: [11],
-    CF: [18],
-    GD: [],
-    MT: [],
-    BG: [25],
-    HA: [12],
-    AM: [4, 19],
-    TM: [],
-    DK: [],
-  },
-};
-
-const AGENT_AVG_CHECKIN: Record<string, string> = {
-  TA: "08:14",
-  CF: "08:21",
-  GD: "08:32",
-  MT: "07:55",
-  BG: "08:05",
-  HA: "08:18",
-  AM: "08:44",
-  TM: "08:02",
-  DK: "08:10",
-};
+export const EMPTY_SOURCE: AttendanceSource = { agents: [], day: () => undefined };
 
 function parseHoursToMinutes(hoursStr: string): number {
   const match = hoursStr.match(/(\d+)h\s*(\d+)m/);
@@ -284,6 +221,17 @@ function formatMinutesToHours(totalMinutes: number): string {
   return `${h}h ${String(m).padStart(2, "0")}m`;
 }
 
+/** "08:51:00" → "08:51". */
+const hhmm = (time: string | null | undefined) => (time ? time.slice(0, 5) : undefined);
+const toMinutes = (time: string) => {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+};
+const nowMinutes = () => {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+};
+
 export interface AgentDayAttendanceDetail {
   iso: string;
   dateLabel: string;
@@ -293,25 +241,29 @@ export interface AgentDayAttendanceDetail {
   isWeekend: boolean;
   status: "Checked In" | "Not Checked In" | "Off" | "Upcoming";
   checkIn?: string;
+  /** "..." while today's check-in is still open. */
   checkOut?: string;
   hours: string;
   minutesWorked: number;
   location?: string;
 }
 
+/**
+ * One DA's day from the API: Checked In when the day has a Punch In (weekends too), Upcoming after today, Off on a
+ * weekend without one, else Not Checked In. Hours are the API's hours_logged; an open check-in today counts until now.
+ */
 export function getAgentDayAttendance(
+  src: AttendanceSource,
   agent: AttendanceAgent,
   iso: string,
   todayIso: string = getTodayIso()
 ): AgentDayAttendanceDetail {
   const dateObj = parseIsoDate(iso);
-  const year = dateObj.getFullYear();
   const monthIndex = dateObj.getMonth();
   const day = dateObj.getDate();
   const dayOfWeek = dateObj.getDay(); // 0 = Sun, 6 = Sat
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
   const isToday = iso === todayIso;
-  const isFuture = iso > todayIso;
   const monFirstIdx = (dayOfWeek + 6) % 7;
 
   const base = {
@@ -323,123 +275,67 @@ export function getAgentDayAttendance(
     isWeekend,
   };
 
-  if (isWeekend) {
+  if (iso > todayIso) return { ...base, status: "Upcoming", hours: "—", minutesWorked: 0 };
+
+  const rec = src.day(agent.id, iso);
+  const checkIn = hhmm(rec?.check_in);
+  if (rec && checkIn) {
+    const checkOut = hhmm(rec.check_out);
+    const minutesWorked = rec.hours_logged
+      ? parseHoursToMinutes(rec.hours_logged)
+      : checkOut
+        ? Math.max(0, toMinutes(checkOut) - toMinutes(checkIn))
+        : isToday
+          ? Math.max(0, nowMinutes() - toMinutes(checkIn))
+          : 0;
+    const known = !!rec.hours_logged || !!checkOut || isToday;
     return {
       ...base,
-      status: "Off",
-      hours: "—",
-      minutesWorked: 0,
+      status: "Checked In",
+      checkIn,
+      checkOut: checkOut ?? (isToday ? "..." : undefined),
+      hours: known ? formatMinutesToHours(minutesWorked) : "—",
+      minutesWorked,
+      location: agent.kebele,
     };
   }
 
-  if (isFuture) {
-    return {
-      ...base,
-      status: "Upcoming",
-      hours: "—",
-      minutesWorked: 0,
-    };
-  }
-
-  if (isToday) {
-    const todayRec = TODAY_ATTENDANCE.find((r) => r.agent.id === agent.id);
-    if (todayRec && todayRec.status === "Checked In") {
-      return {
-        ...base,
-        status: "Checked In",
-        checkIn: todayRec.checkIn,
-        checkOut: "...",
-        hours: todayRec.hours,
-        minutesWorked: parseHoursToMinutes(todayRec.hours),
-        location: agent.kebele,
-      };
-    }
-    return {
-      ...base,
-      status: "Not Checked In",
-      hours: "—",
-      minutesWorked: 0,
-    };
-  }
-
-  // Past weekday (< todayIso)
-  const monthKey = `${year}-${monthIndex}`;
-  let absences = MONTHLY_ABSENCES[monthKey]?.[agent.id];
-  if (!absences) {
-    const hash =
-      year * 31 +
-      (monthIndex + 1) * 17 +
-      agent.id.charCodeAt(0) * 7 +
-      agent.id.charCodeAt(1) * 13;
-    if (agent.id === "MT" || agent.id === "TM" || agent.id === "DK") {
-      absences = [];
-    } else if (agent.id === "AM") {
-      absences = [(hash % 11) + 2, ((hash * 3) % 11) + 16];
-    } else if (hash % 2 === 0) {
-      absences = [(hash % 24) + 2];
-    } else {
-      absences = [];
-    }
-  }
-  if (absences.includes(day)) {
-    return {
-      ...base,
-      status: "Not Checked In",
-      hours: "—",
-      minutesWorked: 0,
-    };
-  }
-
-  // Deterministic realistic check-in (07:40 - 08:55) & check-out (17:00 - 17:28)
-  const seed = day * 13 + (monthIndex + 1) * 7 + agent.id.charCodeAt(0) * 5 + agent.id.charCodeAt(1) * 3;
-  const inTotalMinutes = 7 * 60 + 40 + (seed % 76); // 07:40 to 08:55
-  const outTotalMinutes = 17 * 60 + ((seed * 3) % 29); // 17:00 to 17:28
-  const worked = Math.max(0, outTotalMinutes - inTotalMinutes);
-
-  const checkIn = `${String(Math.floor(inTotalMinutes / 60)).padStart(2, "0")}:${String(inTotalMinutes % 60).padStart(2, "0")}`;
-  const checkOut = `${String(Math.floor(outTotalMinutes / 60)).padStart(2, "0")}:${String(outTotalMinutes % 60).padStart(2, "0")}`;
-
-  return {
-    ...base,
-    status: "Checked In",
-    checkIn,
-    checkOut,
-    hours: formatMinutesToHours(worked),
-    minutesWorked: worked,
-    location: agent.kebele,
-  };
+  if (isWeekend) return { ...base, status: "Off", hours: "—", minutesWorked: 0 };
+  return { ...base, status: "Not Checked In", hours: "—", minutesWorked: 0 };
 }
 
 export function getTodayAttendanceForDate(
+  src: AttendanceSource,
   dateIso: string = getTodayIso(),
   todayIso: string = getTodayIso()
 ): TodayAttendanceRecord[] {
-  return ATTENDANCE_AGENTS.map((agent, idx) => {
-    const detail = getAgentDayAttendance(agent, dateIso, todayIso);
+  return src.agents.map((agent, idx) => {
+    const detail = getAgentDayAttendance(src, agent, dateIso, todayIso);
     const isCheckedIn = detail.status === "Checked In";
     return {
       sNo: idx + 1,
       agent,
       status: isCheckedIn ? "Checked In" : "Not Checked In",
-      checkIn: isCheckedIn ? detail.checkIn || "08:15" : "—",
-      checkOut: isCheckedIn ? (detail.checkOut === "..." ? "—" : detail.checkOut || "17:10") : "—",
+      checkIn: detail.checkIn ?? "—",
+      checkOut: detail.checkOut && detail.checkOut !== "..." ? detail.checkOut : "—",
       hours: isCheckedIn ? detail.hours : "—",
     };
   });
 }
 
 export function getWeeklyAttendance(
+  src: AttendanceSource,
   weekStartIso: string = getCurrentWeekStartIso(),
   todayIso: string = getTodayIso()
 ): WeeklyAttendanceRecord[] {
   const start = parseIsoDate(weekStartIso);
 
-  return ATTENDANCE_AGENTS.map((agent) => {
+  return src.agents.map((agent) => {
     const days: WeekDayAttendance[] = Array.from({ length: 7 }, (_, i) => {
       const cur = new Date(start);
       cur.setDate(start.getDate() + i);
       const curIso = formatIsoDate(cur);
-      const detail = getAgentDayAttendance(agent, curIso, todayIso);
+      const detail = getAgentDayAttendance(src, agent, curIso, todayIso);
 
       return {
         date: detail.dateLabel,
@@ -493,44 +389,23 @@ export function getWeeklyStats(records: WeeklyAttendanceRecord[]): {
   };
 }
 
-export const WEEK_COLUMNS = Array.from({ length: 7 }, (_, i) => {
-  const start = getWeekStartMonday(getTodayDate());
-  const cur = new Date(start);
-  cur.setDate(start.getDate() + i);
-  const curIso = formatIsoDate(cur);
-  return {
-    dayName: UPPER_WEEK_DAYS[i],
-    dayNum: cur.getDate(),
-    dateStr: `${cur.getDate()} ${SHORT_MONTHS[cur.getMonth()]} ${cur.getFullYear()}`,
-    isToday: curIso === getTodayIso(),
-    isWeekend: i >= 5,
-  };
-});
-
-export const WEEKLY_ATTENDANCE: WeeklyAttendanceRecord[] = getWeeklyAttendance();
-
-export const AGENT_WEEKLY_STATS: Record<string, AgentWeeklyStats> = Object.fromEntries(
-  WEEKLY_ATTENDANCE.map((rec) => {
-    const s = getWeeklyStats([rec]);
-    return [rec.agent.id, { checkedIn: s.checkedIn, notCheckedIn: s.notCheckedIn, hoursSoFar: s.hoursSoFar }];
-  })
-);
-
 export function getMonthlyAttendance(
+  src: AttendanceSource,
   monthIndex: number = getTodayDate().getMonth(),
-  year: number = getTodayDate().getFullYear()
+  year: number = getTodayDate().getFullYear(),
+  todayIso: string = getTodayIso()
 ): MonthlyAttendanceRecord[] {
-  const todayIso = getTodayIso();
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
 
-  return ATTENDANCE_AGENTS.map((agent) => {
+  return src.agents.map((agent) => {
     const days: Record<number, MonthDayStatus> = {};
     let checkedInDays = 0;
     let notCheckedInDays = 0;
+    const checkIns: number[] = [];
 
     for (let day = 1; day <= daysInMonth; day++) {
       const iso = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const detail = getAgentDayAttendance(agent, iso, todayIso);
+      const detail = getAgentDayAttendance(src, agent, iso, todayIso);
 
       if (detail.status === "Off") {
         days[day] = "off";
@@ -542,14 +417,13 @@ export function getMonthlyAttendance(
       } else {
         days[day] = "checked-in";
         checkedInDays++;
+        if (detail.checkIn) checkIns.push(toMinutes(detail.checkIn));
       }
     }
 
     const totalWorkingPassed = checkedInDays + notCheckedInDays;
-    const rate =
-      totalWorkingPassed > 0
-        ? Math.round((checkedInDays / totalWorkingPassed) * 100)
-        : 100;
+    const rate = totalWorkingPassed > 0 ? Math.round((checkedInDays / totalWorkingPassed) * 100) : 0;
+    const avg = checkIns.length ? Math.round(checkIns.reduce((s, m) => s + m, 0) / checkIns.length) : null;
 
     return {
       agent,
@@ -557,19 +431,19 @@ export function getMonthlyAttendance(
       checkedInDays,
       notCheckedInDays,
       rate,
-      avgCheckIn: AGENT_AVG_CHECKIN[agent.id] || "08:15",
+      avgCheckIn: avg === null ? "—" : `${String(Math.floor(avg / 60)).padStart(2, "0")}:${String(avg % 60).padStart(2, "0")}`,
     };
   });
 }
 
-export const MONTHLY_ATTENDANCE: MonthlyAttendanceRecord[] = getMonthlyAttendance();
-
 export function getSingleAgentCalendar(
+  src: AttendanceSource,
   agentId: string,
   monthIndex: number = getTodayDate().getMonth(),
   year: number = getTodayDate().getFullYear()
 ): SingleAgentCalendarDay[] {
-  const agent = ATTENDANCE_AGENTS.find((a) => a.id === agentId) ?? ATTENDANCE_AGENTS[0];
+  const agent = src.agents.find((a) => a.id === agentId);
+  if (!agent) return [];
   const todayIso = getTodayIso();
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
 
@@ -577,7 +451,7 @@ export function getSingleAgentCalendar(
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const dateObj = new Date(year, monthIndex, d);
-    const detail = getAgentDayAttendance(agent, iso, todayIso);
+    const detail = getAgentDayAttendance(src, agent, iso, todayIso);
 
     const status: MonthDayStatus =
       detail.status === "Off"
@@ -600,4 +474,51 @@ export function getSingleAgentCalendar(
     });
   }
   return days;
+}
+
+/** One row of the attendance export. Times and hours are empty when there is none. */
+export interface AttendanceExportRow {
+  date: string;
+  day: string;
+  daId: string;
+  agent: string;
+  kebele: string;
+  status: AgentDayAttendanceDetail["status"];
+  checkIn: string;
+  checkOut: string;
+  hours: string;
+}
+
+/**
+ * The export: one row per selected DA per day from `from` to `to`, read from the loaded attendance; days after today
+ * are left out. No selection exports the whole team.
+ */
+export function attendanceExportRows(
+  src: AttendanceSource,
+  agentIds: Set<string>,
+  from: string,
+  to: string,
+  todayIso: string = getTodayIso()
+): AttendanceExportRow[] {
+  const agents = agentIds.size > 0 ? src.agents.filter((a) => agentIds.has(a.id)) : src.agents;
+  const last = to < todayIso ? to : todayIso;
+  const rows: AttendanceExportRow[] = [];
+  for (const d = parseIsoDate(from); formatIsoDate(d) <= last; d.setDate(d.getDate() + 1)) {
+    const iso = formatIsoDate(d);
+    for (const agent of agents) {
+      const day = getAgentDayAttendance(src, agent, iso, todayIso);
+      rows.push({
+        date: iso,
+        day: SHORT_DAYS[d.getDay()],
+        daId: agent.id,
+        agent: agent.name,
+        kebele: agent.kebele,
+        status: day.status,
+        checkIn: day.checkIn ?? "",
+        checkOut: day.checkOut && day.checkOut !== "..." ? day.checkOut : "",
+        hours: day.hours === "—" ? "" : day.hours,
+      });
+    }
+  }
+  return rows;
 }

@@ -252,7 +252,6 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
           onCancel();
         }}
         title="Edit Demographics & Personal Details"
-        subtitle="Changes are sent to your Woreda supervisor for approval"
         icon={
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-tint border border-brand-border text-brand-green shadow-xs">
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>

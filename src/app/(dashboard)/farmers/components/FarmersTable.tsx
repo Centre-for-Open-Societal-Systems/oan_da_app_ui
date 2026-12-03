@@ -16,6 +16,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
 import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
 import {
   applyFilters,
@@ -30,22 +31,19 @@ import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer } from "@/components/ui/AdvancedFiltersDrawer";
 import { FarmersPageHeader } from "./FarmersPageHeader";
 
-import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge } from "@/components/ui/TablePagination";
+import { useServerPagination } from "@/components/ui/useServerPagination";
 import { Spinner } from "@/components/ui/Spinner";
 import { RowAction } from "@/components/ui/RowAction";
 import { Banner } from "@/components/ui/Banner";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
-import { useScopeAreaNames } from "@/features/geo";
+import { useAreaFilter } from "@/features/geo";
 
-const SEARCH_DEBOUNCE_MS = 400;
-
-const STATUS_ORDER = ["Active", "Inactive"];
-
-/** Filter options with counts from the loaded rows; `order` fixes the list, otherwise first-seen order. */
-const optionsOf = (values: string[], order?: string[]): FilterOption[] =>
-  (order ?? [...new Set(values)]).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+// The Status filter's options. They carry no count: the filter narrows the page on screen, so a number here would be
+// that page's, not the list's.
+const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
 const SEARCH_PLACEHOLDER = "Search name, Farmer-ID or phone…";
 
@@ -70,7 +68,6 @@ export function FarmersTable() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [filters, setFilters] = useState<FarmerFilters>(EMPTY_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<ReactNode>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [noticeTone, setNoticeTone] = useState<"success" | "warning" | "error">("success");
@@ -83,44 +80,24 @@ export function FarmersTable() {
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
-  // GET /farmers is scoped by the backend: a DA gets farmers in their kebele, a supervisor in their woreda, Admin all.
-  // Search and paging run on the server; the column filters only narrow the page on screen.
-  const [loaded, setLoaded] = useState<{ key: string; rows: Farmer[]; total: number; totalPages: number; error: string | null } | null>(null);
-  const [searchText, setSearchText] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
-
-  // One request per pause in typing, not per key press.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearchText(query);
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  useEffect(() => {
-    let current = true;
-    const key = `${searchText}|${page}|${pageSize}`;
-    listFarmers({ searchText, page, pageSize })
-      .then(({ items, total, totalPages }) => current && setLoaded({ key, rows: items.map(apiFarmerToFarmer), total, totalPages, error: null }))
-      .catch((err: unknown) => current && setLoaded({ key, rows: [], total: 0, totalPages: 0, error: describeFarmerError(err) }));
-    return () => {
-      current = false;
-    };
-  }, [searchText, page, pageSize]);
-
+  // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
+  // server, so they cover every page; the Status filter only narrows the page on screen.
+  const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
+  const { filterBy } = area;
+  const list = useServerPagination<Farmer>({
+    filterKey: area.filterKey,
+    describeError: describeFarmerError,
+    load: ({ searchText, page, pageSize }) =>
+      listFarmers({ searchText, page, pageSize, filterBy }).then(({ items, total, totalPages }) => ({ rows: items.map(apiFarmerToFarmer), total, totalPages })),
+  });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
-  const loading = loaded === null || loaded.key !== `${searchText}|${page}|${pageSize}`;
-  const source = loading ? [] : loaded.rows;
+  const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
 
-  // Every Kebele of the user's own area from the geo Master Data (get_master_data), not the table's values.
-  const kebeleNames = useScopeAreaNames("kebele");
-  const kebeleOptions = optionsOf(source.map((f) => f.kebele), kebeleNames);
-  const statusOptions = optionsOf(source.map((f) => farmerActivity(f.status)), STATUS_ORDER);
+  // The Kebele column filters too when Kebele is one of the user's levels (it is not for a user posted to one Kebele).
+  const kebeleField = area.field("kebele");
   const filterFields: FilterFieldConfig[] = [
-    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All", options: kebeleOptions },
-    { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
+    ...area.fields,
+    { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: STATUS_OPTIONS },
   ];
 
   const selectedFarmers = source.filter((f) => selected.has(f.id));
@@ -159,18 +136,7 @@ export function FarmersTable() {
   };
 
   const rows = applyFilters(source, filters);
-  const activeFilterCount = countActiveFilters(filters);
-  const paginationProps = {
-    page,
-    pageSize,
-    total: loaded?.total ?? 0,
-    totalPages: loaded?.totalPages || undefined,
-    onPageChange: setPage,
-    onPageSizeChange: (size: number) => {
-      setPageSize(size);
-      setPage(1);
-    },
-  };
+  const activeFilterCount = countActiveFilters(filters) + area.activeCount;
   const allSelected = rows.length > 0 && rows.every((f) => selected.has(f.id));
 
   const setColumnFilter = (key: keyof FarmerFilters) => (next: Set<string>) =>
@@ -209,12 +175,8 @@ export function FarmersTable() {
           {/* Left side: My Farmers, count, badge */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
             <h2 className="text-[15px] sm:text-[16px] font-semibold text-ink">My Farmers</h2>
-            {loaded && !loaded.error && (
-              <span className="text-[12.5px] sm:text-[13px] text-muted">{loaded.total.toLocaleString()} total</span>
-            )}
-            <span className="flex h-5.5 min-w-5.5 sm:h-6 sm:min-w-6 items-center justify-center rounded-full bg-brand-green px-1.5 text-[11px] sm:text-[12px] font-semibold text-white">
-              {selected.size}
-            </span>
+            {/* Total farmers in the list; the selected count is on the Plan button. */}
+            {list.ready && !list.error && <TotalBadge total={list.total} itemLabel="farmers" />}
           </div>
 
           {/* Batch Actions Group */}
@@ -279,15 +241,18 @@ export function FarmersTable() {
 
             <AdvancedFiltersButton
               activeCount={activeFilterCount}
-              onClick={() => setIsFiltersOpen(true)}
+              onClick={() => {
+                area.openDrawer();
+                setIsFiltersOpen(true);
+              }}
               className="h-9 sm:h-10 px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] shrink-0 whitespace-nowrap"
             />
           </div>
         </div>
 
-        {loaded?.error && (
+        {list.error && (
           <Banner tone="error" title="Farmers could not be loaded" className="mx-3.5 sm:mx-4 mb-3">
-            {loaded.error}
+            {list.error}
           </Banner>
         )}
         {notice && <Banner tone={noticeTone} className="mx-3.5 sm:mx-4 mb-3" onDismiss={() => setNotice(null)}>{notice}</Banner>}
@@ -305,13 +270,17 @@ export function FarmersTable() {
                 </th>
                 <th className="px-4 py-3 font-semibold">Farmer Details</th>
                 <th className="px-4 py-3 font-semibold">
-                  <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setColumnFilter("kebele")} />
+                  {kebeleField ? (
+                    <FilterDropdown label="Kebele" allLabel={kebeleField.allLabel} options={kebeleField.options} emptyText={kebeleField.emptyText} selected={area.applied.kebele} onApply={(next) => area.setLevel("kebele", next)} />
+                  ) : (
+                    "Kebele"
+                  )}
                 </th>
                 <th className="px-4 py-3 font-semibold">Land</th>
                 <th className="px-4 py-3 text-center font-semibold">Plots</th>
                 <th className="px-4 py-3 text-center font-semibold">Approved Date</th>
                 <th className="px-4 py-3 text-center font-semibold">
-                  <FilterDropdown label="Status" allLabel="All Status" options={statusOptions} selected={filters.status} onApply={setColumnFilter("status")} />
+                  <FilterDropdown label="Status" allLabel="All Status" options={STATUS_OPTIONS} selected={filters.status} onApply={setColumnFilter("status")} />
                 </th>
                 <th className="px-4 py-3 text-center font-semibold">Action</th>
               </tr>
@@ -325,10 +294,10 @@ export function FarmersTable() {
                   </td>
                 </tr>
               )}
-              {!loading && rows.length === 0 && !loaded?.error && (
+              {!loading && rows.length === 0 && !list.error && (
                 <tr>
                   <td colSpan={8} className="px-4 py-6">
-                    {source.length === 0 ? (
+                    {source.length === 0 && area.activeCount === 0 ? (
                       <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name, a Farmer-ID or a phone number." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
                     ) : (
                       <EmptyState title="No farmers match the selected filters" hint="Clear a filter or try a different search." />
@@ -354,13 +323,7 @@ export function FarmersTable() {
                       />
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <FarmerAvatar name={farmer.name} avatar={farmer.avatar} />
-                        <div className="leading-tight">
-                          <p className="font-semibold text-ink text-[13.5px] sm:text-[14px]">{farmer.name}</p>
-                          <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-muted">{[farmer.regId, farmer.phone || "—"].filter(Boolean).join(" · ")}</p>
-                        </div>
-                      </div>
+                      <PersonCell name={farmer.name} avatar={farmer.avatar} subtitle={[farmer.regId, farmer.phone || "—"].filter(Boolean).join(" · ")} />
                     </td>
                     <td className="px-4 py-3.5 leading-tight">
                       <span className="font-medium text-slate-800 text-[13px] sm:text-[13.5px] block">{farmer.kebele}</span>
@@ -386,20 +349,22 @@ export function FarmersTable() {
           </table>
         </div>
 
-        <TablePagination {...paginationProps} itemLabel="farmers" />
+        <TablePagination {...paginationProps} itemLabel="farmers" showTotal={false} />
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
-          onClose={() => setIsFiltersOpen(false)}
+          onClose={() => {
+            area.closeDrawer();
+            setIsFiltersOpen(false);
+          }}
           fields={filterFields}
-          filters={filters}
-          onApply={(next) =>
-            setFilters({
-              ...EMPTY_FILTERS,
-              kebele: next.kebele ?? new Set(),
-              status: next.status ?? new Set(),
-            })
-          }
+          filters={{ ...area.applied, status: filters.status }}
+          showDateRange={false}
+          {...area.drawer}
+          onApply={(next) => {
+            area.applyFrom(next);
+            setFilters({ ...EMPTY_FILTERS, status: next.status ?? new Set() });
+          }}
         />
 
         {isBatchOpen && <PlanVisitModal farmers={selectedFarmers} allowGathering isOpen onClose={() => setIsBatchOpen(false)} />}

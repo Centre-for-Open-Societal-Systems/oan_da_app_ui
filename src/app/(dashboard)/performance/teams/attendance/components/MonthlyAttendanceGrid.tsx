@@ -12,6 +12,7 @@ import {
   getTodayIso,
   type MonthDayStatus,
 } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface MonthlyAttendanceGridProps {
   selectedAgentIds: Set<string>;
@@ -50,9 +51,10 @@ export function MonthlyAttendanceGrid({
     return DAY_INITIALS[d.getDay()];
   };
 
+  const src = useAttendanceSource();
   const monthlyRecords = useMemo(() => {
-    return getMonthlyAttendance(selectedMonthIndex, selectedMonthYear);
-  }, [selectedMonthIndex, selectedMonthYear]);
+    return getMonthlyAttendance(src, selectedMonthIndex, selectedMonthYear);
+  }, [src, selectedMonthIndex, selectedMonthYear]);
 
   const filteredRecords = useMemo(() => {
     return monthlyRecords.filter((record) => {

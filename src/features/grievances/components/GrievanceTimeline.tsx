@@ -79,7 +79,10 @@ function toStep(m: ThreadMessage): Step {
   }
 }
 
-/** Numbered audit trail of a grievance; the last step turns into a green tick once the case is resolved or closed. */
+/**
+ * Numbered audit trail of a grievance, latest first (`messages` come sorted that way). Steps keep their chronological
+ * number, so the top one has the highest; it turns into a green tick once the case is resolved or closed.
+ */
 export function GrievanceTimeline({ messages, status }: { messages: ThreadMessage[]; status: string }) {
   const steps = messages.map(toStep);
   const done = isClosedStatus(status);
@@ -89,7 +92,7 @@ export function GrievanceTimeline({ messages, status }: { messages: ThreadMessag
       {/* Spine behind the step circles */}
       <span aria-hidden="true" className="absolute bottom-6 left-[17px] top-6 w-px bg-line" />
       {steps.map((s, i) => {
-        const isFinal = done && i === steps.length - 1;
+        const isFinal = done && i === 0;
         return (
           <li key={s.id} className="relative flex items-start gap-4">
             <span
@@ -101,7 +104,7 @@ export function GrievanceTimeline({ messages, status }: { messages: ThreadMessag
               {isFinal ? (
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>
               ) : (
-                i + 1
+                steps.length - i
               )}
             </span>
             <div className="min-w-0 flex-1 rounded-xl border border-line bg-white px-4 py-3.5 shadow-card">

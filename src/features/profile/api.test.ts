@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, linkFarmer, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
-import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
+import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
+import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -46,6 +47,19 @@ describe("my profile", () => {
     await expect(fetchProfileDocument("doc 1")).resolves.toMatchObject({ url: "https://files/x" });
 
     expect(call(0).url).toBe("/v1/da-services/profile/documents/doc%201");
+  });
+
+  it("reads another DA's profile and asks for their certificate with da_id", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { profile: { da_id: "DA-9", qualifications: [{ id: "q1", certificates: [{ document_id: "d1", name: "Diploma" }] }] } } }));
+    fetchMock.mockResolvedValueOnce(json(200, { data: { document_id: "d1", url: "https://files/d1" } }));
+
+    const other = await fetchAgentProfile("DA-9");
+    await fetchProfileDocument("d1", "DA-9");
+
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/agents/DA-9", method: "GET" });
+    expect(other.profile.family_members).toEqual([]);
+    expect(profileCertificates(other.profile.qualifications ?? [])).toMatchObject([{ id: "d1", title: "Diploma" }]);
+    expect(call(1).url).toBe("/v1/da-services/profile/documents/d1?da_id=DA-9");
   });
 
   it("shows the backend's 404 message and a generic text when the registry is not configured", async () => {

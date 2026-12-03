@@ -208,6 +208,7 @@ export function apiAgentToAgent(a: ApiAgent): Agent {
     activeStatus: toActiveStatus(a.active_status),
     educationTier: a.education_tier || UNASSIGNED,
     kebele: a.kebele_name || a.kebele || UNASSIGNED,
+    kebeleCode: a.kebele || undefined,
     woreda: a.woreda_name || a.woreda || "",
     region: a.region_name || a.region || "",
     farmerCount: a.farmer_count ?? 0,

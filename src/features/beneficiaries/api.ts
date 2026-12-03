@@ -120,11 +120,17 @@ export function describeSegmentError(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-/** GET /farmer-beneficiaries: the links the caller may read, newest first (exact-match filters). */
+/** Rows per page of GET /farmer-beneficiaries when the caller does not say. */
+export const FARMER_BENEFICIARIES_PAGE_SIZE = 50;
+
+/**
+ * GET /farmer-beneficiaries: one page of the links the caller may read, newest first. Paged with `limit` and `start`
+ * (the offset); `total` counts every link that matches the exact-match filters.
+ */
 export async function listFarmerBeneficiaries(
   p: { farmer_id?: string; beneficiary_segment?: string; kebele?: string; limit?: number; start?: number } = {},
 ): Promise<{ items: ApiFarmerBeneficiary[]; total: number }> {
-  const res = await authRequest<{ data: ApiFarmerBeneficiary[]; meta: { total: number } }>(`/da-services/farmer-beneficiaries${query({ limit: 500, ...p })}`);
+  const res = await authRequest<{ data: ApiFarmerBeneficiary[]; meta: { total: number } }>(`/da-services/farmer-beneficiaries${query({ limit: FARMER_BENEFICIARIES_PAGE_SIZE, start: 0, ...p })}`);
   return { items: res.data, total: res.meta?.total ?? res.data.length };
 }
 

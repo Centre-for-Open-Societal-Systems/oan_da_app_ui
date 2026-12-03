@@ -87,6 +87,7 @@ describe("assignments api", () => {
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
+
 });
 
 describe("toAgentAssignment", () => {

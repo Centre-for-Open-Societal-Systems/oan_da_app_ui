@@ -73,7 +73,13 @@ describe("reads", () => {
   it("returns the rows and the total", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [{ name: "FB-1", farmer_id: "uuid-1" }], meta: { total: 7 } }));
     await expect(listFarmerBeneficiaries({ beneficiary_segment: "BS-00001" })).resolves.toMatchObject({ total: 7, items: [{ name: "FB-1" }] });
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/farmer-beneficiaries?limit=500&beneficiary_segment=BS-00001");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/farmer-beneficiaries?limit=50&start=0&beneficiary_segment=BS-00001");
+  });
+
+  it("asks for one page with limit and start", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [], meta: { total: 120 } }));
+    await expect(listFarmerBeneficiaries({ kebele: "ET04010101", limit: 25, start: 50 })).resolves.toMatchObject({ total: 120 });
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/farmer-beneficiaries?limit=25&start=50&kebele=ET04010101");
   });
 });
 

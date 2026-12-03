@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import type { FilterOption } from "@/components/ui/FilterDropdown";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
+import { RowMenu } from "@/components/ui/RowMenu";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
@@ -18,9 +19,6 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   FIGURES_STATUS_TONE,
-  TEAM_MEMBERS,
-  TEAM_SUMMARY,
-  WOREDA_SUMMARY,
   achievementTone,
   type TeamMemberRow,
 } from "@/features/performance";
@@ -48,55 +46,33 @@ interface TeamFilters extends FilterSelection {
 }
 const EMPTY: TeamFilters = { kebele: new Set(), role: new Set(), figures: new Set() };
 
-// "…" row menu for agents whose figures are already in.
-function RowMenu({ row, onRemind }: { row: TeamMemberRow; onRemind: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+const TARGET_TABS: [label: string, tab: string][] = [
+  ["View targets", "targets"],
+  ["Monthly figures", "figures"],
+  ["Appraisal", "appraisal"],
+];
 
+// "…" row menu for agents whose figures are already in.
+function TeamRowMenu({ row, onRemind }: { row: TeamMemberRow; onRemind: () => void }) {
   return (
-    <div ref={ref} className="relative inline-block">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={`Actions for ${row.name}`}
-        aria-expanded={open}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-zinc-100 hover:text-ink"
-      >
-        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
-        </svg>
-      </button>
-      {open && (
-        <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-line bg-white py-1 text-left text-[13.5px] shadow-lg">
-          {[
-            ["View targets", "targets"],
-            ["Monthly figures", "figures"],
-            ["Appraisal", "appraisal"],
-          ].map(([label, tab]) => (
-            <Link key={tab} href={`/performance/teams/targets?agent=${encodeURIComponent(row.name)}&tab=${tab}`} className="block px-4 py-2.5 text-ink hover:bg-surface">
-              {label}
-            </Link>
-          ))}
-          <div className="my-1 border-t border-line" />
-          <button type="button" onClick={() => { setOpen(false); onRemind(); }} className="block w-full px-4 py-2.5 text-left text-ink hover:bg-surface">
-            Send reminder
-          </button>
-        </div>
-      )}
-    </div>
+    <RowMenu
+      label={`Actions for ${row.name}`}
+      items={[
+        ...TARGET_TABS.map(([label, tab]) => ({ label, href: `/performance/teams/targets?agent=${encodeURIComponent(row.name)}&tab=${tab}` })),
+        { divider: true },
+        { label: "Send reminder", onSelect: onRemind },
+      ]}
+    />
   );
 }
 
 // Supervisor's My Team: Tikimt figures status, half-year progress and waiting target discussions per agent.
 export function SupervisorTeam() {
-  const name = useAuthStore((s) => s.user?.name) ?? "Tadesse Alemu";
-  const [members, setMembers] = useState<TeamMemberRow[]>(TEAM_MEMBERS);
+  const name = useAuthStore((s) => s.user?.name) ?? "";
+  // No API for the team's monthly figures yet: the summary shows "—" instead of sample numbers.
+  const figuresMonth = "This month's";
+  // No API for the team's figures yet: the grid starts empty (no sample rows).
+  const [members, setMembers] = useState<TeamMemberRow[]>([]);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<TeamFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -117,20 +93,20 @@ export function SupervisorTeam() {
   const filterFields: FilterFieldConfig[] = [
     { key: "kebele", label: "Kebele", allLabel: "All Kebele", placeholder: "All Kebele", options: areaFilterOptions(members.map((m) => m.kebele), kebeleNames) },
     { key: "role", label: "Role", allLabel: "All Role", placeholder: "All Role", options: optionsOf(members.map((m) => m.role)) },
-    { key: "figures", label: TEAM_SUMMARY.figuresMonth, allLabel: `All ${TEAM_SUMMARY.figuresMonth}`, placeholder: `All ${TEAM_SUMMARY.figuresMonth}`, options: optionsOf(members.map((m) => m.figures)) },
+    { key: "figures", label: `${figuresMonth} figures`, allLabel: "All", placeholder: "All", options: optionsOf(members.map((m) => m.figures)) },
   ];
 
   const saveFigures = (row: TeamMemberRow) => {
     setMembers((prev) => prev.map((m) => (m.id === row.id ? { ...m, figures: "In · by you" } : m)));
-    setNotice(`Saved ${TEAM_SUMMARY.figuresMonth} figures for ${row.name}.`);
+    setNotice(`Saved ${figuresMonth.toLowerCase()} figures for ${row.name}.`);
     setEntering(null);
   };
 
   const stats = [
-    { label: `${TEAM_SUMMARY.figuresMonth} figures in`, value: `${TEAM_SUMMARY.figuresIn} of ${TEAM_SUMMARY.figuresTotal}`, note: TEAM_SUMMARY.figuresDue, tone: "text-ink" },
-    { label: "Team achievement", value: `${TEAM_SUMMARY.achievement}%`, note: TEAM_SUMMARY.cycle, tone: "text-brand-green" },
-    { label: "Discussions waiting", value: String(TEAM_SUMMARY.discussionsWaiting), note: `Oldest ${TEAM_SUMMARY.oldestWaitingDays} days`, tone: "text-orange-700" },
-    { label: "Entered by you this month", value: String(TEAM_SUMMARY.enteredByYou), note: "Agents without network", tone: "text-ink" },
+    { label: `${figuresMonth} figures in`, value: "—", note: "No data yet", tone: "text-ink" },
+    { label: "Team achievement", value: "—", note: "No data yet", tone: "text-brand-green" },
+    { label: "Discussions waiting", value: "—", note: "No data yet", tone: "text-orange-700" },
+    { label: "Entered by you this month", value: "—", note: "No data yet", tone: "text-ink" },
   ];
 
   return (
@@ -138,7 +114,7 @@ export function SupervisorTeam() {
       <PageHeader
         title="My Team"
         showDescription
-        description={`${name} · Woreda Supervisor · ${WOREDA_SUMMARY.woreda} · ${TEAM_SUMMARY.cycle}`}
+        description={[name, "Woreda Supervisor"].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button variant="outline" className="h-10 px-5 font-semibold" onClick={() => setReminder(true)}>
@@ -183,7 +159,7 @@ export function SupervisorTeam() {
                 <th className="px-4 py-3 font-semibold">Agent</th>
                 <th className="px-4 py-3 font-semibold">Kebele</th>
                 <th className="px-4 py-3 font-semibold">Role</th>
-                <th className="px-4 py-3 font-semibold">{TEAM_SUMMARY.figuresMonth} figures</th>
+                <th className="px-4 py-3 font-semibold">{figuresMonth} figures</th>
                 <th className="px-4 py-3 font-semibold">Half-year so far</th>
                 <th className="px-4 py-3 font-semibold">Discussions</th>
                 <th className="px-4 py-3 text-center font-semibold">Action</th>
@@ -192,7 +168,7 @@ export function SupervisorTeam() {
             <tbody className="text-[14px] text-slate-700">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6"><EmptyState title="No agents match the selected filters" hint="Clear a filter or try a different search." /></td>
+                  <td colSpan={8} className="px-4 py-6"><EmptyState title={members.length === 0 ? "No data yet" : "No agents match the selected filters"} hint={members.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try a different search."} /></td>
                 </tr>
               )}
               {pageRows.map((m) => {
@@ -224,7 +200,7 @@ export function SupervisorTeam() {
                       {m.figures === "Not yet" ? (
                         <button type="button" onClick={() => setEntering(m)} className="text-[14px] font-semibold text-brand-green hover:underline">Fill in</button>
                       ) : (
-                        <RowMenu row={m} onRemind={() => setReminder(m)} />
+                        <TeamRowMenu row={m} onRemind={() => setReminder(m)} />
                       )}
                     </td>
                   </tr>

@@ -10,5 +10,4 @@ export * from "./CustomDateAttendance";
 export * from "./CustomDateRangePicker";
 export * from "./ExportAttendanceModal";
 export * from "./AgentDropdownMenu";
-export * from "./SendAttendanceReminderModal";
 export * from "./TeamAttendanceWorkspace";

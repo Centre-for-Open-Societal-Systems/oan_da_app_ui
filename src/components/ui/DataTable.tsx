@@ -99,7 +99,7 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
           {state === "error" && (
             <tr>
               <td colSpan={columns.length} className="px-4 py-6">
-                <EmptyState tone="error" title="Couldn't load this list" hint="The service did not respond. Retry, or check the sync queue." actionLabel={onRetry ? "Retry" : undefined} onAction={onRetry} />
+                <EmptyState tone="error" title="Couldn't load this list" hint="The service did not respond. Retry in a moment." actionLabel={onRetry ? "Retry" : undefined} onAction={onRetry} />
               </td>
             </tr>
           )}

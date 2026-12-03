@@ -1,4 +1,4 @@
-import { visitFarmerLabel, type ApiVisit } from "./api";
+import { visitFarmerLabel, visitTime, type ApiVisit } from "./api";
 import { kebeleName } from "./kebeleNames";
 import type { ArrivalState, PlannerStatus, PlannerVisit, TodaysVisit } from "./types";
 
@@ -12,7 +12,7 @@ export const isOnPlanner = (v: Pick<ApiVisit, "physical_status">) => !OFF_PLANNE
 
 export const toPlannerVisit = (v: ApiVisit): PlannerVisit => ({
   id: v.name,
-  time: v.scheduled_at.slice(11, 16),
+  time: (visitTime(v) ?? "").slice(11, 16),
   farmerName: visitFarmerLabel(v),
   kebele: kebeleName(v.kebele) ?? "—",
   status: v.physical_status === "Missed" ? "overdue" : (v.planner_status ?? "scheduled"),
@@ -49,7 +49,11 @@ export const toPlannerGathering = (g: PlannerGatheringRow): PlannerVisit => ({
 /** The calendar's cards by day ("2026-10-16"): visits and gatherings together, earliest first. */
 export function plannerVisitsByDate(visits: ApiVisit[], gatherings: PlannerGatheringRow[] = []): Record<string, PlannerVisit[]> {
   const byDate: Record<string, PlannerVisit[]> = {};
-  for (const v of visits.filter(isOnPlanner)) (byDate[v.scheduled_at.slice(0, 10)] ??= []).push(toPlannerVisit(v));
+  // A visit with no time at all (never scheduled, started or completed) has no day to sit on.
+  for (const v of visits.filter(isOnPlanner)) {
+    const when = visitTime(v);
+    if (when) (byDate[when.slice(0, 10)] ??= []).push(toPlannerVisit(v));
+  }
   if (gatherings.length === 0) return byDate;
   for (const g of gatherings.filter(isGatheringOnPlanner)) (byDate[g.scheduled_at.slice(0, 10)] ??= []).push(toPlannerGathering(g));
   for (const day of Object.values(byDate)) day.sort((a, b) => a.time.localeCompare(b.time));
@@ -70,7 +74,7 @@ const arrivalNote = (v: ApiVisit) => {
 export const toTodaysVisit = (v: ApiVisit): TodaysVisit => ({
   id: v.name,
   farmerName: visitFarmerLabel(v),
-  plannedArrival: v.scheduled_at.slice(11, 16),
+  plannedArrival: (visitTime(v) ?? "").slice(11, 16),
   state: arrivalState(v),
   note: arrivalNote(v),
   kebele: kebeleName(v.kebele) ?? undefined,

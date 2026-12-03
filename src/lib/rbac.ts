@@ -79,7 +79,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Assignments", href: "/assignments", roles: ["Supervisor"], part: 1 },
       // Lifecycle Management (/lifecycle) is Part 2: hidden from the sidebar; the page still opens by URL.
       { title: "Approvals", href: "/approvals", roles: ["Admin"], part: 1 },
-      { title: "Registry Sync", href: "/registry-sync", roles: ["Admin"], part: 1 },
       // Internal Feedback (/feedback) is hidden from the sidebar; the page still opens by URL.
     ],
   },
@@ -90,9 +89,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Knowledge Base", href: "/knowledge", roles: ALL, part: 1 },
       { title: "Broadcast", href: "/broadcast", roles: ["DA", "Supervisor", "CommsOfficer", "Admin"], part: 1 },
-      // The Supervisor broadcasts to their Woreda from Broadcast instead of triaging Alerts. The Communications Officer's
-      // rail is Dashboard, Knowledge Base and Broadcast only; /alerts still opens for them by URL.
-      { title: "Alerts", href: "/alerts", roles: ["Admin"], part: 1 },
+      // The Supervisor broadcasts to their Woreda from Broadcast. The Communications Officer's rail is Dashboard,
+      // Knowledge Base and Broadcast only.
       // Admin maintains the directory; DAs open it from My Teams.
       { title: "Advisors", href: "/advisors", roles: ["Admin"], part: 1 },
     ],
@@ -113,7 +111,6 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Users & Roles", href: "/admin/users", roles: ["Admin"], part: "shared" },
       // Reports (/admin/reports) is hidden from the sidebar for every role; the page still opens by URL.
-      { title: "Settings", href: "/admin/settings", roles: ["Admin"], part: "shared" },
     ],
   },
 ];
@@ -147,7 +144,6 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/leave-configure", title: "Leave Configure" },
   { prefix: "/government-calendar", title: "Government Calendar" },
   { prefix: "/lifecycle", title: "Lifecycle Management" },
-  { prefix: "/registry-sync", title: "Agents" },
   { prefix: "/feedback", title: "Internal Feedback" },
   { prefix: "/farmers/new", title: "Farmer Registration" },
   { prefix: "/farmers/crop-report", title: "Crop Sown Survey" },
@@ -162,7 +158,6 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/grievances", title: "Grievances" },
   { prefix: "/knowledge", title: "Knowledge Base" },
   { prefix: "/broadcast", title: "Broadcast" },
-  { prefix: "/alerts", title: "Alerts" },
   { prefix: "/notifications", title: "Notifications" },
   { prefix: "/404-error", title: "Page not found" },
   { prefix: "/advisors", title: "Advisors" },
@@ -181,13 +176,11 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/surveys", title: "Surveys" },
   { prefix: "/training/agents", title: "Agent Training" },
   { prefix: "/training", title: "Training" },
-  { prefix: "/sync", title: "Sync Queue" },
   { prefix: "/department", title: "Department" },
   { prefix: "/users", title: "Users" },
   { prefix: "/roles", title: "Roles" },
   { prefix: "/admin/users", title: "Users & Roles" },
   { prefix: "/admin/reports", title: "Reports" },
-  { prefix: "/admin/settings", title: "Settings" },
 ];
 
 export const pageTitleFor = (pathname: string, role?: Role) => {

@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Banner } from "@/components/ui/Banner";
 import { cn } from "@/lib/utils";
+import { logFailedRequest } from "@/lib/devLog";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   fetchGrievanceOptions,
@@ -21,6 +22,8 @@ import {
   type SubmitGrievanceResult,
 } from "../api";
 import { AreaPicker, type AreaSelection } from "@/features/geo";
+import { useMyProfile, type DaProfile } from "@/features/profile";
+import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
 import { VoiceRecorder } from "./VoiceRecorder";
 
 interface Props {
@@ -28,6 +31,8 @@ interface Props {
   onClose: () => void;
   /** Pre-selects "for a farmer" (when launched from a farmer profile). */
   farmerId?: string;
+  /** The farmer's name when the caller already has it (the farmer profile); otherwise it is looked up by Farmer ID. */
+  farmerName?: string;
   /** Called after the Grievance Service accepted (or queued) the grievance, e.g. to reload a list. */
   onSubmitted?: (result: SubmitGrievanceResult) => void;
 }
@@ -45,18 +50,63 @@ const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITT
 const PRIORITIES = ["Low", "Medium", "High", "Critical"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
+/** A typed Farmer ID is looked up once it has this many characters, after typing pauses for the delay. */
+const MIN_FARMER_ID_LOOKUP = 4;
+const FARMER_LOOKUP_DEBOUNCE_MS = 400;
+/** Rows asked for when looking up a Farmer ID: the exact match is picked from them. */
+const FARMER_LOOKUP_PAGE_SIZE = 5;
 
 // FR-12 / FR-12a: native raise form → POST /grievances → external case ID. When the Grievance Service is down
 // DA Services queues the grievance and returns no ticket yet; it is forwarded once the service is back.
-export function RaiseGrievanceModal({ isOpen, onClose, farmerId, onSubmitted }: Props) {
+export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onSubmitted }: Props) {
   const role = useAuthStore((s) => s.role);
   const accountName = useAuthStore((s) => s.user?.name);
   const agent = useAuthStore((s) => s.profile?.agent);
-  const self = useMemo(() => selfSubmitter(agent, accountName), [agent, accountName]);
+  // /me sends no DA record (agent is null), so a DA's own name and mobile come from GET /profile/my_profile.
+  const myProfile = useMyProfile(isOpen && role === "DA" && !agent);
+  const myRecord: DaProfile | null = myProfile?.profile ?? null;
+  const self = useMemo(() => selfSubmitter(agent ?? myRecord, accountName), [agent, myRecord, accountName]);
 
   const [forWhom, setForWhom] = useState<"farmer" | "me">(farmerId ? "farmer" : "me");
   // Fixed when launched from a farmer profile, otherwise typed in.
   const [farmerRef, setFarmerRef] = useState(farmerId ?? "");
+  // The farmer's name from the Farmer Registry (GET /farmers?search_text=<Farmer ID>), for the typed-in Farmer ID.
+  // Shown only: POST /grievances takes no farmer name.
+  const [lookup, setLookup] = useState<{ ref: string; name: string | null } | null>(null);
+  const typedRef = farmerRef.trim();
+  const givenName = farmerName?.trim() && typedRef === (farmerId ?? "").trim() ? farmerName.trim() : "";
+  useEffect(() => {
+    if (!isOpen || forWhom !== "farmer" || givenName || typedRef.length < MIN_FARMER_ID_LOOKUP) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      listFarmers({ searchText: typedRef, pageSize: FARMER_LOOKUP_PAGE_SIZE }).then(
+        ({ items }) => {
+          if (!current) return;
+          const row = items.find((f) => f.functional_record_id?.toLowerCase() === typedRef.toLowerCase());
+          setLookup({ ref: typedRef, name: row ? apiFarmerToFarmer(row).name || null : null });
+        },
+        (err: unknown) => {
+          logFailedRequest("Farmer ID lookup", err);
+          if (current) setLookup({ ref: typedRef, name: null });
+        },
+      );
+    }, FARMER_LOOKUP_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, forWhom, givenName, typedRef]);
+  const lookedUp = lookup?.ref === typedRef ? lookup : null;
+  const resolvedFarmerName = givenName || lookedUp?.name || "";
+  const farmerNameHint = givenName
+    ? "From the farmer's profile."
+    : typedRef.length < MIN_FARMER_ID_LOOKUP
+      ? "Filled in from the Farmer ID."
+      : !lookedUp
+        ? "Looking up the Farmer ID…"
+        : lookedUp.name
+          ? "From the Farmer Registry."
+          : "No farmer with this ID in your scope.";
   const [options, setOptions] = useState<GrievanceOptions | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
 
@@ -298,6 +348,14 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, onSubmitted }: 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FormField label="Farmer ID" htmlFor="grv-farmer-id" required hint={farmerId ? "From the farmer's profile." : "Required, e.g. FR-675618129549."}>
                 <Input id="grv-farmer-id" value={farmerRef} disabled={!!farmerId} onChange={(e) => setFarmerRef(e.target.value)} placeholder="FR-…" />
+              </FormField>
+              <FormField
+                label="Farmer name"
+                htmlFor="grv-farmer-name"
+                hint={farmerNameHint}
+                hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
+              >
+                <Input id="grv-farmer-name" value={resolvedFarmerName} disabled readOnly placeholder="—" />
               </FormField>
               <FormField label="Submitter type" htmlFor="grv-subtype" required>
                 <Select id="grv-subtype" value={effectiveType} disabled={selfAsDa} onChange={(e) => setSubmitterType(e.target.value)}>

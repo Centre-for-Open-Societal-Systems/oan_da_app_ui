@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { ATTENDANCE_AGENTS, type AttendanceAgent } from "./attendanceData";
+import { type AttendanceAgent } from "./attendanceData";
+import { useAttendanceSource } from "./attendanceSource";
 
 interface AgentDropdownMenuProps {
   selectedAgentIds: Set<string>;
@@ -18,15 +19,16 @@ export function AgentDropdownMenu({
   className,
 }: AgentDropdownMenuProps) {
   const [search, setSearch] = useState("");
+  const { agents } = useAttendanceSource();
 
-  const filteredAgents = ATTENDANCE_AGENTS.filter(
+  const filteredAgents = agents.filter(
     (a) =>
       a.name.toLowerCase().includes(search.toLowerCase()) ||
       a.role.toLowerCase().includes(search.toLowerCase()) ||
       a.kebele.toLowerCase().includes(search.toLowerCase())
   );
 
-  const allSelected = selectedAgentIds.size === ATTENDANCE_AGENTS.length;
+  const allSelected = selectedAgentIds.size === agents.length;
 
   const toggleAgent = (id: string) => {
     const next = new Set(selectedAgentIds);
@@ -42,7 +44,7 @@ export function AgentDropdownMenu({
     if (allSelected) {
       onChange(new Set());
     } else {
-      onChange(new Set(ATTENDANCE_AGENTS.map((a) => a.id)));
+      onChange(new Set(agents.map((a) => a.id)));
     }
   };
 
@@ -53,7 +55,7 @@ export function AgentDropdownMenu({
   const handleApply = () => {
     if (selectedAgentIds.size === 0) {
       // If user cleared and clicked apply, default to all agents for convenience
-      onChange(new Set(ATTENDANCE_AGENTS.map((a) => a.id)));
+      onChange(new Set(agents.map((a) => a.id)));
     }
     onClose();
   };
@@ -114,7 +116,7 @@ export function AgentDropdownMenu({
           </div>
           <span className="font-bold text-[14px] text-slate-900">Select all agents</span>
         </div>
-        <span className="text-slate-500 font-medium text-[13px]">{ATTENDANCE_AGENTS.length}</span>
+        <span className="text-slate-500 font-medium text-[13px]">{agents.length}</span>
       </div>
 
       {/* Agents Scrollable List */}

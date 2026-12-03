@@ -1,28 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { EMPLOYEE_TREE, WOREDA_TEAMS, agentsUnder, chainTo, employeeMatches, teamOfKebele } from "./data";
-import { canEditStructure, canManageTeams, chainAbove, selfIn, teamsModeFor, treeRootFor, woredasFor } from "./scope";
+import { canEditStructure, canManageTeams, selfIn, teamsModeFor, woredasFor } from "./scope";
 
-describe("employee tree by role", () => {
-  it("shows Admin and Comms everyone", () => {
-    expect(treeRootFor("Admin").id).toBe(EMPLOYEE_TREE.id);
-    expect(treeRootFor("CommsOfficer").id).toBe(EMPLOYEE_TREE.id);
-  });
-
-  it("starts an Executive at their region, matched by the region on their login", () => {
-    expect(treeRootFor("Executive", { region: "Amhara" }).name).toBe("Yohannes Tesfaye");
-    expect(treeRootFor("Executive").name).toBe("Kenenisa Bekele");
-  });
-
-  it("starts a Supervisor at their woreda head", () => {
-    expect(treeRootFor("Supervisor", { name: "Girma Wolde" }).name).toBe("Fatuma Ali");
-    expect(treeRootFor("Supervisor").name).toBe("Abdi Mohammed");
-  });
-
-  it("shows a DA their supervisor's team, with themselves in it", () => {
-    const root = treeRootFor("DA", { kebele: "Gedo" });
-    expect(root.name).toBe("Dereje Tadesse");
+describe("sample employee tree (Supervisors and teams)", () => {
+  it("places the viewer by their name, region or kebele, else a sample person for the role", () => {
     expect(selfIn("DA", { kebele: "Gedo" })?.name).toBe("Meseret Alemu");
-    expect(chainAbove(root).map((e) => e.name)).toEqual(["Mulugeta Haile", "Kenenisa Bekele", "Abdi Mohammed"]);
+    expect(selfIn("Executive", { region: "Amhara" })?.name).toBe("Yohannes Tesfaye");
+    expect(selfIn("Supervisor", { name: "Girma Wolde" })?.name).toBe("Girma Wolde");
+    expect(selfIn("Admin")).toBeNull();
   });
 
   it("counts agents and searches down the tree", () => {

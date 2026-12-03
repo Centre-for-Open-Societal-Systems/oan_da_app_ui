@@ -19,7 +19,7 @@ export function AgentsPageHeader({ actions }: AgentsPageHeaderProps = {}) {
       description={
         role === "DA"
           ? "The Development Agents posted to your Kebele, from the DA Registry."
-          : "Single source of truth for Development Agents. Records enter by bulk import or MoA sync and are published after Woreda approval."
+          : "Single source of truth for Development Agents. Records enter by bulk import and are published after Woreda approval."
       }
       actions={actions}
     />

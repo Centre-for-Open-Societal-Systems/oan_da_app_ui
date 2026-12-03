@@ -16,6 +16,7 @@ import { AreaPicker, type AreaSelection } from "@/features/geo";
 import { listAgents, type ApiAgent } from "@/features/agents";
 import {
   DEFAULT_TARGET_FARMERS,
+  QUESTION_MAX_LENGTH,
   QUESTION_TYPES,
   SURVEY_LANGUAGES,
   questionTypesFor,
@@ -43,6 +44,9 @@ interface CreateTemplateModalProps {
   /** Edit this template instead of creating one. */
   template?: SurveyTask;
 }
+
+/** "42 / 250 characters" under a question box. */
+const charCount = (text: string) => `${text.length} / ${QUESTION_MAX_LENGTH} characters`;
 
 const blankQuestion = (id: number): TemplateQuestion => ({ id, prompt: "", type: "rating", options: "", required: true, translations: {} });
 
@@ -314,17 +318,18 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
                   )}
                 </div>
 
-                <FormField label="Question (English)" htmlFor={`tpl-q-${q.id}`} required>
-                  <Input id={`tpl-q-${q.id}`} className="h-10 sm:h-10.5 rounded-xl bg-white" value={q.prompt} onChange={(e) => patchQuestion(q.id, { prompt: e.target.value })} placeholder="What should the DA ask the farmer?" />
+                <FormField label="Question (English)" htmlFor={`tpl-q-${q.id}`} required hint={charCount(q.prompt)} hintTone={q.prompt.length > QUESTION_MAX_LENGTH ? "error" : "muted"}>
+                  <Input id={`tpl-q-${q.id}`} className="h-10 sm:h-10.5 rounded-xl bg-white" value={q.prompt} maxLength={QUESTION_MAX_LENGTH} onChange={(e) => patchQuestion(q.id, { prompt: e.target.value })} placeholder="What should the DA ask the farmer?" />
                 </FormField>
 
                 {translationLanguages.length > 0 && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {translationLanguages.map((lang) => (
-                      <FormField key={lang} label={`Question (${lang})`} htmlFor={`tpl-q-${q.id}-${lang}`} hint="Optional · DAs see English when empty">
+                      <FormField key={lang} label={`Question (${lang})`} htmlFor={`tpl-q-${q.id}-${lang}`} hint={`Optional · DAs see English when empty · ${charCount(q.translations[lang] ?? "")}`} hintTone={(q.translations[lang] ?? "").length > QUESTION_MAX_LENGTH ? "error" : "muted"}>
                         <Input
                           id={`tpl-q-${q.id}-${lang}`}
                           className="h-10 sm:h-10.5 rounded-xl bg-white"
+                          maxLength={QUESTION_MAX_LENGTH}
                           value={q.translations[lang] ?? ""}
                           onChange={(e) => patchQuestion(q.id, { translations: { ...q.translations, [lang]: e.target.value } })}
                         />
