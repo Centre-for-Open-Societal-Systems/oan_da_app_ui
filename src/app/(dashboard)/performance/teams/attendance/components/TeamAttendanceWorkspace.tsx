@@ -113,7 +113,7 @@ export function TeamAttendanceWorkspace({
   // Region / Zone / Woreda / Kebele: narrow the team to DAs posted there, and are sent to GET /attendance-punches.
   const [areaFilters, setAreaFilters] = useState<AreaFilters>(NO_AREA_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { source, teamSize, loading, error, failed } = useTeamAttendance(from, to, areaFilters);
+  const { source, team, teamSize, loading, error, failed } = useTeamAttendance(from, to, areaFilters);
   const agents = source.agents;
   const activeFilterCount = AREA_FILTER_KEYS.filter((k) => areaFilters[k].size > 0).length;
 
@@ -124,13 +124,22 @@ export function TeamAttendanceWorkspace({
     woreda: useScopeAreas("woreda"),
     kebele: useScopeAreas("kebele"),
   };
-  const areaFields: FilterFieldConfig[] = AREA_FILTER_KEYS.map((k) => ({
-    key: k,
-    label: AREA_LABELS[k][0],
-    allLabel: AREA_LABELS[k][1],
-    placeholder: "All",
-    options: (geo[k] ?? []).map((a) => ({ value: a.code, label: a.name, count: 0 })),
-  }));
+  // The Master Data's areas first, then the team's own postings it does not list (an Admin has no Master Data list
+  // below Region); each with how many of the team's DAs are posted there.
+  const areaFields: FilterFieldConfig[] = AREA_FILTER_KEYS.map((k) => {
+    const names = new Map((geo[k] ?? []).map((a) => [a.code, a.name] as const));
+    for (const a of team) {
+      const code = a.areas?.[k];
+      if (code && !names.has(code)) names.set(code, a.areaNames?.[k] || code);
+    }
+    return {
+      key: k,
+      label: AREA_LABELS[k][0],
+      allLabel: AREA_LABELS[k][1],
+      placeholder: "All",
+      options: [...names].map(([code, name]) => ({ value: code, label: name, count: team.filter((a) => a.areas?.[k] === code).length })),
+    };
+  });
 
   // Counts for the Today tab on the picked day, across the team.
   const todayStats = useMemo(() => {

@@ -19,10 +19,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import {
-  AGENT_PERFORMANCE,
-  PERFORMANCE_AGENT_OPTIONS,
   PERFORMANCE_FILTER_FIELDS,
-  PERFORMANCE_STATUS_OPTIONS,
   PERFORMANCE_STATUS_TONE,
   PERFORMANCE_TIER_OPTIONS,
   PERFORMANCE_TIERS,
@@ -35,6 +32,9 @@ const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent", "Kebele", "Tier", "Visits
 
 const TIER_TONE: Record<PerformanceTier["tone"], PillTone> = { green: "green", blue: "blue", amber: "amber", red: "red" };
 const tierOf = (code: string) => PERFORMANCE_TIERS.find((t) => t.code === code);
+const NO_ROWS: AgentPerformanceRow[] = [];
+/** Filter options from the rows' own values, with counts. */
+const valueOptions = (values: string[]) => [...new Set(values)].map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 const EXPORT_COLUMNS: CsvColumn<AgentPerformanceRow>[] = [
   { header: "DA-ID", value: (r) => r.daId },
@@ -69,8 +69,18 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
   const [filters, setFilters] = useState<RegistryFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   // Every Kebele of the user's own area from the geo Master Data, then those the rows hold.
-  const kebeleOptions = useAreaFilterOptions("kebele", AGENT_PERFORMANCE.map((r) => r.kebele));
-  const filterFields = withFieldOptions(PERFORMANCE_FILTER_FIELDS, { kebele: kebeleOptions });
+  // No API for the agents' performance yet: the grid and its filters hold no sample rows.
+  const data = NO_ROWS;
+  const tierOptions = PERFORMANCE_TIER_OPTIONS.map((o) => ({ ...o, count: data.filter((r) => r.tier === o.value).length }));
+  const statusOptions = valueOptions(data.map((r) => r.status));
+  const kebeleOptions = useAreaFilterOptions("kebele", data.map((r) => r.kebele));
+  const agentOptions = valueOptions(data.map((r) => r.name));
+  const filterFields = withFieldOptions(PERFORMANCE_FILTER_FIELDS, {
+    kebele: kebeleOptions,
+    agent: agentOptions,
+    status: statusOptions,
+    tier: tierOptions,
+  });
   const [viewing, setViewing] = useState<AgentPerformanceRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (tierFilter.size > 0 ? 1 : 0);
@@ -78,7 +88,7 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
   const setFilter = (key: keyof RegistryFilters) => (next: Set<string>) =>
     setFilters((prev) => ({ ...prev, [key]: next }));
 
-  const rows = AGENT_PERFORMANCE.filter(
+  const rows = data.filter(
     (r) =>
       (filters.agent.size === 0 || filters.agent.has(r.name)) &&
       (filters.kebele.size === 0 || filters.kebele.has(r.kebele)) &&
@@ -136,19 +146,19 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
           <thead>
             <tr className="border-y border-line bg-surface text-[14px] font-semibold text-slate-500">
               <th className="whitespace-nowrap px-4 py-3 font-semibold">
-                <FilterDropdown label="Agent" allLabel="All agents" options={PERFORMANCE_AGENT_OPTIONS} selected={filters.agent} onApply={setFilter("agent")} />
+                <FilterDropdown label="Agent" allLabel="All agents" options={agentOptions} selected={filters.agent} onApply={setFilter("agent")} />
               </th>
               <th className="px-4 py-3 font-semibold">
                 <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />
               </th>
               <th className="px-4 py-3 font-semibold">
-                <FilterDropdown label="Tier" allLabel="All tiers" options={PERFORMANCE_TIER_OPTIONS} selected={tierFilter} onApply={onTierFilterChange} />
+                <FilterDropdown label="Tier" allLabel="All tiers" options={tierOptions} selected={tierFilter} onApply={onTierFilterChange} />
               </th>
               <th className="px-4 py-3 font-semibold">Visits</th>
               <th className="px-4 py-3 font-semibold">Quality score</th>
               <th className="px-4 py-3 font-semibold">Training completion</th>
               <th className="px-4 py-3 text-center font-semibold">
-                <FilterDropdown label="Status" allLabel="All Status" options={PERFORMANCE_STATUS_OPTIONS} selected={filters.status} onApply={setFilter("status")} />
+                <FilterDropdown label="Status" allLabel="All Status" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />
               </th>
               <th className="px-4 py-3 text-center font-semibold">Action</th>
             </tr>
@@ -156,7 +166,7 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
           <tbody className="text-[14px] text-slate-700">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-6"><EmptyState title="No agents match the selected filters" hint="Clear a filter or try a different search." /></td>
+                <td colSpan={8} className="px-4 py-6"><EmptyState title={data.length === 0 ? "No data yet" : "No agents match the selected filters"} hint={data.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try a different search."} /></td>
               </tr>
             )}
             {pageRows.map((r) => {

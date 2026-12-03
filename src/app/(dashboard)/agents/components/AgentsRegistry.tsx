@@ -407,7 +407,8 @@ export function AgentsRegistry() {
               className="h-9 sm:h-10 rounded-xl text-[12.5px] sm:text-[13.5px]"
               onExport={exportWholeTeam}
             />
-            {reportsToName && (
+            {/* The Admin reports to nobody (the registry empties an Admin's reports_to): no chip for them. */}
+            {reportsToName && role !== "Admin" && (
               <span className="inline-flex h-9 sm:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] sm:text-[13.5px] text-muted shadow-xs">
                 Reports to <span className="font-semibold text-ink">{reportsToName}</span>
               </span>

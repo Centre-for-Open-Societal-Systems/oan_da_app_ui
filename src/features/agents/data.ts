@@ -9,8 +9,6 @@ import type {
   IssuanceEvent,
   IssuanceState,
   OnboardingRecord,
-  SyncEvent,
-  SyncOutcome,
 } from "./types";
 
 export const WOREDAS = ["Bako Tibe", "Ambo", "Dendi", "Cheliya"];
@@ -38,7 +36,6 @@ export const ACTIVE_TONE: Record<ActiveStatus, PillTone> = { Active: "green", "O
 export const APPROVAL_TONE: Record<ApprovalStatus, PillTone> = { Draft: "slate", "Awaiting review": "amber", "Changes requested": "purple", Approved: "blue", Published: "green", Rejected: "red" };
 export const PUBLICATION_TONE: Record<Agent["moaPublication"], PillTone> = { Published: "green", Pending: "amber", Failed: "red", "Not sent": "slate" };
 export const ISSUANCE_TONE: Record<IssuanceState, PillTone> = { Generated: "green", Queued: "amber", Exception: "red", "Failed-retry": "purple" };
-export const SYNC_TONE: Record<SyncOutcome, PillTone> = { Success: "green", Failed: "red", Pending: "amber", Reconciled: "blue" };
 
 export const ISSUANCE_EVENTS: IssuanceEvent[] = [
   { daId: "DA-OR-000355", fullName: "Selamawit Haile", faydaMatch: "Match", uniqueness: "Unique", state: "Generated", generatedAt: "15 Aug 2026, 10:12", retryCount: 0 },
@@ -105,13 +102,3 @@ export const ONBOARDING_QUEUE: OnboardingRecord[] = [
   },
 ];
 
-export const SYNC_EVENTS: SyncEvent[] = [
-  { id: "SYN-88213", entityType: "DA record", entityRef: "DA-OR-000355", direction: "OAN → MoA", outcome: "Failed", detail: "MoA gateway returned HTTP 502", retryCount: 2, at: "14 Sep 2026, 07:55" },
-  { id: "SYN-88210", entityType: "DA record", entityRef: "DA-OR-000362", direction: "OAN → MoA", outcome: "Pending", detail: "Awaiting MoA receipt", retryCount: 0, at: "14 Sep 2026, 12:18" },
-  { id: "SYN-88204", entityType: "Kebele assignment", entityRef: "DA-OR-000342 · Dambi Gobu", direction: "OAN → MoA", outcome: "Success", detail: "Receipt MOA-7781-2026", retryCount: 0, at: "13 Sep 2026, 16:41" },
-  { id: "SYN-88199", entityType: "DA record", entityRef: "DA-OR-000371", direction: "MoA → OAN", outcome: "Failed", detail: "Validation: missing fayda_id, education_tier", retryCount: 1, at: "10 Sep 2026, 09:45" },
-  { id: "SYN-88190", entityType: "Lifecycle", entityRef: "DA-OR-000347 · On-leave", direction: "OAN → MoA", outcome: "Success", detail: "Receipt MOA-7742-2026", retryCount: 0, at: "10 Sep 2026, 11:06" },
-  { id: "SYN-88171", entityType: "DA record", entityRef: "DA-OR-000362", direction: "MoA → OAN", outcome: "Reconciled", detail: "Kebele code OR-DN-017 mapped to Ginchi by admin", retryCount: 0, at: "08 Sep 2026, 10:30" },
-  { id: "SYN-88160", entityType: "Approval", entityRef: "DA-OR-000341", direction: "OAN → MoA", outcome: "Success", detail: "Receipt MOA-7690-2026", retryCount: 0, at: "05 Sep 2026, 15:12" },
-  { id: "SYN-88144", entityType: "DA record", entityRef: "Batch #203 (42 records)", direction: "MoA → OAN", outcome: "Success", detail: "42 received · 40 accepted · 2 exceptions", retryCount: 0, at: "01 Sep 2026, 06:00" },
-];

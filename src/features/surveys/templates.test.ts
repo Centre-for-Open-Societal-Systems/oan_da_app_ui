@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import { describeSurveyError } from "./api";
 import type { SurveyTask } from "./data";
-import { templateErrors, templateInputFrom, templatePatch, toTemplateBody, type TemplateInput } from "./templates";
+import { QUESTION_MAX_LENGTH, templateErrors, templateInputFrom, templatePatch, toTemplateBody, type TemplateInput } from "./templates";
 
 const input = (over: Partial<TemplateInput> = {}): TemplateInput => ({
   name: "Meher season farmer satisfaction",
@@ -56,6 +56,15 @@ describe("templateErrors", () => {
   });
   it("needs two choices for choice questions", () => {
     expect(templateErrors(input({ questions: [{ id: 1, prompt: "Pick", type: "multi", options: "Only", required: true, translations: {} }] }))).toEqual(["Question 1 needs at least two choices."]);
+  });
+  it("keeps each question within the character limit, in English and in the survey's languages", () => {
+    const long = "x".repeat(QUESTION_MAX_LENGTH + 1);
+    const q = (prompt: string, translations: Record<string, string>) => ({ id: 1, prompt, type: "rating" as const, options: "", required: true, translations });
+    expect(templateErrors(input({ questions: [q("x".repeat(QUESTION_MAX_LENGTH), { Amharic: "x".repeat(QUESTION_MAX_LENGTH) })] }))).toEqual([]);
+    expect(templateErrors(input({ questions: [q(long, { Amharic: long, "Afaan Oromoo": long })] }))).toEqual([
+      `Question 1 is longer than ${QUESTION_MAX_LENGTH} characters.`,
+      `Question 1 (Amharic) is longer than ${QUESTION_MAX_LENGTH} characters.`,
+    ]);
   });
 });
 

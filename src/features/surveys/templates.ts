@@ -61,6 +61,9 @@ export const optionsOf =(raw: string) => [...new Set(raw.split(",").map((o) => o
 const hasOptions = (type: ResponseType) => QUESTION_TYPES.find((qt) => qt.value === type)?.hasOptions ?? false;
 
 /** Problems that block publishing, in form order; empty when the template is ready. Mirrors the API validation. */
+/** Most characters a question may have, in English and in each translation. */
+export const QUESTION_MAX_LENGTH = 250;
+
 export function templateErrors(t: TemplateInput, { woredaRequired = false }: { woredaRequired?: boolean } = {}): string[] {
   const errors: string[] = [];
   if (t.name.trim().length < 3) errors.push("Give the template a name.");
@@ -74,6 +77,12 @@ export function templateErrors(t: TemplateInput, { woredaRequired = false }: { w
   if (t.questions.length === 0) errors.push("Add at least one question.");
   t.questions.forEach((q, i) => {
     if (!q.prompt.trim()) errors.push(`Question ${i + 1} needs text.`);
+    if (q.prompt.trim().length > QUESTION_MAX_LENGTH) errors.push(`Question ${i + 1} is longer than ${QUESTION_MAX_LENGTH} characters.`);
+    for (const lang of TRANSLATION_LANGUAGES) {
+      if (t.languages.includes(lang) && (q.translations[lang]?.trim().length ?? 0) > QUESTION_MAX_LENGTH) {
+        errors.push(`Question ${i + 1} (${lang}) is longer than ${QUESTION_MAX_LENGTH} characters.`);
+      }
+    }
     if (hasOptions(q.type) && optionsOf(q.options).length < 2) errors.push(`Question ${i + 1} needs at least two choices.`);
   });
   return errors;

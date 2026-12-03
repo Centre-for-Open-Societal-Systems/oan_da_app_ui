@@ -103,8 +103,8 @@ export function FilterDropdown({
       const next = new Set(prev);
       if (next.has(value)) next.delete(value);
       else next.add(value);
-      // Selecting every option is the same as "all".
-      return next.size === options.length ? new Set() : next;
+      // Selecting every option (of several) is the same as "all"; a lone option stays picked.
+      return options.length > 1 && next.size === options.length ? new Set() : next;
     });
 
   const apply = () => {

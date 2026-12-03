@@ -21,9 +21,7 @@ describe("navForRole", () => {
   it("keeps admin-only pages away from every other role", () => {
     for (const role of ROLES.filter((r) => r !== "Admin")) {
       expect(hrefsFor(role)).not.toContain("/admin/users");
-      expect(hrefsFor(role)).not.toContain("/admin/settings");
       expect(hrefsFor(role)).not.toContain("/approvals");
-      expect(hrefsFor(role)).not.toContain("/registry-sync");
     }
   });
 
@@ -92,7 +90,6 @@ describe("pageTitleFor", () => {
     ["/visits/v-1", "Visit Planner"],
     ["/agents/daid", "Agents"],
     ["/agents/fayda", "Agents"],
-    ["/registry-sync", "Agents"],
     ["/agents/a-7", "DA Profile"],
     ["/performance/kpi-entry", "KPI Entry"],
     ["/admin/users", "Users & Roles"],

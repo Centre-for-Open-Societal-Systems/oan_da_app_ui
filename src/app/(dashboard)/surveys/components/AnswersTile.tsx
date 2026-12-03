@@ -9,9 +9,14 @@ import { Pill } from "@/components/ui/Pill";
 import { Select } from "@/components/ui/Select";
 import { useAreaNames } from "@/features/geo";
 import { useResponseLabels } from "./useResponseLabels";
-import { describeSurveyError, downloadSurveyResponses, getSurveyTemplate, listSurveyResponses, type Parameter, type SurveyResponseRecord } from "@/features/surveys";
+import { describeSurveyError, getSurveyTemplate, listSurveyResponses, type Parameter, type SurveyResponseRecord } from "@/features/surveys";
+import type { CsvColumn } from "@/lib/download";
+import { downloadTable } from "@/lib/export";
 
 const answerText = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(", ") : value) || "—";
+
+/** "2026-12-03T09:41:05" / "2026-12-03 09:41:05" → "2026-12-03 09:41"; empty when there is none. */
+export const responseTime = (value: string | null | undefined) => (value ? value.replace("T", " ").slice(0, 16) : "");
 
 /** The questions the Supervisor wrote (older templates also stored consent / Farmer ID / Kebele rows: not listed). */
 export const writtenQuestions = (parameters: Parameter[] | undefined) => (parameters ?? []).filter((p) => p.type !== "consent" && p.type !== "auto");
@@ -84,11 +89,26 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
   const areaNames = useAreaNames(woredas);
   const woredaName = (code: string | null | undefined) => (code ? areaNames[code] ?? code : "—");
 
-  const exportXlsx = async () => {
+  // Export Excel: the responses on screen (the Woreda / Kebele filters apply), one column per question, with the
+  // Farmer-ID, farmer and collector names as the table shows them. No sync status.
+  const exportXlsx = () => {
     setExporting(true);
     setExportError(null);
     try {
-      await downloadSurveyResponses(surveyId);
+      const cell = (v: string | null | undefined) => (v && v !== "—" ? v : "");
+      const columns: CsvColumn<SurveyResponseRecord>[] = [
+        { header: "Response ID", value: (r) => r.id },
+        { header: "Farmer ID", value: (r) => cell(farmerOf(r)) },
+        { header: "Farmer name", value: (r) => cell(farmerNameOf(r)) },
+        { header: "Collected by", value: (r) => cell(collectorOf(r)) },
+        { header: "Consent", value: (r) => cell(r.consent) },
+        { header: "Started", value: (r) => responseTime(r.started_at) },
+        { header: "Completed", value: (r) => responseTime(r.completed_at) },
+        { header: "Woreda", value: (r) => cell(woredaName(r.woreda)) },
+        { header: "Kebele", value: (r) => cell(r.kebele) },
+        ...questions.map((q) => ({ header: q.prompt, value: (r: SurveyResponseRecord) => cell(answerText(r.answers[q.id])) })),
+      ];
+      downloadTable("xlsx", `survey-${surveyId}-responses`, visible, columns, name ?? "Survey responses");
     } catch (err) {
       setExportError(describeSurveyError(err));
     } finally {
@@ -289,10 +309,6 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
             <div className="flex flex-wrap items-center gap-3 border-b border-line-soft bg-surface/50 px-5 py-3 text-[13px] text-ink-soft">
               <div>
                 Consent: <span className="font-semibold capitalize text-ink">{viewing.consent ?? "—"}</span>
-              </div>
-              <span className="text-muted">·</span>
-              <div>
-                Sync Status: <span className="font-semibold text-ink">{viewing.sync_state}</span>
               </div>
               {viewing.woreda && (
                 <>

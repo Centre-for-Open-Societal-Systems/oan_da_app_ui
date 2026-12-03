@@ -39,3 +39,7 @@ export function newestFirst<T>(rows: readonly T[], key: (row: T) => string | nul
     return y.localeCompare(x, undefined, { numeric: true });
   });
 }
+
+/** A moment as the backend's Datetime fields take it, in the browser's time zone: "2026-12-03 09:41:05". */
+export const localDateTime = (d = new Date()) =>
+  `${todayIso(d)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;

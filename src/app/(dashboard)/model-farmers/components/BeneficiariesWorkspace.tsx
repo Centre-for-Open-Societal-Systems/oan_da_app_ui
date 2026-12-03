@@ -36,7 +36,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AreaPicker, EMPTY_AREA, useAreaNames, useScopeKebeles, type AreaSelection } from "@/features/geo";
+import { AreaPicker, EMPTY_AREA, areaFilterOptions, useAreaNames, useScopeKebeles, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
 const SEGMENT_STYLE: Partial<Record<PillTone, { card: string; tile: string; count: string }>> = {
@@ -285,7 +285,7 @@ export function BeneficiariesWorkspace() {
   const apiKebeles = scopeKebeles ?? [];
   const rowKebeleNames = useAreaNames(rows.map((b) => b.kebeleCode));
   const kebeleNames: Record<string, string> = { ...rowKebeleNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
-  const kebeleOptions = optionsOf(
+  const kebeleOptions = areaFilterOptions(
     rows.map((b) => b.kebeleCode),
     [...new Set(apiKebeles.map((k) => k.code))],
     (code) => kebeleNames[code] ?? code,

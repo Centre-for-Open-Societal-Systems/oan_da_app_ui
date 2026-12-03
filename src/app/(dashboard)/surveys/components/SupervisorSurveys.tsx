@@ -6,15 +6,12 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
-  RESPONSE_TONE,
   canWriteSurveys,
   describeSurveyError,
-  downloadSurveyResponses,
   getSurveyResults,
   listSurveyTemplates,
   type SurveyResults,
@@ -89,12 +86,9 @@ function ResultsPanel({ results }: { results: SurveyResults }) {
   const ratings = results.parameters.filter((p) => p.type === "rating" && p.summary.average != null);
   const avg = ratings.length ? ratings.reduce((n, p) => n + (p.summary.average ?? 0), 0) / ratings.length : null;
 
-  const statusEntries = Object.entries(results.by_status);
-  const isSingleStatus = statusEntries.length === 1;
-  const syncedCount = results.by_status["Synced"] ?? results.collected;
-
+  // No sync / delivery states here: the officer reads the collected responses and the ratings.
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4 p-4 sm:p-5 bg-surface-subtle/30">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 p-4 sm:p-5 bg-surface-subtle/30">
       <KpiCard
         title="Collected Responses"
         accentBarColor="bg-brand-green"
@@ -112,7 +106,7 @@ function ResultsPanel({ results }: { results: SurveyResults }) {
         }
       >
         <p className="text-[12px] sm:text-[12.5px] text-ink-soft">
-          Farmers surveyed so far · <span className="font-semibold text-ink">{results.queued}</span> queued
+          Farmers surveyed so far
         </p>
       </KpiCard>
 
@@ -134,33 +128,6 @@ function ResultsPanel({ results }: { results: SurveyResults }) {
           Mean of {ratings.length} rating question{ratings.length === 1 ? "" : "s"}
         </p>
       </KpiCard>
-
-      <KpiCard
-        title="By Status"
-        accentBarColor="bg-amber-500"
-        iconBox="bg-amber-50 text-amber-600"
-        icon={<Icon d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" className="h-5 w-5 sm:h-6 sm:w-6" />}
-        value={
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[26px] sm:text-[28px] md:text-[30px] font-bold leading-none text-ink tracking-tight">
-              {syncedCount}
-            </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {statusEntries.length === 0 ? (
-                <span className="text-[13px] text-ink-soft">No responses</span>
-              ) : (
-                statusEntries.map(([s, n]) => (
-                  <Pill key={s} tone={(RESPONSE_TONE as Record<string, PillTone>)[s] ?? "slate"} dot className="text-[11.5px] py-0.5 px-2.5 font-semibold">
-                    {isSingleStatus ? s : `${s} · ${n}`}
-                  </Pill>
-                ))
-              )}
-            </div>
-          </div>
-        }
-      >
-        <p className="text-[12px] sm:text-[12.5px] text-ink-soft">Distribution of sync & delivery states</p>
-      </KpiCard>
     </div>
   );
 }
@@ -172,8 +139,6 @@ function SurveyResultsView({ initialSurvey }: { initialSurvey?: string }) {
   const [loaded, setLoaded] = useState<{ id: string; results?: SurveyResults; error?: string } | null>(null);
   const results = loaded?.id === surveyId ? loaded.results ?? null : null;
   const resultsError = loaded?.id === surveyId ? loaded.error ?? null : null;
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
   const scopeWoredas = useAuthStore((st) => st.profile?.scope?.woredas);
   const ownWoreda = useAuthStore((st) => st.role) === "Supervisor" && scopeWoredas?.length === 1 ? scopeWoredas[0] : "";
 
@@ -198,18 +163,6 @@ function SurveyResultsView({ initialSurvey }: { initialSurvey?: string }) {
       current = false;
     };
   }, [surveyId]);
-
-  const exportXlsx = async () => {
-    setExporting(true);
-    setExportError(null);
-    try {
-      await downloadSurveyResponses(surveyId);
-    } catch (err) {
-      setExportError(describeSurveyError(err));
-    } finally {
-      setExporting(false);
-    }
-  };
 
   if (surveysError)
     return (
@@ -256,25 +209,8 @@ function SurveyResultsView({ initialSurvey }: { initialSurvey?: string }) {
                 </option>
               ))}
             </Select>
-            <Button
-              variant="outline"
-              className="h-10 w-full sm:w-auto gap-2 px-4 rounded-xl font-semibold border-line hover:border-brand-green hover:text-brand-green justify-center"
-              disabled={!surveyId || exporting}
-              onClick={exportXlsx}
-            >
-              <Icon d="M12 3v12M7 10l5 5 5-5M5 21h14" />
-              {exporting ? "Exporting…" : "Export Excel"}
-            </Button>
           </div>
         </div>
-
-        {exportError && (
-          <div className="px-5 pt-4">
-            <Banner tone="error" onDismiss={() => setExportError(null)}>
-              {exportError}
-            </Banner>
-          </div>
-        )}
 
         {resultsError ? (
           <div className="p-5">

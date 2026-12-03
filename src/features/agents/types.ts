@@ -103,16 +103,3 @@ export interface OnboardingRecord {
   audit: AuditEntry[];
 }
 
-export type SyncDirection = "OAN → MoA" | "MoA → OAN";
-export type SyncOutcome = "Success" | "Failed" | "Pending" | "Reconciled";
-
-export interface SyncEvent {
-  id: string;
-  entityType: "DA record" | "Kebele assignment" | "Lifecycle" | "Approval";
-  entityRef: string;
-  direction: SyncDirection;
-  outcome: SyncOutcome;
-  detail: string;
-  retryCount: number;
-  at: string;
-}

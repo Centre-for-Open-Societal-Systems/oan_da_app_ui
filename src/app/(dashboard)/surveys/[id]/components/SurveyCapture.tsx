@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BackLink } from "@/components/ui/BackLink";
-import { cn, todayIso } from "@/lib/utils";
+import { cn, todayIso, localDateTime } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { apiFarmerId, describeFarmerError, listFarmers, type ApiFarmer } from "@/features/farmers";
 import { listAgents, type ApiAgent } from "@/features/agents";
@@ -55,6 +55,8 @@ export function SurveyCapture({ id }: { id: string }) {
   const [step, setStep] = useState(0);
   /** Kept across retries of the same response so the server can return the row already stored. */
   const opId = useRef<string | null>(null);
+  /** When the farmer was picked: the response's started_at. */
+  const startedAt = useRef<string | null>(null);
 
   const refresh = useCallback(
     () =>
@@ -181,6 +183,9 @@ export function SurveyCapture({ id }: { id: string }) {
         ...(farmer.kebele_name ? { kebele: farmer.kebele_name } : {}),
         sync_state: state,
         client_op_id: opId.current,
+        // Shown as Started / Completed in the results and their export.
+        started_at: startedAt.current ?? localDateTime(),
+        completed_at: localDateTime(),
         ...(!isDA && daId ? { da_id: daId } : {}),
       });
       setStatus(state);
@@ -334,7 +339,7 @@ export function SurveyCapture({ id }: { id: string }) {
 
           <div className="mt-4">
             <label htmlFor="farmer" className="text-[14px] font-semibold text-ink">Farmer</label>
-            <Select id="farmer" value={farmerId} disabled={submitting || readOnly} onChange={(e) => { setFarmerId(e.target.value); setStatus(null); resetCapture(); }} className="mt-1.5 w-full">
+            <Select id="farmer" value={farmerId} disabled={submitting || readOnly} onChange={(e) => { setFarmerId(e.target.value); setStatus(null); resetCapture(); startedAt.current = e.target.value ? localDateTime() : null; }} className="mt-1.5 w-full">
               <option value="">{farmers ? (capturable.length === 0 ? "No farmer in your Kebele" : "Select farmer....") : "Loading farmers…"}</option>
               {capturable.map((f) => (
                 <option key={apiFarmerId(f)} value={apiFarmerId(f)}>
