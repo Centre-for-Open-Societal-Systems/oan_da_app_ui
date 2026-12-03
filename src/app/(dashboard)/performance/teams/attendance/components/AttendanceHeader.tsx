@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { Card } from "@/components/ui/Card";
 
 interface AttendanceHeaderProps {
   onExport: () => void;
+  /** Opens the area filters (Region, Zone, Woreda, Kebele). */
+  onFilters: () => void;
+  /** How many area filters are applied. */
+  activeFilterCount?: number;
   /** Who is on screen, e.g. "Tadesse Alemu · DA – Crops · Bako Tibe kebele" or "All agents · 9 in your team". */
   subtitle?: string;
 }
 
 export function AttendanceHeader({
   onExport,
+  onFilters,
+  activeFilterCount = 0,
   subtitle,
 }: AttendanceHeaderProps) {
   return (
@@ -41,6 +48,7 @@ export function AttendanceHeader({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <AdvancedFiltersButton activeCount={activeFilterCount} onClick={onFilters} className="h-9 sm:h-10" />
             <button
               type="button"
               onClick={onExport}

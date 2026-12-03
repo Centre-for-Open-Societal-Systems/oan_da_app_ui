@@ -20,6 +20,8 @@ export interface AttendanceAgent {
   kebele: string;
   initials: string;
   phone: string;
+  /** The DA's posting as geo Master Data codes, for the area filters. */
+  areas?: { region: string | null; zone: string | null; woreda: string | null; kebele: string | null };
 }
 
 export interface TodayAttendanceRecord {
@@ -388,9 +390,9 @@ export function getWeeklyStats(records: WeeklyAttendanceRecord[]): {
 export function getMonthlyAttendance(
   src: AttendanceSource,
   monthIndex: number = getTodayDate().getMonth(),
-  year: number = getTodayDate().getFullYear()
+  year: number = getTodayDate().getFullYear(),
+  todayIso: string = getTodayIso()
 ): MonthlyAttendanceRecord[] {
-  const todayIso = getTodayIso();
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
 
   return src.agents.map((agent) => {

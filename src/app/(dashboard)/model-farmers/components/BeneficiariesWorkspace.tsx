@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -154,7 +155,10 @@ export function BeneficiariesWorkspace() {
   const isAdmin = useAuthStore((s) => s.role) === "Admin";
 
   const [segments, setSegments] = useState<Loaded<ApiSegment[]> | null>(null);
-  const [links, setLinks] = useState<Loaded<ApiFarmerBeneficiary[]> | null>(null);
+  const [links, setLinks] = useState<(Loaded<ApiFarmerBeneficiary[]> & { key: string; total: number }) | null>(null);
+  // Server paging of GET /farmer-beneficiaries (limit / start).
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[PAGE_SIZES.length - 1]);
   // The caller's farmers (GET /farmers): their names for the table.
   const [farmers, setFarmers] = useState<Farmer[] | null>(null);
 
@@ -163,9 +167,6 @@ export function BeneficiariesWorkspace() {
     listBeneficiarySegments()
       .then((data) => current && setSegments({ data, error: null }))
       .catch((err: unknown) => current && setSegments({ data: null, error: errorText(err, "Could not load the packages.") }));
-    listFarmerBeneficiaries()
-      .then(({ items }) => current && setLinks({ data: items, error: null }))
-      .catch((err: unknown) => current && setLinks({ data: null, error: errorText(err, "Could not load the Model Farmers.") }));
     return () => {
       current = false;
     };
@@ -181,6 +182,26 @@ export function BeneficiariesWorkspace() {
       current = false;
     };
   }, []);
+
+  // One page of Model Farmers from the API. A filter with exactly one value goes to the API (farmer_id,
+  // beneficiary_segment, kebele are exact-match there); more than one value, and the search, narrow the page on screen.
+  const one = (set: Set<string>) => (set.size === 1 ? [...set][0] : undefined);
+  const farmerName = one(filters.farmer);
+  const farmerRef = farmerName ? (farmers ?? []).find((f) => f.name === farmerName) : undefined;
+  const farmerId = farmerName ? farmerRef?.regId || farmerRef?.id || undefined : undefined;
+  const segmentId = one(filters.segment);
+  const kebeleCode = one(filters.kebele);
+  const linksKey = JSON.stringify([farmerId, segmentId, kebeleCode, page, pageSize, reload]);
+  useEffect(() => {
+    let current = true;
+    listFarmerBeneficiaries({ farmer_id: farmerId, beneficiary_segment: segmentId, kebele: kebeleCode, limit: pageSize, start: (page - 1) * pageSize })
+      .then(({ items, total }) => current && setLinks({ key: linksKey, data: items, total, error: null }))
+      .catch((err: unknown) => current && setLinks({ key: linksKey, data: null, total: 0, error: errorText(err, "Could not load the Model Farmers.") }));
+    return () => {
+      current = false;
+    };
+  }, [linksKey, farmerId, segmentId, kebeleCode, page, pageSize]);
+  const linksLoading = links?.key !== linksKey;
 
   // Farmers of the Kebele picked in the Add form (GET /farmers filtered by kebele_code), keyed by that Kebele.
   const addKebele = addArea.kebele?.code ?? "";
@@ -246,10 +267,14 @@ export function BeneficiariesWorkspace() {
   }, [links, farmers, userNames]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
-  const setFilter = (key: keyof BeneficiaryFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
+  const applyFilters = (next: BeneficiaryFilters | ((prev: BeneficiaryFilters) => BeneficiaryFilters)) => {
+    setFilters(next);
+    setPage(1);
+  };
+  const setFilter = (key: keyof BeneficiaryFilters) => (next: Set<string>) => applyFilters((prev) => ({ ...prev, [key]: next }));
   // A segment card toggles that segment as the only selected one in the Segment filter.
   const toggleSegment = (id: string) =>
-    setFilters((prev) => ({ ...prev, segment: prev.segment.size === 1 && prev.segment.has(id) ? new Set() : new Set([id]) }));
+    applyFilters((prev) => ({ ...prev, segment: prev.segment.size === 1 && prev.segment.has(id) ? new Set() : new Set([id]) }));
   const singleSegment = filters.segment.size === 1 ? [...filters.segment][0] : null;
 
   // Filter options for the table's columns, with values from the APIs rather than only those in the rows: every farmer
@@ -336,7 +361,7 @@ export function BeneficiariesWorkspace() {
   };
 
   const columns: Column<Row>[] = [
-    { key: "sno", header: "S.No.", align: "center", className: "w-16 whitespace-nowrap", cell: (b) => visible.indexOf(b) + 1 },
+    { key: "sno", header: "S.No.", align: "center", className: "w-16 whitespace-nowrap", cell: (b) => (page - 1) * pageSize + visible.indexOf(b) + 1 },
     {
       key: "name",
       header: <FilterDropdown label="Farmer" allLabel="All farmers" options={farmerOptions} selected={filters.farmer} onApply={setFilter("farmer")} />,
@@ -515,11 +540,27 @@ export function BeneficiariesWorkspace() {
           <DataTable
             itemLabel="Model Farmers"
             columns={columns}
-            rows={visible}
+            rows={linksLoading ? [] : visible}
             rowKey={(b) => b.id}
             minWidth="760px"
-            emptyTitle={!links ? "Loading Model Farmers…" : rows.length === 0 ? "No Model Farmers yet" : "No Model Farmers match the selected filters"}
-            emptyHint={!links ? undefined : rows.length === 0 ? "Use Add Model Farmer to link farmers to a package." : "Clear a filter or try a different search."}
+            paginate={false}
+            state={linksLoading ? "loading" : "ready"}
+            emptyTitle={!links ? "Loading Model Farmers…" : activeFilterCount === 0 && !query.trim() ? "No Model Farmers yet" : "No Model Farmers match the selected filters"}
+            emptyHint={!links ? undefined : activeFilterCount === 0 && !query.trim() ? "Use Add Model Farmer to link farmers to a package." : "Clear a filter or try a different search (the search looks at this page)."}
+          />
+        )}
+
+        {!loadError && links && !linksLoading && links.total > 0 && (
+          <TablePagination
+            page={page}
+            pageSize={pageSize}
+            total={links.total}
+            itemLabel="Model Farmers"
+            onPageChange={setPage}
+            onPageSizeChange={(size: number) => {
+              setPageSize(size);
+              setPage(1);
+            }}
           />
         )}
 
@@ -528,7 +569,7 @@ export function BeneficiariesWorkspace() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
-          onApply={(next) => setFilters({ farmer: next.farmer ?? new Set(), kebele: next.kebele ?? new Set(), segment: next.segment ?? new Set() })}
+          onApply={(next) => applyFilters({ farmer: next.farmer ?? new Set(), kebele: next.kebele ?? new Set(), segment: next.segment ?? new Set() })}
         />
       </Card>
 
