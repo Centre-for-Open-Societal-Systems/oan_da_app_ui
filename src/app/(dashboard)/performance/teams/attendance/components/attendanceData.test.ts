@@ -40,7 +40,7 @@ describe("attendance from GET /attendance-punches", () => {
   it("builds the day table and the month summary from the same rows", () => {
     const src = source([row(TODAY, "08:30:00"), row("2026-12-01", "08:00:00", "16:00:00", "8h 0m")]);
     expect(getTodayAttendanceForDate(src, TODAY, TODAY)[0]).toMatchObject({ status: "Checked In", checkIn: "08:30", checkOut: "—" });
-    const [month] = getMonthlyAttendance(src, 11, 2026);
+    const [month] = getMonthlyAttendance(src, 11, 2026, TODAY);
     expect(month).toMatchObject({ checkedInDays: 2, notCheckedInDays: 0, rate: 100, avgCheckIn: "08:15" });
   });
 

@@ -42,13 +42,47 @@ export function toTodayAttendance(day: ApiAttendanceDay | undefined): TodayAtten
   };
 }
 
+/** The query GET /attendance-punches takes. */
+export interface AttendanceQuery {
+  /** The DA's portal User; the backend requires it. */
+  user: string;
+  /** YYYY-MM-DD; both or neither (neither = today on the server). */
+  fromDate?: string;
+  toDate?: string;
+  /** Narrow the user's rows: by DA-ID, or by the area codes stamped on the punches (e.g. kebele "ET04100612"). */
+  daId?: string;
+  region?: string;
+  zone?: string;
+  woreda?: string;
+  kebele?: string;
+  /** Days per page (1..500, default 500 here) and offset. */
+  limit?: number;
+  start?: number;
+}
+
+/** The API's query string: empty values are left out. */
+export function attendanceParams(q: AttendanceQuery): URLSearchParams {
+  const pairs: [string, string | number | undefined][] = [
+    ["user", q.user],
+    ["from_date", q.fromDate],
+    ["to_date", q.toDate],
+    ["da_id", q.daId],
+    ["region", q.region],
+    ["zone", q.zone],
+    ["woreda", q.woreda],
+    ["kebele", q.kebele],
+    ["limit", q.limit ?? 500],
+    ["start", q.start],
+  ];
+  return new URLSearchParams(pairs.filter((p): p is [string, string | number] => p[1] !== undefined && p[1] !== "").map(([k, v]) => [k, String(v)]));
+}
+
 /**
- * GET /attendance-punches?user=&from_date=&to_date=: one row per day from `fromDate` to `toDate` (YYYY-MM-DD) on which
- * the user punched; days without a punch are not sent. `user` is the DA's portal User.
+ * GET /attendance-punches: one row per day on which the user punched, from `fromDate` to `toDate`, narrowed by the
+ * other filters. Days without a punch are not sent.
  */
-export async function listAttendanceDays(user: string, fromDate: string, toDate: string): Promise<ApiAttendanceDay[]> {
-  const params = new URLSearchParams({ user, from_date: fromDate, to_date: toDate, limit: "500" });
-  const res = await authRequest<{ data: ApiAttendanceDay[] | null }>(`/da-services/attendance-punches?${params}`);
+export async function listAttendanceDays(q: AttendanceQuery): Promise<ApiAttendanceDay[]> {
+  const res = await authRequest<{ data: ApiAttendanceDay[] | null }>(`/da-services/attendance-punches?${attendanceParams(q)}`);
   return res.data ?? [];
 }
 

@@ -143,6 +143,33 @@ export async function assignAgent(body: AssignRequest): Promise<AssignmentRecord
   return res.data;
 }
 
+/** POST /farmer-links: link one farmer to a DA (Supervisor and Admin). */
+export interface FarmerLinkRequest {
+  da_id: string;
+  /** The farmer's Farmer Registry internal_record_id. */
+  farmer_id: string;
+  /** Same id on a retry returns the link already made instead of a second one. */
+  client_op_id: string;
+}
+
+export interface FarmerLink {
+  link_id: string;
+  da_id: string;
+  farmer_id: string;
+  link_type: string;
+  linked_at: string;
+  kebele: string | null;
+}
+
+/**
+ * POST /farmer-links: link a farmer to a DA. The backend refuses it (400) when the DA has no Kebele assignment, when
+ * the DA's assignment links farmers automatically, or when the farmer is already linked.
+ */
+export async function linkFarmerToAgent(body: FarmerLinkRequest): Promise<FarmerLink> {
+  const res = await authRequest<{ data: FarmerLink }>("/da-services/farmer-links", { method: "POST", body });
+  return res.data;
+}
+
 /** "2026-10-20" → "20 Oct 2026"; "—" for none. */
 export const formatAssignmentDate = (iso: string | null) =>
   iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";

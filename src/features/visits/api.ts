@@ -61,6 +61,8 @@ export interface VisitQuery {
   farmer_id?: string;
   /** Only this DA's visits. Without it a DA gets every visit in their assigned Kebeles. */
   da_id?: string;
+  /** Crop Survey / Livestock Survey / Services / Advisory / Follow-up. Older backends ignore it; rows carry visit_type. */
+  visit_type?: string;
   limit?: number;
   start?: number;
 }

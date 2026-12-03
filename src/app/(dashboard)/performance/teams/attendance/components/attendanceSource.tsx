@@ -24,7 +24,25 @@ export function toAttendanceAgent(a: ApiAgent): AttendanceAgent {
     kebele: a.kebele_name || a.kebele || "—",
     initials: initialsOf(name),
     phone: a.phone ?? "",
+    areas: { region: a.region ?? null, zone: a.zone ?? null, woreda: a.woreda ?? null, kebele: a.kebele ?? null },
   };
+}
+
+// ---- Area filters (Region, Zone, Woreda, Kebele) ----
+
+export const AREA_FILTER_KEYS = ["region", "zone", "woreda", "kebele"] as const;
+export type AreaFilterKey = (typeof AREA_FILTER_KEYS)[number];
+/** Area codes picked per level (geo Master Data codes, e.g. kebele "ET04100612"); an empty set = all. */
+export type AreaFilters = Record<AreaFilterKey, Set<string>>;
+export const NO_AREA_FILTERS: AreaFilters = { region: new Set(), zone: new Set(), woreda: new Set(), kebele: new Set() };
+
+/** Whether a DA's posting is in every picked area. */
+export const inAreas = (agent: AttendanceAgent, filters: AreaFilters) =>
+  AREA_FILTER_KEYS.every((k) => filters[k].size === 0 || filters[k].has(agent.areas?.[k] ?? ""));
+
+/** The area filters the API takes: one code per level, so a level is sent only when one area of it is picked. */
+export function apiAreaFilters(filters: AreaFilters): Partial<Record<AreaFilterKey, string>> {
+  return Object.fromEntries(AREA_FILTER_KEYS.filter((k) => filters[k].size === 1).map((k) => [k, [...filters[k]][0]]));
 }
 
 type TeamState = { agents: AttendanceAgent[]; error: string | null } | null;
@@ -48,21 +66,23 @@ function useTeam(): TeamState {
 type DaysState = { key: string; days: Map<string, ApiAttendanceDay>; failed: number };
 
 /**
- * Each DA's days with a punch from `from` to `to` (GET /attendance-punches?user=&from_date=&to_date=, one call per DA
- * with a portal user). Days without a row had no punch.
+ * Each DA's days with a punch from `from` to `to` (GET /attendance-punches, one call per DA with a portal user: the
+ * API takes one user), with the DA-ID and the picked areas as filters. Days without a row had no punch.
  */
-function useDays(agents: AttendanceAgent[], from: string, to: string) {
-  const key = `${from}|${to}|${agents.map((a) => a.id).join(",")}`;
+function useDays(agents: AttendanceAgent[], from: string, to: string, areas: Partial<Record<AreaFilterKey, string>>) {
+  const areaKey = JSON.stringify(areas);
+  const key = `${from}|${to}|${areaKey}|${agents.map((a) => a.id).join(",")}`;
   const [state, setState] = useState<DaysState | null>(null);
   useEffect(() => {
     if (agents.length === 0) return;
     let live = true;
     let failed = 0;
+    const geo = JSON.parse(areaKey) as Partial<Record<AreaFilterKey, string>>;
     Promise.all(
       agents
         .filter((a) => a.user)
         .map((a) =>
-          listAttendanceDays(a.user!, from, to).then(
+          listAttendanceDays({ user: a.user!, fromDate: from, toDate: to, daId: a.id, ...geo }).then(
             (rows) => rows.map((r) => [`${a.id}|${r.punched_date}`, r] as const),
             () => {
               failed++;
@@ -74,13 +94,15 @@ function useDays(agents: AttendanceAgent[], from: string, to: string) {
     return () => {
       live = false;
     };
-  }, [agents, from, to, key]);
+  }, [agents, from, to, areaKey, key]);
   const current = state?.key === key ? state : null;
   return { days: current?.days ?? null, failed: current?.failed ?? 0 };
 }
 
 export interface TeamAttendance {
   source: AttendanceSource;
+  /** The whole team, before the area filters (for counts). */
+  teamSize: number;
   /** The team or its days are still loading. */
   loading: boolean;
   error: string | null;
@@ -88,17 +110,19 @@ export interface TeamAttendance {
   failed: number;
 }
 
-/** The team and its attendance for the dates on screen. */
-export function useTeamAttendance(from: string, to: string): TeamAttendance {
+/** The team (narrowed to the picked areas) and its attendance for the dates on screen. */
+export function useTeamAttendance(from: string, to: string, filters: AreaFilters = NO_AREA_FILTERS): TeamAttendance {
   const team = useTeam();
-  const agents = useMemo(() => team?.agents ?? [], [team]);
-  const { days, failed } = useDays(agents, from, to);
+  const agents = useMemo(() => (team?.agents ?? []).filter((a) => inAreas(a, filters)), [team, filters]);
+  const areas = useMemo(() => apiAreaFilters(filters), [filters]);
+  const { days, failed } = useDays(agents, from, to, areas);
   const source = useMemo<AttendanceSource>(
     () => ({ agents, day: (agentId, iso) => days?.get(`${agentId}|${iso}`) }),
     [agents, days],
   );
   return {
     source,
+    teamSize: team?.agents.length ?? 0,
     loading: !team || (agents.length > 0 && !days),
     error: team?.error ?? null,
     failed,

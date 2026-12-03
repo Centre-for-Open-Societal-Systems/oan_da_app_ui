@@ -14,8 +14,8 @@ const icon = (d: string) => (
 
 const TILES: Record<KpiKey, { label: string; href?: string; accent: string; tile: string; icon: ReactNode; ranged: boolean; pending?: string }> = {
   visitsCompleted: { label: "Visits completed", href: "/visits", accent: "border-l-blue-600", tile: "bg-blue-50 text-blue-600", ranged: true, icon: icon("M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0zM12 13a3 3 0 100-6 3 3 0 000 6z") },
-  followUpsCompleted: { label: "Follow ups completed", accent: "border-l-violet-600", tile: "bg-violet-50 text-violet-700", ranged: true, pending: "API coming soon", icon: icon("M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11") },
-  advisoriesCompleted: { label: "Advisories completed", accent: "border-l-brand-green", tile: "bg-brand-tint text-brand-green", ranged: true, pending: "API coming soon", icon: icon("M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z") },
+  followUpsCompleted: { label: "Follow ups completed", href: "/visits", accent: "border-l-violet-600", tile: "bg-violet-50 text-violet-700", ranged: true, icon: icon("M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11") },
+  advisoriesCompleted: { label: "Advisories completed", href: "/visits", accent: "border-l-brand-green", tile: "bg-brand-tint text-brand-green", ranged: true, icon: icon("M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z") },
   raisedGrievances: { label: "Raised grievances", href: "/grievances", accent: "border-l-danger", tile: "bg-danger-wash text-danger", ranged: false, icon: icon("M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01") },
   agents: { label: "Agents", href: "/agents", accent: "border-l-orange-600", tile: "bg-warning-wash text-orange-700", ranged: false, icon: icon("M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75") },
   farmers: { label: "Farmers", href: "/farmers", accent: "border-l-cyan-600", tile: "bg-cyan-50 text-cyan-700", ranged: false, icon: icon("M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0") },

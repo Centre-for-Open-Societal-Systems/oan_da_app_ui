@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { Banner } from "@/components/ui/Banner";
+import { useScopeAreas } from "@/features/geo";
 import { formatLabel } from "@/lib/export";
 import {
   formatDayMonth,
@@ -19,7 +21,7 @@ import {
   type AttendanceTab,
   type CustomRangeState,
 } from "./attendanceData";
-import { AttendanceSourceProvider, useTeamAttendance } from "./attendanceSource";
+import { AREA_FILTER_KEYS, AttendanceSourceProvider, NO_AREA_FILTERS, useTeamAttendance, type AreaFilterKey, type AreaFilters } from "./attendanceSource";
 import { AttendanceHeader } from "./AttendanceHeader";
 import { AttendanceControls } from "./AttendanceControls";
 import { AgentAttendanceSummaryCard } from "./AgentAttendanceSummaryCard";
@@ -37,6 +39,13 @@ interface TeamAttendanceWorkspaceProps {
   initialAgent?: string;
   initialTab?: AttendanceTab;
 }
+
+const AREA_LABELS: Record<AreaFilterKey, [string, string]> = {
+  region: ["Region", "All regions"],
+  zone: ["Zone", "All zones"],
+  woreda: ["Woreda", "All woredas"],
+  kebele: ["Kebele", "All kebeles"],
+};
 
 const plusDays = (iso: string, days: number) => {
   const d = parseIsoDate(iso);
@@ -101,8 +110,27 @@ export function TeamAttendanceWorkspace({
     }
     return [customRange.start, customRange.end];
   }, [tab, currentDateIso, selectedWeekStartIso, selectedMonthIndex, selectedMonthYear, customRange.start, customRange.end]);
-  const { source, loading, error, failed } = useTeamAttendance(from, to);
+  // Region / Zone / Woreda / Kebele: narrow the team to DAs posted there, and are sent to GET /attendance-punches.
+  const [areaFilters, setAreaFilters] = useState<AreaFilters>(NO_AREA_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const { source, teamSize, loading, error, failed } = useTeamAttendance(from, to, areaFilters);
   const agents = source.agents;
+  const activeFilterCount = AREA_FILTER_KEYS.filter((k) => areaFilters[k].size > 0).length;
+
+  // The options: the user's own areas from the geo Master Data (get_master_data), not the team's values.
+  const geo: Record<AreaFilterKey, ReturnType<typeof useScopeAreas>> = {
+    region: useScopeAreas("region"),
+    zone: useScopeAreas("zone"),
+    woreda: useScopeAreas("woreda"),
+    kebele: useScopeAreas("kebele"),
+  };
+  const areaFields: FilterFieldConfig[] = AREA_FILTER_KEYS.map((k) => ({
+    key: k,
+    label: AREA_LABELS[k][0],
+    allLabel: AREA_LABELS[k][1],
+    placeholder: "All",
+    options: (geo[k] ?? []).map((a) => ({ value: a.code, label: a.name, count: 0 })),
+  }));
 
   // Counts for the Today tab on the picked day, across the team.
   const todayStats = useMemo(() => {
@@ -131,7 +159,9 @@ export function TeamAttendanceWorkspace({
 
   const subtitle = currentAgent
     ? `${currentAgent.name} · ${currentAgent.role} · ${currentAgent.kebele} kebele`
-    : `All agents · ${agents.length} in your team`;
+    : activeFilterCount > 0
+      ? `${agents.length} of ${teamSize} agents in the picked areas`
+      : `All agents · ${agents.length} in your team`;
 
   return (
     <AttendanceSourceProvider source={source}>
@@ -156,6 +186,8 @@ export function TeamAttendanceWorkspace({
         {/* Header */}
         <AttendanceHeader
           onExport={() => setExportOpen(true)}
+          onFilters={() => setFiltersOpen(true)}
+          activeFilterCount={activeFilterCount}
           subtitle={loading && agents.length === 0 ? "Loading your team…" : subtitle}
         />
 
@@ -185,7 +217,9 @@ export function TeamAttendanceWorkspace({
         />
 
         {loading && <p className="px-1 text-[13px] text-muted">Loading attendance…</p>}
-        {!loading && !error && agents.length === 0 && <p className="px-1 text-[13px] text-muted">No agents in your team.</p>}
+        {!loading && !error && agents.length === 0 && (
+          <p className="px-1 text-[13px] text-muted">{activeFilterCount > 0 ? "No agents in the picked areas." : "No agents in your team."}</p>
+        )}
 
         {/* Main Content by Tab */}
         {tab === "today" && (
@@ -255,6 +289,19 @@ export function TeamAttendanceWorkspace({
             customRange={customRange}
           />
         )}
+
+        <AdvancedFiltersDrawer
+          isOpen={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          fields={areaFields}
+          filters={areaFilters as unknown as FilterSelection}
+          showDateRange={false}
+          onApply={(next) => {
+            setAreaFilters(Object.fromEntries(AREA_FILTER_KEYS.map((k) => [k, next[k] ?? new Set<string>()])) as AreaFilters);
+            // The picked agents may be outside the new areas: start again from everyone left.
+            setPicked(null);
+          }}
+        />
 
         {/* Export: the attendance on screen, as a file (mounted when open, so it starts from the current selection) */}
         {exportOpen && (

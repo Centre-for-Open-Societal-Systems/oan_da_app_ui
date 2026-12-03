@@ -16,19 +16,22 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, listWholeTeam, mapWithLimit, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
 import { logFailedRequest } from "@/lib/devLog";
 import { fileDate, type CsvColumn } from "@/lib/download";
-import { downloadTable, formatLabel } from "@/lib/export";
+import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import { ImportAgentsModal } from "./ImportAgentsModal";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const UNASSIGNED = "—";
 
+/** An exported row: the agent, whether it is the signed-in user, and today's attendance when the export includes it. */
+type ExportRow = Agent & { isMe: boolean; today?: TodayAttendance | null };
+
 // The registry columns in table order — used by Export.
-const CSV_COLUMNS: CsvColumn<Agent>[] = [
+const CSV_COLUMNS: CsvColumn<ExportRow>[] = [
   { header: "DA-ID", value: (a) => a.daId },
   { header: "Full Name", value: (a) => a.fullName },
   { header: "Fayda ID", value: (a) => a.faydaId },
@@ -36,7 +39,18 @@ const CSV_COLUMNS: CsvColumn<Agent>[] = [
   { header: "Assigned Kebele", value: (a) => (a.kebele === UNASSIGNED ? "Unassigned" : a.kebele) },
   { header: "Woreda", value: (a) => a.woreda },
   { header: "Farmer Count", value: (a) => a.farmerCount },
+  { header: "You", value: (a) => (a.isMe ? "Yes" : "") },
 ];
+
+/** Check in / Check out of today, added to the export for the Supervisor and the Admin. */
+const ATTENDANCE_CSV_COLUMNS: CsvColumn<ExportRow>[] = [
+  { header: "Check in (today)", value: (a) => a.today?.checkIn ?? "" },
+  { header: "Check out (today)", value: (a) => a.today?.checkOut ?? "" },
+  { header: "Hours logged", value: (a) => a.today?.hours ?? "" },
+];
+
+/** Today's attendance calls the export runs at once (one per DA; there is no team-wide attendance API). */
+const EXPORT_ATTENDANCE_CONCURRENCY = 6;
 
 /** Today's attendance per DA-ID: undefined while loading, null when it could not be read (or the DA has no portal user). */
 type AttendanceMap = Record<string, TodayAttendance | null | undefined>;
@@ -115,6 +129,8 @@ export function AgentsRegistry() {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   // One request per pause in typing, not per key press.
@@ -235,6 +251,37 @@ export function AgentsRegistry() {
       ]
     : [];
 
+  // The whole team matching the search and filters (every page of GET /agents/my-team), with today's check in and
+  // check out for the Supervisor and the Admin: the attendance already on screen is reused, the rest is read per DA.
+  const exportWholeTeam = async (format: ExportFormat) => {
+    setExporting(true);
+    setNotice(null);
+    setExportError(null);
+    try {
+      const team = ownRowsFirst((await listWholeTeam({ search: searchText || undefined, filters: apiFilters })).map(apiAgentToAgent), isMe);
+      const exported: ExportRow[] = await mapWithLimit(team, EXPORT_ATTENDANCE_CONCURRENCY, async (a) => {
+        const row: ExportRow = { ...a, isMe: isMe(a) };
+        if (!showAttendance || !a.user) return row;
+        if (attendance[a.daId] !== undefined) return { ...row, today: attendance[a.daId] };
+        const today = await fetchTodayAttendance(a.user).catch((err: unknown) => {
+          logFailedRequest(`Today's attendance of ${a.daId}`, err);
+          return null;
+        });
+        return { ...row, today };
+      });
+      const missing = showAttendance ? exported.filter((r) => r.user && r.today === null).length : 0;
+      downloadTable(format, `da-registry-${fileDate()}`, exported, showAttendance ? [...CSV_COLUMNS, ...ATTENDANCE_CSV_COLUMNS] : CSV_COLUMNS, "DA master registry");
+      setNotice(
+        `Exported all ${exported.length} agent${exported.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)})` +
+          (showAttendance ? ` with today's check in and check out${missing ? `; attendance could not be read for ${missing}` : ""}.` : "."),
+      );
+    } catch (err) {
+      setExportError(describeAgentError(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const columns: Column<Agent>[] = [
     {
       key: "sNo",
@@ -354,14 +401,11 @@ export function AgentsRegistry() {
               </button>
             )}
             <ExportButton
-              label="Export"
               icon={false}
-              disabled={rows.length === 0}
+              label={exporting ? "Exporting…" : "Export"}
+              disabled={exporting || rows.length === 0}
               className="h-9 sm:h-10 rounded-xl text-[12.5px] sm:text-[13.5px]"
-              onExport={(format) => {
-                downloadTable(format, `da-registry-${fileDate()}`, rows, CSV_COLUMNS, "DA master registry");
-                setNotice(`Exported ${rows.length} agent${rows.length === 1 ? "" : "s"} matching the current filters (${formatLabel(format)}).`);
-              }}
+              onExport={exportWholeTeam}
             />
             {reportsToName && (
               <span className="inline-flex h-9 sm:h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] sm:text-[13.5px] text-muted shadow-xs">
@@ -402,6 +446,7 @@ export function AgentsRegistry() {
           </Banner>
         )}
         {notice && <Banner tone="success" className="mx-4 mb-3" onDismiss={() => setNotice(null)}>{notice}</Banner>}
+        {exportError && <Banner tone="error" title="Export failed" className="mx-4 mb-3" onDismiss={() => setExportError(null)}>{exportError}</Banner>}
 
         <div>
           <DataTable

@@ -30,11 +30,18 @@ describe("kpiTilesFor", () => {
   });
 });
 
+// Completed visits of every type: the backend does not filter by visit_type yet, so the count reads visit_type.
+const VISITS = ["Follow-up", "Advisory", "Crop Survey", "Follow-up"].map((visit_type, i) => ({ name: `DA-VIS-${i}`, visit_type, kebele: null }));
+
 describe("fetchKpis", () => {
   it("reads each tile from its own API and leaves the tiles without one empty", async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url.startsWith("/v1/da-services/visits?")) return json({ data: [], meta: { total: 7 } });
+      if (url.startsWith("/v1/da-services/visits?")) {
+        // The tile counts (limit=1) read meta.total; the per-type counts read the rows.
+        if (url.includes("limit=1&") || url.endsWith("limit=1")) return json({ data: [], meta: { total: 7 } });
+        return json({ data: VISITS, meta: { total: VISITS.length } });
+      }
       if (url.startsWith("/v1/da-services/grievances/summary")) return json({ data: { cards: [{ status: "Submitted", label: "Submitted", order: 2, is_open: 1, is_terminal: 0, count: 3 }, { status: "All", label: "All", order: 1, is_open: 0, is_terminal: 0, count: 12 }] } });
       if (url.startsWith("/v1/da-services/agents?")) return json({ data: { agents: [], total: 42 } });
       if (url.startsWith("/v1/da-services/farmers?")) return json({ data: [], meta: { number_of_items: 128 } });
@@ -45,14 +52,17 @@ describe("fetchKpis", () => {
 
     expect(kpis).toEqual({
       visitsCompleted: { value: 7 },
-      followUpsCompleted: { value: null },
-      advisoriesCompleted: { value: null },
+      followUpsCompleted: { value: 2 },
+      advisoriesCompleted: { value: 1 },
       raisedGrievances: { value: 12 },
       agents: { value: 42 },
       farmers: { value: 128 },
     });
-    const visitsUrl = fetchMock.mock.calls.map(([u]) => String(u)).find((u) => u.includes("/visits?"))!;
-    expect(new URL(visitsUrl, "http://x").searchParams.toString()).toBe("status=Completed&from=2026-10-30&to=2026-11-28&limit=1");
+    const visitUrls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/visits?"));
+    const params = visitUrls.map((u) => new URL(u, "http://x").searchParams.toString());
+    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&limit=1");
+    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&visit_type=Follow-up&limit=500&start=0");
+    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&visit_type=Advisory&limit=500&start=0");
   });
 
   it("marks only the tile whose call failed", async () => {
