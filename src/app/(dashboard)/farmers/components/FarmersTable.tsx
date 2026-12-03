@@ -40,11 +40,9 @@ import { downloadTable, formatLabel } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
 import { useAreaFilter } from "@/features/geo";
 
-const STATUS_ORDER = ["Active", "Inactive"];
-
-/** Filter options with counts from the loaded rows; `order` fixes the list, otherwise first-seen order. */
-const optionsOf = (values: string[], order?: string[]): FilterOption[] =>
-  (order ?? [...new Set(values)]).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+// The Status filter's options. They carry no count: the filter narrows the page on screen, so a number here would be
+// that page's, not the list's.
+const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
 const SEARCH_PLACEHOLDER = "Search name, Farmer-ID or phone…";
 
@@ -96,10 +94,9 @@ export function FarmersTable() {
 
   // The Kebele column filters too when Kebele is one of the user's levels (it is not for a user posted to one Kebele).
   const kebeleField = area.field("kebele");
-  const statusOptions = optionsOf(source.map((f) => farmerActivity(f.status)), STATUS_ORDER);
   const filterFields: FilterFieldConfig[] = [
     ...area.fields,
-    { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
+    { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: STATUS_OPTIONS },
   ];
 
   const selectedFarmers = source.filter((f) => selected.has(f.id));
@@ -282,7 +279,7 @@ export function FarmersTable() {
                 <th className="px-4 py-3 text-center font-semibold">Plots</th>
                 <th className="px-4 py-3 text-center font-semibold">Approved Date</th>
                 <th className="px-4 py-3 text-center font-semibold">
-                  <FilterDropdown label="Status" allLabel="All Status" options={statusOptions} selected={filters.status} onApply={setColumnFilter("status")} />
+                  <FilterDropdown label="Status" allLabel="All Status" options={STATUS_OPTIONS} selected={filters.status} onApply={setColumnFilter("status")} />
                 </th>
                 <th className="px-4 py-3 text-center font-semibold">Action</th>
               </tr>
