@@ -29,7 +29,8 @@ const ROLE_LEVEL: Partial<Record<string, AreaLevel>> = { DA: "kebele", Superviso
 
 /** Length of a level's code: Region ET01, Zone ET0101, Woreda ET010101 (a Kebele's is longer). */
 const CODE_LENGTH: Record<Exclude<AreaLevel, "kebele">, number> = { region: 4, zone: 6, woreda: 8 };
-const GEO_CODE = /^ET\d+$/;
+/** A geo Master Data code: ET, then the digits of each level. */
+export const GEO_CODE = /^ET\d+$/;
 
 type Ref = { id: string; name: string } | null | undefined;
 type Location = Partial<Record<AreaLevel, Ref>> | null | undefined;
