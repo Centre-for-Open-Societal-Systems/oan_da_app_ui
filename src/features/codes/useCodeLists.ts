@@ -1,3 +1,5 @@
+"use client";
+
 import { useCallback, useEffect, useState } from "react";
 import { codeList, codeName, isCodeListRead, loadCodeList, type CodeAttribute, type CodeValue } from "./codeLists";
 
