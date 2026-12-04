@@ -8,6 +8,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -112,13 +113,16 @@ export function LeaveOverview() {
         <div className="flex flex-col gap-5">
           <Card className="overflow-hidden p-0">
             <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+                <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+                <TotalBadge total={shown.length} itemLabel="regions" />
+              </div>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <SearchInput value={query} onChange={setQuery} placeholder="Search Region, Leave year..." className="sm:[&_input]:w-[220px]" />
                 <AdvancedFiltersButton activeCount={activeCount} onClick={() => setIsFiltersOpen(true)} />
               </div>
             </div>
-            <DataTable columns={columns} rows={shown} rowKey={(r) => r.region} itemLabel="regions" minWidth="640px" emptyTitle="No regions match these filters" emptyHint="Clear a filter or search for another region." />
+            <DataTable columns={columns} rows={shown} rowKey={(r) => r.region} itemLabel="regions" showTotal={false} minWidth="640px" emptyTitle="No regions match these filters" emptyHint="Clear a filter or search for another region." />
             <AdvancedFiltersDrawer
               isOpen={isFiltersOpen}
               onClose={() => setIsFiltersOpen(false)}

@@ -6,6 +6,7 @@ import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
 import { Pill } from "@/components/ui/Pill";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
@@ -131,7 +132,10 @@ export function SurveyTasks() {
     <Card className="overflow-hidden p-0 shadow-card">
       <div className="flex flex-col gap-2.5 sm:gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between border-b border-line-soft">
         <div>
-          <h2 className="text-[15px] sm:text-[16px] font-semibold text-ink">Assigned surveys</h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[15px] sm:text-[16px] font-semibold text-ink">Assigned surveys</h2>
+            {state === "ready" && <TotalBadge total={rows.length} itemLabel="surveys" />}
+          </div>
           <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-ink-soft">Pick a farmer from your Kebele, take consent, then capture the answers. One response per farmer per survey.</p>
         </div>
         <div className="flex w-full items-center gap-2 sm:gap-2.5 sm:w-auto lg:w-auto lg:justify-end">
@@ -151,6 +155,7 @@ export function SurveyTasks() {
       {state === "error" && error && <p className="px-4 pb-2 text-[12.5px] font-medium text-danger">{error}</p>}
       <DataTable
         itemLabel="surveys"
+        showTotal={false}
         columns={columns}
         rows={rows}
         rowKey={(s) => s.id}

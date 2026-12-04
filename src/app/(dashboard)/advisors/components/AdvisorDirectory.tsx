@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { Button } from "@/components/ui/Button";
@@ -180,11 +181,7 @@ export function AdvisorDirectory({
         <div className="flex flex-col gap-3.5 px-4 py-3.5 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between border-b border-line">
           <div className="flex items-center gap-2.5">
             <h2 className="text-[15px] sm:text-[16px] font-semibold text-ink">Advisor directory</h2>
-            {state !== "loading" && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 border border-slate-200/60">
-                {rows.length === advisors.length ? `${advisors.length} advisors` : `${rows.length} of ${advisors.length} advisors`}
-              </span>
-            )}
+            {state === "ready" && <TotalBadge total={rows.length} itemLabel="advisors" />}
           </div>
           <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
@@ -203,6 +200,7 @@ export function AdvisorDirectory({
 
         <DataTable
           itemLabel="advisors"
+          showTotal={false}
           columns={columns}
           rows={rows}
           rowKey={(a) => a.id}

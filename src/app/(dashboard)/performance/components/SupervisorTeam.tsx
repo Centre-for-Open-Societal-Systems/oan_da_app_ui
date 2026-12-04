@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -142,7 +142,10 @@ export function SupervisorTeam() {
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-[15px] font-semibold text-ink">Team Performance</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">Team Performance</h2>
+              <TotalBadge total={paginationProps.total} itemLabel="results" />
+            </div>
             <p className="mt-0.5 text-[12.5px] text-ink-soft">Review agent submissions, track progress and follow up on discussions.</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -210,7 +213,7 @@ export function SupervisorTeam() {
           </table>
         </div>
 
-        <TablePagination {...paginationProps} itemLabel="results" />
+        <TablePagination {...paginationProps} itemLabel="results" showTotal={false} />
       </Card>
 
       {entering && <FigureEntryModal agent={entering} onClose={() => setEntering(null)} onSave={() => saveFigures(entering)} />}

@@ -6,6 +6,7 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig } from "@/components/ui/A
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { Pill, type PillTone } from "@/components/ui/Pill";
@@ -242,13 +243,16 @@ export function TeamLeave() {
 
       <Card className="overflow-hidden p-0">
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-[17px] font-bold text-ink">All agents</h3>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h3 className="text-[17px] font-bold text-ink">All agents</h3>
+            <TotalBadge total={shown.length} itemLabel="agents" />
+          </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <SearchInput value={query} onChange={setQuery} placeholder="Search Agent, kebele..." className="sm:[&_input]:w-[210px]" />
             <AdvancedFiltersButton activeCount={activeFilterCount} onClick={() => setIsFiltersOpen(true)} />
           </div>
         </div>
-        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="agents" minWidth="860px" emptyTitle={rows.length === 0 ? "No data yet" : "No team leave matches these filters"} emptyHint={rows.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try another search."} />
+        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="agents" showTotal={false} minWidth="860px" emptyTitle={rows.length === 0 ? "No data yet" : "No team leave matches these filters"} emptyHint={rows.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try another search."} />
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}

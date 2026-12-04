@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -84,7 +85,10 @@ export function IssuancePipeline() {
       {/* Toolbar */}
       <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">DA-ID management</h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[15px] font-semibold text-ink">DA-ID management</h2>
+            <TotalBadge total={rows.length} itemLabel="DA-ID records" />
+          </div>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">A DA-ID is minted only after a Fayda match and a uniqueness check; every generation event is timestamped.</p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -98,7 +102,7 @@ export function IssuancePipeline() {
       </div>
       {notice && <Banner tone="success" className="mx-4 mb-3" onDismiss={() => setNotice(null)}>{notice}</Banner>}
       <div>
-        <DataTable itemLabel="DA-ID records" columns={columns} rows={rows} rowKey={(e) => e.daId} minWidth="1100px" emptyTitle="No records match the selected filters" emptyHint="Clear a filter or try a different search." />
+        <DataTable itemLabel="DA-ID records" showTotal={false} columns={columns} rows={rows} rowKey={(e) => e.daId} minWidth="1100px" emptyTitle="No records match the selected filters" emptyHint="Clear a filter or try a different search." />
       </div>
 
       <AdvancedFiltersDrawer

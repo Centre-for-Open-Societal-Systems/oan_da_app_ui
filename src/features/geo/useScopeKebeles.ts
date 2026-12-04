@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listKbGeo, type KbGeo } from "@/features/communication";
-import type { AreaLevel, AreaPreset } from "./areaPreset";
-import { useUserAreaPreset } from "./AreaPicker";
+import { useAuthStore } from "@/store/useAuthStore";
+import { fixedAreaCodes } from "./areaFilters";
+import type { AreaLevel } from "./areaPreset";
 
 const PARENT: Record<AreaLevel, AreaLevel | null> = { region: null, zone: "region", woreda: "zone", kebele: "woreda" };
 
@@ -10,25 +11,28 @@ const PARENT: Record<AreaLevel, AreaLevel | null> = { region: null, zone: "regio
  * the user's nearest area is two levels up, the level between to walk first. Null when the list would be country-wide
  * below Region (an Admin's Woredas or Kebeles), which is too long to read.
  */
-function plan(level: AreaLevel, preset: AreaPreset): { from: string; via: AreaLevel | null } | null {
+function plan(level: AreaLevel, own: Partial<Record<AreaLevel, string>>): { from: string; via: AreaLevel | null } | null {
   if (level === "region") return { from: "ET", via: null };
   const parent = PARENT[level]!;
-  if (preset[parent]) return { from: preset[parent]!.code, via: null };
-  // One level further up: e.g. an Executive's Kebeles are those of every Woreda in their Zone.
+  if (own[parent]) return { from: own[parent], via: null };
+  // One level further up: e.g. a Zone user's Kebeles are those of every Woreda in their Zone.
   const grand = PARENT[parent];
-  if (grand && preset[grand]) return { from: preset[grand]!.code, via: parent };
+  if (grand && own[grand]) return { from: own[grand], via: parent };
   return null;
 }
 
 /**
  * Every area of `level` in the signed-in user's own area, from the geo Master Data (get_master_data), for filter
- * dropdowns: all Kebeles of the user's Woreda (a DA's or a Supervisor's), all Woredas of their Zone, all Zones of their
- * Region, every Region. One level further up is walked too (an Executive's Kebeles: every Woreda of their Zone). Null
- * while loading; empty when the user has no area to read it under (an Admin's Woredas and Kebeles).
+ * dropdowns: all Kebeles of the user's Woreda, all Woredas of their Zone, all Zones of their Region, every Region. The
+ * user's area is where GET /me places them, whatever their role. One level further up is walked too (a Zone user's
+ * Kebeles: every Woreda of their Zone). Null while loading; empty when the user has no area to read it under (a
+ * country-level user's Woredas and Kebeles).
  */
 export function useScopeAreas(level: AreaLevel): KbGeo[] | null {
-  const preset = useUserAreaPreset();
-  const steps = plan(level, preset);
+  // The user's own area as GET /me places them (not their role): the same rule as useAreaFilter.
+  const location = useAuthStore((s) => s.profile?.location);
+  const own = useMemo(() => fixedAreaCodes(location), [location]);
+  const steps = plan(level, own);
   const key = steps ? `${level}:${steps.from}:${steps.via ?? ""}` : null;
   const [loaded, setLoaded] = useState<{ key: string; areas: KbGeo[] } | null>(null);
 

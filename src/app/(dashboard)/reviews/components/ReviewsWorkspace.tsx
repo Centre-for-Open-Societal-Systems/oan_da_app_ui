@@ -13,7 +13,7 @@ import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import type { FilterOption } from "@/components/ui/FilterDropdown";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { AGENTS } from "@/features/agents";
 
 type ReviewStatus =
@@ -476,8 +476,9 @@ export function ReviewsWorkspace({
         <>
           <Card className="overflow-hidden p-0 shadow-card">
             <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-              <div>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
                 <h2 className="text-[15px] font-semibold text-ink">Reviews</h2>
+                <TotalBadge total={paginationProps.total} itemLabel="reviews" />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex h-9 min-w-[230px] items-center gap-2 rounded-lg border border-zinc-200 bg-slate-50 px-3 text-sm text-muted">
@@ -570,7 +571,7 @@ export function ReviewsWorkspace({
                 </p>
               )}
             </div>
-            <TablePagination itemLabel="reviews" {...paginationProps} />
+            <TablePagination itemLabel="reviews" {...paginationProps} showTotal={false} />
           </Card>
 
           <AdvancedFiltersDrawer

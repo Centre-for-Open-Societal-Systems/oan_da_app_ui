@@ -48,13 +48,14 @@ export function HoldingsSection({ plots = PLOTS }: { plots?: Plot[] }) {
   ];
 
   return (
-    <SectionCard title="Holdings and Plots" bodyClassName="p-0">
+    <SectionCard title="Holdings and Plots" total={plots.length} itemLabel="plots" bodyClassName="p-0">
       <DataTable
         columns={columns}
         rows={plots.map((plot, index) => ({ ...plot, label: `Plot ${index + 1}` }))}
         rowKey={(row) => row.code}
         minWidth="720px"
         itemLabel="plots"
+        showTotal={false}
         emptyTitle="No plots recorded in the Farmer Registry."
       />
 

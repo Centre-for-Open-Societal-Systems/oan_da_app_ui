@@ -10,7 +10,7 @@ import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { Pill } from "@/components/ui/Pill";
 import { RowAction } from "@/components/ui/RowAction";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import {
   COMPLIANCE_FILTER_FIELDS,
   INCENTIVE_STATUS_TONE,
@@ -95,7 +95,10 @@ export function TeamComplianceTable() {
     <Card className="overflow-hidden p-0 shadow-card">
       <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-[18px] font-semibold text-ink">Agent compliance</h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[18px] font-semibold text-ink">Agent compliance</h2>
+            <TotalBadge total={paginationProps.total} itemLabel="DA identifiers" />
+          </div>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">Alphabetically sorted · Active woreda developmental field agents</p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -165,7 +168,7 @@ export function TeamComplianceTable() {
         </table>
       </div>
 
-      <TablePagination {...paginationProps} itemLabel="DA identifiers" />
+      <TablePagination {...paginationProps} itemLabel="DA identifiers" showTotal={false} />
 
       <AdvancedFiltersDrawer
         isOpen={isFiltersOpen}

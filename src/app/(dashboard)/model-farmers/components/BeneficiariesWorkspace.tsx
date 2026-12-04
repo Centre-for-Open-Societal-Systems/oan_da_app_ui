@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { DataTable, type Column } from "@/components/ui/DataTable";
-import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { PAGE_SIZES, TablePagination, TotalBadge } from "@/components/ui/TablePagination";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -512,6 +512,7 @@ export function BeneficiariesWorkspace() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="text-[16px] sm:text-[17px] font-semibold text-ink">{singleSegment ? titleOf(singleSegment) : "All Model Farmers"}</h2>
+              {!loadError && links && !linksLoading && <TotalBadge total={links.total} itemLabel="Model Farmers" />}
               {singleSegment && (
                 <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-brand-green border border-brand-green/20">
                   Filtered
@@ -556,6 +557,7 @@ export function BeneficiariesWorkspace() {
             pageSize={pageSize}
             total={links.total}
             itemLabel="Model Farmers"
+            showTotal={false}
             onPageChange={setPage}
             onPageSizeChange={(size: number) => {
               setPageSize(size);

@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { StatCard } from "@/components/ui/StatCard";
 import { Banner } from "@/components/ui/Banner";
@@ -196,7 +197,10 @@ export function IssueQueue() {
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-[15px] font-semibold text-ink">Issue queue — Bako Tibe</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">Issue queue — Bako Tibe</h2>
+              <TotalBadge total={rows.length} itemLabel="issues" />
+            </div>
             <p className="mt-0.5 text-[12.5px] text-ink-soft">Internal operational issues routed to you as the responsible Supervisor. Farmer grievances are triaged in the external Grievance Service, not here.</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -207,7 +211,7 @@ export function IssueQueue() {
         </div>
         {notice && <Banner tone="success" className="mx-4 mb-3" onDismiss={() => setNotice(null)}>{notice}</Banner>}
         <div>
-          <DataTable itemLabel="issues" columns={columns} rows={rows} rowKey={(i) => i.ref} minWidth="1200px" emptyTitle="No issues match the selected filters" emptyHint="Clear a filter or try a different search." />
+          <DataTable itemLabel="issues" showTotal={false} columns={columns} rows={rows} rowKey={(i) => i.ref} minWidth="1200px" emptyTitle="No issues match the selected filters" emptyHint="Clear a filter or try a different search." />
         </div>
 
         <AdvancedFiltersDrawer

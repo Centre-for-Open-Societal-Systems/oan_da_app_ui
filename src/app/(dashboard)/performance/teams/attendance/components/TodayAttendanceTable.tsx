@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import {
   getTodayAttendanceForDate,
   getTodayIso,
@@ -55,9 +55,13 @@ export function TodayAttendanceTable({
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between border-b border-line-soft">
         <div>
-          <h2 className="text-[15px] sm:text-[16px] font-bold text-ink">
-            {selectedDateIso !== todayIso ? `Attendance for ${selectedDate}` : "Today's attendance"}
-          </h2>
+          {/* Wraps: the date makes this heading long on a phone. */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-2.5">
+            <h2 className="text-[15px] sm:text-[16px] font-bold text-ink">
+              {selectedDateIso !== todayIso ? `Attendance for ${selectedDate}` : "Today's attendance"}
+            </h2>
+            <TotalBadge total={paginationProps.total} itemLabel="agents" />
+          </div>
           <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-ink-soft">
             {selectedDateIso !== todayIso
               ? `Check-in, check-out and hours for ${selectedDate}.`
@@ -139,7 +143,7 @@ export function TodayAttendanceTable({
       </div>
 
       {/* Pagination Footer */}
-      <TablePagination {...paginationProps} itemLabel="agents" />
+      <TablePagination {...paginationProps} itemLabel="agents" showTotal={false} />
     </Card>
   );
 }

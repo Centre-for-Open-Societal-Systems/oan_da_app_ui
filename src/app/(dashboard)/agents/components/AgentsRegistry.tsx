@@ -14,7 +14,7 @@ import { Banner } from "@/components/ui/Banner";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { PAGE_SIZES, TablePagination, TotalBadge } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, listWholeTeam, mapWithLimit, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { useMyProfile } from "@/features/profile";
@@ -422,9 +422,7 @@ export function AgentsRegistry() {
         <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between">
           <div className="flex shrink-0 items-center gap-2.5">
             <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{isDA ? "Team members" : "Master registry"}</h2>
-            {loaded && !loaded.error && !loading && (
-              <span className="text-[12.5px] sm:text-[13px] text-muted">{loaded.total.toLocaleString()} in your {isDA ? "Kebele" : "scope"}</span>
-            )}
+            {loaded && !loaded.error && !loading && <TotalBadge total={loaded.total} itemLabel="agents" />}
           </div>
           <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
@@ -469,6 +467,7 @@ export function AgentsRegistry() {
               pageSize={pageSize}
               total={loaded.total}
               itemLabel="agents"
+              showTotal={false}
               onPageChange={setPage}
               onPageSizeChange={(size: number) => {
                 setPageSize(size);

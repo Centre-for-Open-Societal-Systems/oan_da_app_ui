@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -92,7 +92,10 @@ export function SupervisorPerformance() {
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-[15px] font-semibold text-ink">My Performance</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">My Performance</h2>
+              <TotalBadge total={paginationProps.total} itemLabel="results" />
+            </div>
             <p className="mt-0.5 text-[12.5px] text-ink-soft">Track KPI targets, achievement and progress.</p>
           </div>
           <SearchInput value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
@@ -150,7 +153,7 @@ export function SupervisorPerformance() {
           </table>
         </div>
 
-        <TablePagination {...paginationProps} itemLabel="results" />
+        <TablePagination {...paginationProps} itemLabel="results" showTotal={false} />
       </Card>
 
       <Card className="overflow-hidden p-0 shadow-card">
