@@ -1,4 +1,6 @@
 import { authRequest } from "@/features/auth";
+import { getMasterData } from "@/features/masterData";
+import { queryString } from "@/lib/query";
 import type { AgentAssignment, AgentAssignStatus, AssignmentStatus, AssociationMode, Geofence } from "./data";
 
 /** One row of GET /v1/da-services/assignments (and the core of /assignments/me). */
@@ -83,25 +85,18 @@ export interface MyAssignment extends ApiAssignmentRow {
   history: AssignmentRecord[];
 }
 
-const query = (params: Record<string, string | number | undefined>) => {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
-  const s = q.toString();
-  return s ? `?${s}` : "";
-};
-
 /**
  * GET /assignments: DAs of a Woreda with their Kebele posting. A Supervisor's own Woreda is used when `woreda`
  * is left out; an Admin without one gets every DA.
  */
 export async function listAssignments(p: { woreda?: string; q?: string; limit?: number; start?: number } = {}): Promise<{ rows: ApiAssignmentRow[]; total: number; summary: AssignmentSummary }> {
-  const res = await authRequest<{ data: ApiAssignmentRow[]; meta: { total: number; summary: AssignmentSummary } }>(`/da-services/assignments${query({ limit: 500, ...p })}`);
+  const res = await authRequest<{ data: ApiAssignmentRow[]; meta: { total: number; summary: AssignmentSummary } }>(`/da-services/assignments${queryString({ limit: 500, ...p })}`);
   return { rows: res.data, total: res.meta.total, summary: res.meta.summary };
 }
 
 /** GET /assignments/coverage: one tile per Kebele of the Woreda (a Supervisor's own when left out). */
 export async function fetchCoverage(woreda?: string): Promise<CoverageResponse> {
-  const res = await authRequest<{ data: CoverageResponse }>(`/da-services/assignments/coverage${query({ woreda })}`);
+  const res = await authRequest<{ data: CoverageResponse }>(`/da-services/assignments/coverage${queryString({ woreda })}`);
   return res.data;
 }
 
@@ -116,8 +111,7 @@ export async function fetchMyAssignment(): Promise<MyAssignment> {
  * (page 2 repeats page 1), so one call gets the whole list.
  */
 export async function listGeo({ fieldName, parent }: { fieldName: GeoField; parent: string }): Promise<GeoArea[]> {
-  const res = await authRequest<{ data: GeoArea[] }>(`/da-services/get_master_data${query({ data_type: "geo", field_name: fieldName, parent })}`);
-  return res.data;
+  return [...(await getMasterData<GeoArea>({ data_type: "geo", field_name: fieldName, parent }))];
 }
 
 export interface AssignRequest {

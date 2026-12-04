@@ -7,6 +7,7 @@ export * from "./team";
 export * from "./myTeam";
 export * from "./useReportsTo";
 export * from "./types";
+export * from "./codeNames";
 export * from "./components/ExceptionsPanel";
 export * from "./components/RecentImportsPanel";
 export * from "./components/BulkImportsPanel";

@@ -1,8 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { listAttendanceDays, listMyTeam, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
-import { CODE_ATTRIBUTES, codeName, loadCodeList, type CodeValue } from "@/features/codes";
+import { listAttendanceDays, listMyTeam, loadAgentCodeLists, nameAgentCodes, type AgentCodeLists, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
 import { EMPTY_SOURCE, type AttendanceAgent, type AttendanceSource } from "./attendanceData";
 
 const initialsOf = (name: string) =>
@@ -16,15 +15,16 @@ const initialsOf = (name: string) =>
 
 /**
  * A my-team DA as the attendance page shows it; the DA-ID is its id. The specialisation comes as its
- * DA_SPECIALISATION code and is named from `specialisations` (the code is shown when the list does not hold it).
+ * DA_SPECIALISATION code and is named from `lists` (the code is shown when the list does not hold it).
  */
-export function toAttendanceAgent(a: ApiAgent, specialisations: CodeValue[] = []): AttendanceAgent {
+export function toAttendanceAgent(api: ApiAgent, lists: AgentCodeLists = { educationLevel: [], specialisation: [] }): AttendanceAgent {
+  const a = nameAgentCodes(api, lists);
   const name = a.full_name?.trim() || a.da_id;
   return {
     id: a.da_id,
     user: a.user ?? null,
     name,
-    role: a.specialisation ? `DA – ${codeName(specialisations, a.specialisation)}` : "Development Agent",
+    role: a.specialisation ? `DA – ${a.specialisation}` : "Development Agent",
     kebele: a.kebele_name || a.kebele || "—",
     initials: initialsOf(name),
     phone: a.phone ?? "",
@@ -58,8 +58,8 @@ function useTeam(): TeamState {
   useEffect(() => {
     let live = true;
     // The specialisation code list never fails the page: an unread list shows the codes.
-    Promise.all([listMyTeam({ limit: 500 }), loadCodeList(CODE_ATTRIBUTES.specialisation)]).then(
-      ([t, specialisations]) => live && setTeam({ agents: t.agents.map((a) => toAttendanceAgent(a, specialisations)), error: null }),
+    Promise.all([listMyTeam({ limit: 500 }), loadAgentCodeLists()]).then(
+      ([t, lists]) => live && setTeam({ agents: t.agents.map((a) => toAttendanceAgent(a, lists)), error: null }),
       (err: unknown) => live && setTeam({ agents: [], error: err instanceof Error ? err.message : "Could not load your team." }),
     );
     return () => {

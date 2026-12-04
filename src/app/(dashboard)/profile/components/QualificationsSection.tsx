@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { CODE_ATTRIBUTES, codeName, useCodeLists } from "@/features/codes";
+import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { CertificateDocuments, type Certificate } from "@/features/farmers";
 import { describeProfileError, fetchProfileDocument, profileCertificates, type ProfileQualification } from "@/features/profile";
 import { UploadCertificateModal } from "./UploadCertificateModal";
@@ -19,8 +19,8 @@ interface Props {
 // View (GET /profile/documents/{document_id}) because it lives only about an hour.
 export function QualificationsSection({ qualifications = [] }: Props) {
   // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
-  const levels = useCodeLists([CODE_ATTRIBUTES.educationLevel])[CODE_ATTRIBUTES.educationLevel];
-  const registryCertificates = useMemo(() => profileCertificates(qualifications, (code) => codeName(levels, code)), [qualifications, levels]);
+  const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
+  const registryCertificates = useMemo(() => profileCertificates(qualifications, levelName), [qualifications, levelName]);
   // Files picked here stay on this page only: there is no upload API for the user's own record yet.
   const [uploaded, setUploaded] = useState<Certificate[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -78,7 +78,7 @@ export function QualificationsSection({ qualifications = [] }: Props) {
               {qualifications.map((q) => (
                 <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
                   <span className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-                    {codeName(levels, q.education_level) || "—"}
+                    {levelName(q.education_level) || "—"}
                     {q.is_main && <span className="rounded-[12px] border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">Main</span>}
                   </span>
                   <span className="text-[13px] text-ink-soft">

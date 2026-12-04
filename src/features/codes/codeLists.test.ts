@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { codeList, codeName, codeOptions, loadCodeList, resetCodeLists } from "./codeLists";
+import { resetMasterData } from "@/features/masterData";
+import { codeList, codeName, codeOptions, codePlaceholder, isCodeListRead, loadCodeList, resetCodeLists } from "./codeLists";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -26,6 +27,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   resetCodeLists();
+  resetMasterData();
   useAuthStore.getState().signIn({ id: "u", name: "u", email: "u" }, "DA", { accessToken: "t", refreshToken: "r", expiresAt: Date.now() + 600_000 });
 });
 
@@ -49,7 +51,10 @@ describe("code lists", () => {
 
     await expect(loadCodeList("DA_EDUCATION_LEVEL")).resolves.toEqual([]);
     expect(codeList("DA_EDUCATION_LEVEL")).toEqual([]);
+    // Unread, not empty: a dropdown shows its Retry instead of an empty list.
+    expect(isCodeListRead("DA_EDUCATION_LEVEL")).toBe(false);
     await expect(loadCodeList("DA_EDUCATION_LEVEL")).resolves.toHaveLength(2);
+    expect(isCodeListRead("DA_EDUCATION_LEVEL")).toBe(true);
   });
 
   it("shows the name of a code, and the code itself when the list does not hold it", () => {
@@ -67,5 +72,6 @@ describe("code lists", () => {
     expect(codeOptions(list, "DIPLOMA")).toBe(list);
     expect(codeOptions(list, "PHD")).toEqual([{ code: "PHD", name: "PHD" }, { code: "DIPLOMA", name: "Diploma" }]);
     expect(codeOptions(list, "")).toBe(list);
+    expect(codePlaceholder("Education level")).toBe("Select education level");
   });
 });

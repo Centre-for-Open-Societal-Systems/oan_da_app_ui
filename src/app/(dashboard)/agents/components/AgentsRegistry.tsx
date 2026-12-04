@@ -16,10 +16,9 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, listWholeTeam, mapWithLimit, ownRowsFirst, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, listWholeTeam, mapWithLimit, ownRowsFirst, useAgentCodeNames, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
-import { CODE_ATTRIBUTES, codeName, useCodeLists } from "@/features/codes";
 import { logFailedRequest } from "@/lib/devLog";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
@@ -170,11 +169,8 @@ export function AgentsRegistry() {
   // The registry reads every DA's record, so a page can take a few seconds on the first load.
   const loading = loaded === null || loaded.key !== requestKey;
   // A specialisation comes as its DA_SPECIALISATION code; the grid, the filter and the export show its name.
-  const specialisations = useCodeLists([CODE_ATTRIBUTES.specialisation])[CODE_ATTRIBUTES.specialisation];
-  const source = useMemo(
-    () => (loading || !loaded ? [] : loaded.rows.map((a) => ({ ...a, specialisation: codeName(specialisations, a.specialisation) }))),
-    [loading, loaded, specialisations],
-  );
+  const { nameAgent, specialisationName } = useAgentCodeNames();
+  const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map(nameAgent)), [loading, loaded, nameAgent]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
 
@@ -187,7 +183,7 @@ export function AgentsRegistry() {
   const setFilter = (key: keyof Filters) => (next: Set<string>) => applyFilters({ ...filters, [key]: next }, [key]);
 
   const options = (key: keyof Filters) => optionsFor(facets, key, filters[key]);
-  const specialisationOptions = options("specialisation").map((o) => ({ ...o, label: specialisations.find((v) => v.code === o.value)?.name ?? o.label }));
+  const specialisationOptions = options("specialisation").map((o) => ({ ...o, label: specialisationName(o.value) || o.label }));
   const kebeleOptions = options("kebele");
   const woredaOptions = options("woreda");
   const filterFields: FilterFieldConfig[] = [
@@ -264,7 +260,7 @@ export function AgentsRegistry() {
     setNotice(null);
     setExportError(null);
     try {
-      const team = ownRowsFirst((await listWholeTeam({ search: searchText || undefined, filters: apiFilters })).map(apiAgentToAgent).map((a) => ({ ...a, specialisation: codeName(specialisations, a.specialisation) })), isMe);
+      const team = ownRowsFirst((await listWholeTeam({ search: searchText || undefined, filters: apiFilters })).map(apiAgentToAgent).map(nameAgent), isMe);
       const exported: ExportRow[] = await mapWithLimit(team, EXPORT_ATTENDANCE_CONCURRENCY, async (a) => {
         const row: ExportRow = { ...a, isMe: isMe(a) };
         if (!showAttendance || !a.user) return row;

@@ -5,8 +5,7 @@ import { BackLink } from "@/components/ui/BackLink";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
-import { apiAgentToAgent, describeAgentError, fetchAgentRecord, type Agent } from "@/features/agents";
-import { CODE_ATTRIBUTES, codeName, useCodeLists } from "@/features/codes";
+import { apiAgentToAgent, describeAgentError, fetchAgentRecord, useAgentCodeNames, type Agent } from "@/features/agents";
 import { AgentProfile } from "./AgentProfile";
 
 type State = { agent: Agent } | { error: string } | null;
@@ -16,7 +15,7 @@ export function AgentProfileLoader({ daId }: { daId: string }) {
   const [state, setState] = useState<State>(null);
   const [attempt, setAttempt] = useState(0);
   // Education tier and specialisation come as Master Data codes; the profile shows their names.
-  const lists = useCodeLists([CODE_ATTRIBUTES.educationLevel, CODE_ATTRIBUTES.specialisation]);
+  const { nameAgent } = useAgentCodeNames();
 
   useEffect(() => {
     let cancelled = false;
@@ -41,10 +40,5 @@ export function AgentProfileLoader({ daId }: { daId: string }) {
     );
   }
 
-  const agent: Agent = {
-    ...state.agent,
-    educationTier: codeName(lists[CODE_ATTRIBUTES.educationLevel], state.agent.educationTier),
-    specialisation: codeName(lists[CODE_ATTRIBUTES.specialisation], state.agent.specialisation),
-  };
-  return <AgentProfile agent={agent} />;
+  return <AgentProfile agent={nameAgent(state.agent)} />;
 }

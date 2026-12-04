@@ -1,4 +1,5 @@
 import { authRequest, getAccessToken } from "@/features/auth";
+import { queryString } from "@/lib/query";
 import { ApiError, currentCsrfToken } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -25,12 +26,9 @@ export interface SurveyPage<T> {
   total: number;
 }
 
-const query = (params: Record<string, string | number | undefined | null>) => {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && String(v).trim() !== "") q.set(k, String(v).trim());
-  const s = q.toString();
-  return s ? `?${s}` : "";
-};
+/** queryString of the values with the spaces around them cut. */
+const query = (params: Record<string, string | number | undefined | null>) =>
+  queryString(Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])));
 
 const page = <T>(res: ListResponse<T>): SurveyPage<T> => ({ items: res.data ?? [], total: res.meta?.total ?? res.data?.length ?? 0 });
 

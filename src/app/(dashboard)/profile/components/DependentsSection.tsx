@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill, type PillTone } from "@/components/ui/Pill";
-import { CODE_ATTRIBUTES, codeName, useCodeLists } from "@/features/codes";
+import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { getInitials } from "@/features/farmers";
 import { AddDependentModal, type NewDependent } from "./AddDependentModal";
 
@@ -52,9 +52,9 @@ export function DependentsSection({ members = [] }: Props) {
   // Entries added here stay on this page only: there is no API to add a family member yet.
   const [added, setAdded] = useState<Dependent[]>([]);
   const [isAdding, setIsAdding] = useState(false);
-  // A relationship comes as its DA_RELATIONSHIP code; its name is read from Master Data.
-  const relationships = useCodeLists([CODE_ATTRIBUTES.relationship])[CODE_ATTRIBUTES.relationship];
-  const dependents = [...added, ...members.map(fromRegistry).map((d) => ({ ...d, relationship: codeName(relationships, d.relationship) }))];
+  // A relationship is held as its DA_RELATIONSHIP code, in the registry's rows and the ones added here; its name is read from Master Data.
+  const relationshipName = useCodeName(CODE_ATTRIBUTES.relationship);
+  const dependents = [...added, ...members.map(fromRegistry)].map((d) => ({ ...d, relationship: relationshipName(d.relationship) }));
 
   // New entries always start as pending — the Woreda officer verifies them
   const handleAdd = (dep: NewDependent) => {

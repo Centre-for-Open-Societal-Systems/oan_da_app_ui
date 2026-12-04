@@ -3,14 +3,13 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
-import { Select } from "@/components/ui/Select";
 import { Banner } from "@/components/ui/Banner";
 import { DatePicker } from "@/components/ui/DatePicker";
-
-export const RELATIONSHIPS = ["Spouse", "Son", "Daughter", "Parent", "Sibling", "Other"];
+import { CODE_ATTRIBUTES, CodeSelect } from "@/features/codes";
 
 export interface NewDependent {
   name: string;
+  /** A DA_RELATIONSHIP code, as the registry holds it. */
   relationship: string;
   dateOfBirth: string; // ISO yyyy-mm-dd
 }
@@ -109,22 +108,19 @@ export function AddDependentModal({ isOpen, onClose, onSubmit }: AddDependentMod
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField label="Relationship" htmlFor="dep-relationship" required>
-            <Select
+            <CodeSelect
+              attribute={CODE_ATTRIBUTES.relationship}
+              label="Relationship"
               id="dep-relationship"
               name="relationship"
               className="h-10"
               value={relationship}
-              onChange={(e) => {
-                setRelationship(e.target.value);
+              onChange={(code) => {
+                setRelationship(code);
                 if (error) setError(null);
               }}
               required
-            >
-              <option value="" disabled>Select relationship</option>
-              {RELATIONSHIPS.map((r) => (
-                <option key={r} value={r}>{r}</option>
-              ))}
-            </Select>
+            />
           </FormField>
           <FormField label="Date of birth" htmlFor="dep-dob" required>
             <DatePicker

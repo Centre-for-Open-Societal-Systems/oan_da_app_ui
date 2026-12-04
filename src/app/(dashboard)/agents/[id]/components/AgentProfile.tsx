@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/Select";
 import { ACTIVE_TONE, FAYDA_TONE } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
 import { logFailedRequest } from "@/lib/devLog";
-import { CODE_ATTRIBUTES, useCodeLists } from "@/features/codes";
+import { CODE_ATTRIBUTES, CodeSelect, type CodeAttribute } from "@/features/codes";
 import { describeProfileError, submitChangeRequest } from "@/features/profile";
 import { Input } from "@/components/ui/Input";
 import type { Agent } from "@/features/agents";
@@ -67,7 +67,7 @@ function FieldCard({
 const UPDATE_FIELDS = { mobile: "Phone", education_tier: "Education tier", specialisation: "Specialisation" } as const;
 type UpdateField = keyof typeof UPDATE_FIELDS;
 /** The update fields the registry holds as Master Data codes: the new value is picked from the code list and sent as its code. */
-const UPDATE_CODE_LISTS: Partial<Record<UpdateField, "DA_EDUCATION_LEVEL" | "DA_SPECIALISATION">> = { education_tier: CODE_ATTRIBUTES.educationLevel, specialisation: CODE_ATTRIBUTES.specialisation };
+const UPDATE_CODE_LISTS: Partial<Record<UpdateField, CodeAttribute>> = { education_tier: CODE_ATTRIBUTES.educationLevel, specialisation: CODE_ATTRIBUTES.specialisation };
 interface UpdateDraft {
   field: UpdateField;
   value: string;
@@ -124,7 +124,6 @@ export function AgentProfile({ agent }: { agent: Agent }) {
     },
   ].filter((f): f is { key: string; node: JSX.Element } => !!f);
   const [update, setUpdate] = useState<UpdateDraft | null>(null);
-  const codeLists = useCodeLists([CODE_ATTRIBUTES.educationLevel, CODE_ATTRIBUTES.specialisation]);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -395,10 +394,7 @@ export function AgentProfile({ agent }: { agent: Agent }) {
             </FormField>
             <FormField label="New value" htmlFor="update-value" required>
               {UPDATE_CODE_LISTS[update.field] ? (
-                <Select id="update-value" value={update.value} onChange={(e) => setUpdate({ ...update, value: e.target.value })}>
-                  <option value="">Select {UPDATE_FIELDS[update.field].toLowerCase()}</option>
-                  {codeLists[UPDATE_CODE_LISTS[update.field]!].map((v) => <option key={v.code} value={v.code}>{v.name}</option>)}
-                </Select>
+                <CodeSelect id="update-value" attribute={UPDATE_CODE_LISTS[update.field]!} label={UPDATE_FIELDS[update.field]} value={update.value} onChange={(code) => setUpdate({ ...update, value: code })} />
               ) : (
                 <Input id="update-value" value={update.value} onChange={(e) => setUpdate({ ...update, value: e.target.value })} placeholder="Enter the updated value" />
               )}

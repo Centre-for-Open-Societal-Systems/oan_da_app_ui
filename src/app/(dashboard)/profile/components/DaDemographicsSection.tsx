@@ -7,8 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { Select } from "@/components/ui/Select";
-import { CODE_ATTRIBUTES, codeName, codeOptions, useCodeLists, type CodeAttribute } from "@/features/codes";
+import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
 import { describeProfileError, type DaProfile, type ProfileChanges } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
@@ -414,19 +413,15 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
                     htmlFor={id}
                   >
                     {CODED[f.key] ? (
-                      // The value sent is the code; the key makes the dropdown take the current code once its list is read.
-                      <Select
-                        key={lists[CODED[f.key]!].length}
+                      // The value sent is the code.
+                      <CodeSelect
+                        attribute={CODED[f.key]!}
+                        label={f.label}
                         id={id}
                         name={f.key}
                         defaultValue={p[f.key]}
                         className="h-11 border-slate-300 focus:border-brand-green focus:ring-brand-green/20"
-                      >
-                        {!p[f.key] && <option value="">Select {f.label.toLowerCase()}</option>}
-                        {codeOptions(lists[CODED[f.key]!], p[f.key]).map((v) => (
-                          <option key={v.code} value={v.code}>{v.name}</option>
-                        ))}
-                      </Select>
+                      />
                     ) : (
                       <Input
                         id={id}
