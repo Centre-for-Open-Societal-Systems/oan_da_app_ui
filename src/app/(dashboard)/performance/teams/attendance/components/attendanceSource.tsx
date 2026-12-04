@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { listAttendanceDays, listMyTeam, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
+import { listAttendanceDays, listMyTeam, loadAgentCodeLists, nameAgentCodes, type AgentCodeLists, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
 import { EMPTY_SOURCE, type AttendanceAgent, type AttendanceSource } from "./attendanceData";
 
 const initialsOf = (name: string) =>
@@ -13,8 +13,12 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase() || "DA";
 
-/** A my-team DA as the attendance page shows it; the DA-ID is its id. */
-export function toAttendanceAgent(a: ApiAgent): AttendanceAgent {
+/**
+ * A my-team DA as the attendance page shows it; the DA-ID is its id. The specialisation comes as its
+ * DA_SPECIALISATION code and is named from `lists` (the code is shown when the list does not hold it).
+ */
+export function toAttendanceAgent(api: ApiAgent, lists: AgentCodeLists = { educationLevel: [], specialisation: [] }): AttendanceAgent {
+  const a = nameAgentCodes(api, lists);
   const name = a.full_name?.trim() || a.da_id;
   return {
     id: a.da_id,
@@ -53,8 +57,9 @@ function useTeam(): TeamState {
   const [team, setTeam] = useState<TeamState>(null);
   useEffect(() => {
     let live = true;
-    listMyTeam({ limit: 500 }).then(
-      (t) => live && setTeam({ agents: t.agents.map(toAttendanceAgent), error: null }),
+    // The specialisation code list never fails the page: an unread list shows the codes.
+    Promise.all([listMyTeam({ limit: 500 }), loadAgentCodeLists()]).then(
+      ([t, lists]) => live && setTeam({ agents: t.agents.map((a) => toAttendanceAgent(a, lists)), error: null }),
       (err: unknown) => live && setTeam({ agents: [], error: err instanceof Error ? err.message : "Could not load your team." }),
     );
     return () => {

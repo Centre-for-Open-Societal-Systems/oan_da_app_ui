@@ -5,6 +5,7 @@ import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Spinner } from "@/components/ui/Spinner";
 import { CertificateDocuments, type Certificate } from "@/features/farmers";
+import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { describeProfileError, fetchAgentProfile, fetchProfileDocument, profileCertificates, type ProfileQualification } from "@/features/profile";
 
 type Loaded = { qualifications: ProfileQualification[] } | { error: string } | null;
@@ -29,7 +30,9 @@ export function AgentDocuments({ daId }: { daId: string }) {
   }, [daId, attempt]);
 
   const qualifications = useMemo(() => (loaded && "qualifications" in loaded ? loaded.qualifications : []), [loaded]);
-  const certificates = useMemo(() => profileCertificates(qualifications), [qualifications]);
+  // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
+  const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
+  const certificates = useMemo(() => profileCertificates(qualifications, levelName), [qualifications, levelName]);
 
   const viewCertificate = async (cert: Certificate) => {
     setViewError(null);
@@ -71,7 +74,7 @@ export function AgentDocuments({ daId }: { daId: string }) {
             {qualifications.map((q) => (
               <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
                 <span className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-                  {q.education_level_label || q.education_level || "—"}
+                  {levelName(q.education_level) || "—"}
                   {q.is_main && <span className="rounded-[12px] border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">Main</span>}
                 </span>
                 <span className="text-[13px] text-ink-soft">

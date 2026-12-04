@@ -7,9 +7,9 @@ import { Card } from "@/components/ui/Card";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { Select } from "@/components/ui/Select";
+import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { EDUCATION_TIER_OPTIONS, describeProfileError, type DaProfile, type ProfileChanges } from "@/features/profile";
+import { describeProfileError, type DaProfile, type ProfileChanges } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -55,6 +55,17 @@ const FIELDS: { key: FieldKey; label: string; hint: string; group: Group; change
   { key: "kebele", label: "Kebele", hint: ASSIGNED, group: "Work location" },
 ];
 
+/** The fields the registry holds as Master Data codes, with the attribute whose list names them. */
+const CODED: Partial<Record<FieldKey, CodeAttribute>> = {
+  salutation: CODE_ATTRIBUTES.salutation,
+  gender: CODE_ATTRIBUTES.gender,
+  maritalStatus: CODE_ATTRIBUTES.maritalStatus,
+  position: CODE_ATTRIBUTES.position,
+  specialisation: CODE_ATTRIBUTES.specialisation,
+  education: CODE_ATTRIBUTES.educationLevel,
+};
+const CODED_ATTRIBUTES = Object.values(CODED);
+
 /** Contact fields go in one change request, Qualifications fields in another (the backend takes one section each). */
 const CONTACT_CHANGES: (keyof ProfileChanges)[] = ["mobile", "telegram", "alternate_mobile", "email"];
 const PHONE_CHANGES: (keyof ProfileChanges)[] = ["mobile", "telegram", "alternate_mobile"];
@@ -70,7 +81,7 @@ function formatDate(v: unknown): string {
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : s;
 }
 
-/** The registry profile as the section shows it: names over codes, dates in words. */
+/** The registry profile as the section holds it: area names over codes, dates in words, coded fields as codes. */
 function valuesOf(p: DaProfile): Record<FieldKey, string> {
   const month = p.birth_month_name || (p.birth_month_ec ? ETHIOPIAN_MONTHS[p.birth_month_ec - 1] : "");
   // The registry form keeps the Gregorian date of birth; my_profile sends only the Ethiopian month and year so far.
@@ -116,13 +127,18 @@ interface Props {
 // which fields may change, and POST /profile/change-requests still refuses a locked field with 400.
 export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSubmit }: Props) {
   const p = valuesOf(profile);
+  const lists = useCodeLists(CODED_ATTRIBUTES);
+  /** What a field shows: the name of a coded field's code, anything else as it is. */
+  const shownValue = (key: FieldKey): string => {
+    const attribute = CODED[key];
+    return attribute ? codeName(lists[attribute], p[key]) : p[key];
+  };
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const canChange = (change: keyof ProfileChanges | undefined): change is keyof ProfileChanges => !!change;
   // The backend sends what the user's own registry record holds, so a field that is empty for this person (e.g. no
   // location for an administrator) is left out. Editable fields always show, so an empty one can be filled in.
   const shown = FIELDS.filter((f) => canChange(f.change) || p[f.key] !== "");
-  const educationOptions = p.education && !(EDUCATION_TIER_OPTIONS as readonly string[]).includes(p.education) ? [p.education, ...EDUCATION_TIER_OPTIONS] : [...EDUCATION_TIER_OPTIONS];
 
   const fullName = profile.full_name || profile.da_id || "DA";
   const initials = getInitials(fullName) || "DA";
@@ -213,7 +229,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
           <dl className="grid grid-cols-1 content-start gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
             {fields.map((f) => {
               const isLocked = !canChange(f.change);
-              const val = p[f.key];
+              const val = shownValue(f.key);
               return (
                 <ReadOnlyField key={f.key} label={f.label}>
                   <div className={cn(READ, "justify-between")}>
@@ -353,7 +369,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
                       <div className="relative">
                         <Input
                           id={id}
-                          value={p[f.key] || EMPTY}
+                          value={shownValue(f.key) || EMPTY}
                           readOnly
                           disabled
                           title={f.hint || "Not editable from the portal"}
@@ -396,17 +412,16 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
                     }
                     htmlFor={id}
                   >
-                    {f.key === "education" ? (
-                      <Select
+                    {CODED[f.key] ? (
+                      // The value sent is the code.
+                      <CodeSelect
+                        attribute={CODED[f.key]!}
+                        label={f.label}
                         id={id}
                         name={f.key}
-                        defaultValue={p.education}
+                        defaultValue={p[f.key]}
                         className="h-11 border-slate-300 focus:border-brand-green focus:ring-brand-green/20"
-                      >
-                        {educationOptions.map((l) => (
-                          <option key={l}>{l}</option>
-                        ))}
-                      </Select>
+                      />
                     ) : (
                       <Input
                         id={id}

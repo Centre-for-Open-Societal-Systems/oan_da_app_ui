@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { getMasterData } from "@/features/masterData";
 import type { PillTone } from "@/components/ui/Pill";
 import type { Article } from "./data";
 
@@ -266,26 +267,14 @@ export interface KbGeo extends KbRegion {
   parent: string;
 }
 
-const geoCache = new Map<string, Promise<KbGeo[]>>();
 /**
  * Areas of one level under `parent` (regions under "ET", zones under a region, woredas under a zone, kebeles under a
  * woreda), from GET /da-services/get_master_data?data_type=geo&field_name=<level>&parent=<code>. Rows {code, name,
  * parent}; the code (e.g. "ET010108") is what audience_scopes takes. Read once per page; a failed read is tried again.
  */
-export function listKbGeo(level: KbGeoLevel, parent: string): Promise<KbGeo[]> {
-  const key = `${level}:${parent}`;
-  let found = geoCache.get(key);
-  if (!found) {
-    const q = new URLSearchParams({ data_type: "geo", field_name: level, parent, current_page: "1", page_size: "500", search: "" });
-    found = authRequest<{ data: { code: string; name: string; parent: string }[] }>(`/da-services/get_master_data?${q}`)
-      .then((res) => (res.data ?? []).map((r) => ({ code: r.code, name: r.name || r.code, parent: r.parent ?? parent })).sort((a, b) => a.name.localeCompare(b.name)))
-      .catch((err) => {
-        geoCache.delete(key);
-        throw err;
-      });
-    geoCache.set(key, found);
-  }
-  return found;
+export async function listKbGeo(level: KbGeoLevel, parent: string): Promise<KbGeo[]> {
+  const rows = await getMasterData<{ code: string; name: string; parent: string }>({ data_type: "geo", field_name: level, parent, current_page: 1, page_size: 500 });
+  return rows.map((r) => ({ code: r.code, name: r.name || r.code, parent: r.parent ?? parent })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export const listKbRegions = (): Promise<KbRegion[]> => listKbGeo("region", "ET");
