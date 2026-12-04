@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, linkFarmer, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
-import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
+import { cancelChangeRequest, changeRows, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, removeProfilePhoto, submitChangeRequest, submitProfilePhoto, type ChangeRequest } from "./api";
 import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -152,5 +152,45 @@ describe("retryGrievanceSync", () => {
     expect(call(0).url).toBe("/v1/da-services/grievances/sync/retry");
     expect(sentBody(0)).toEqual({ event_name: "grievance.submit" });
     expect(sentBody(1)).toEqual({});
+  });
+});
+
+describe("profile photo", () => {
+  it("sends a new photo as a multipart request of its own", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { status: "success", data: { name: "PCR-0007" } }));
+    const file = new File(["x"], "me.png", { type: "image/png" });
+
+    const created = await submitProfilePhoto(file, "Updated from My profile", "op-1");
+
+    expect(created.name).toBe("PCR-0007");
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/photo", method: "POST" });
+    const form = fetchMock.mock.calls[0][1]!.body as FormData;
+    expect((form.get("file") as File).name).toBe("me.png");
+    expect(form.get("reason")).toBe("Updated from My profile");
+    expect(form.get("client_op_id")).toBe("op-1");
+    expect(form.has("da_id")).toBe(false);
+    // A FormData body sets its own multipart Content-Type.
+    expect((fetchMock.mock.calls[0][1]!.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+  });
+
+  it("asks to remove the photo, for a named DA when a Supervisor asks", async () => {
+    fetchMock.mockImplementation(async () => json(201, { status: "success", data: { name: "PCR-0008" } }));
+
+    await removeProfilePhoto("No longer current", "op-2");
+    await removeProfilePhoto("No longer current", "op-3", "DA-9");
+
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/photo/remove", method: "POST" });
+    expect(sentBody(0)).toEqual({ reason: "No longer current", client_op_id: "op-2" });
+    expect(sentBody(1)).toEqual({ da_id: "DA-9", reason: "No longer current", client_op_id: "op-3" });
+  });
+
+  it("shows a photo change by its file name, and a removal as Removed", () => {
+    const request = (changes: unknown) => ({ changes }) as unknown as ChangeRequest;
+
+    expect(changeRows(request({ photo: { action: "set", from: { document_id: "d-1" }, to: { name: "me.png" } } }))).toEqual([
+      { field: "photo", label: "Profile photo", from: "Current file", to: "me.png" },
+    ]);
+    expect(changeRows(request({ photo: { action: "remove", from: { document_id: "d-1" }, to: null } }))[0]).toMatchObject({ from: "Current file", to: "Removed" });
+    expect(changeRows(request({ photo: { action: "set", from: null, to: { name: "me.png" } } }))[0]).toMatchObject({ from: "—", to: "me.png" });
   });
 });

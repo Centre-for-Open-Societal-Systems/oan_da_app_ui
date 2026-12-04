@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { PAGE_SIZES, TablePagination, TotalBadge } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import {
   getAgentDayAttendance,
@@ -276,9 +276,12 @@ export function CustomDateAttendance({
       {/* Header Row: Title, Subtitle & Summary Pills on Left; Search Box Cleanly Aligned on Right */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4 px-4 sm:px-5 py-4 border-b border-line-soft bg-white">
         <div className="flex flex-col gap-1 min-w-0">
-          <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 leading-snug">
-            Custom date attendance
-          </h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 leading-snug">
+              Custom date attendance
+            </h2>
+            <TotalBadge total={totalCount} itemLabel={currentView === "daily" ? "records" : "agents"} />
+          </div>
           <p className="text-[12px] sm:text-[12.5px] text-slate-500">
             {isSingleAgent
               ? `Daily attendance logs for ${targetedAgents[0]?.name || "agent"} across ${customRange?.label || "selected period"}.`
@@ -475,6 +478,7 @@ export function CustomDateAttendance({
         pageSize={pageSize}
         total={totalCount}
         itemLabel={currentView === "daily" ? "records" : "agents"}
+        showTotal={false}
         onPageChange={setPage}
         onPageSizeChange={(size) => {
           setPageSize(size);

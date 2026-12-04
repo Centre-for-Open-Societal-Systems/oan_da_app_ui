@@ -34,7 +34,7 @@ export function CropHistorySection({ farmerCode }: { farmerCode: string }) {
   }, [farmerCode]);
 
   return (
-    <SectionCard title="Crop History" bodyClassName="p-0">
+    <SectionCard title="Crop History" total={error || crops === null ? undefined : crops.length} itemLabel="records" bodyClassName="p-0">
       {error ? (
         <div className="p-4"><Banner tone="error" title="Could not load crop details">{error}</Banner></div>
       ) : crops === null ? (
@@ -46,6 +46,7 @@ export function CropHistorySection({ farmerCode }: { farmerCode: string }) {
           rowKey={(row) => row.submission_id ?? row.internal_record_id ?? row.record_name}
           minWidth="440px"
           itemLabel="records"
+          showTotal={false}
           emptyTitle="No crops"
         />
       )}

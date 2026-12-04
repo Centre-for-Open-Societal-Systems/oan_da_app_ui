@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
@@ -181,7 +182,10 @@ export function TemplatesView({ reloadKey = 0, notice, onDismissNotice }: { relo
       <Card className="overflow-hidden rounded-2xl border border-line bg-white p-0 shadow-card min-w-0 max-w-full">
         <div className="flex flex-col gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between border-b border-line-soft bg-white min-w-0">
           <div className="min-w-0 shrink-0">
-            <h2 className="text-[16px] sm:text-[18px] font-bold text-ink tracking-tight">Survey Templates</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[16px] sm:text-[18px] font-bold text-ink tracking-tight">Survey Templates</h2>
+              {state === "ready" && <TotalBadge total={rows.length} itemLabel="templates" />}
+            </div>
             <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-ink-soft">Published templates · version · collection window</p>
           </div>
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center w-full lg:w-auto min-w-0">
@@ -213,7 +217,7 @@ export function TemplatesView({ reloadKey = 0, notice, onDismissNotice }: { relo
             fieldClassName="[&>label]:text-[12.5px] [&>label]:font-semibold [&>label]:text-ink-soft [&>label]:mb-1.5"
           />
         </div>
-        <DataTable itemLabel="templates" columns={columns} rows={rows} rowKey={(t) => t.id} minWidth="880px" state={state} onRetry={load}
+        <DataTable itemLabel="templates" showTotal={false} columns={columns} rows={rows} rowKey={(t) => t.id} minWidth="880px" state={state} onRetry={load}
           emptyTitle={query || status || type || woreda ? "No templates match your filters" : "No survey templates yet"}
           emptyHint={query || status || type || woreda ? "Clear a filter or try a different name." : "Use New Template to publish the first survey."} />
       </Card>

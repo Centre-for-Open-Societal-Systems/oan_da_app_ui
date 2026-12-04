@@ -6,6 +6,7 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { RowAction } from "@/components/ui/RowAction";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
@@ -89,7 +90,10 @@ export function CertificatesTable() {
     <Card className="overflow-hidden p-0 shadow-card">
       <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-[16px] font-semibold text-ink">Certificates</h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[16px] font-semibold text-ink">Certificates</h2>
+            <TotalBadge total={rows.length} itemLabel="certificates" />
+          </div>
           <p className="mt-0.5 text-[13px] text-muted">{rows.length === certificates.length ? `${certificates.length} certificates` : `${rows.length} of ${certificates.length} certificates`}</p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -108,6 +112,7 @@ export function CertificatesTable() {
 
       <DataTable
         itemLabel="certificates"
+        showTotal={false}
         columns={columns}
         rows={rows}
         rowKey={(c) => c.id}

@@ -11,7 +11,7 @@ import { GrievanceDetailsCell } from "./GrievanceDetailsCell";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
-import { TablePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge } from "@/components/ui/TablePagination";
 import { fetchGrievanceSummary, GRIEVANCE_PAGE_MAX, listGrievances, toGrievance, type GrievanceSummaryCard } from "@/features/grievances";
 import { logFailedRequest } from "@/lib/devLog";
 import { GrievanceStatusPill } from "@/features/grievances";
@@ -140,6 +140,8 @@ export function GrievancesTable() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="text-[15px] sm:text-[17px] font-semibold text-ink">All Grievances</h2>
+              {/* Shown whenever rows are on screen (a failed or running reload keeps the earlier rows). */}
+              {(rows.length > 0 || (!loading && !loaded?.error)) && <TotalBadge total={rows.length} itemLabel="grievances" />}
               {activeCard !== "All" && (
                 <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-brand-green border border-brand-green/20">
                   {activeCard}
@@ -257,6 +259,7 @@ export function GrievancesTable() {
 
         <TablePagination
           itemLabel="grievances"
+          showTotal={false}
           page={currentPage}
           pageSize={pageSize}
           total={rows.length}

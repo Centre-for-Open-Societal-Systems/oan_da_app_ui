@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { describeProfileError, type DaProfile, type ProfileChanges } from "@/features/profile";
+import { PROFILE_PHOTO_MAX_BYTES, describeProfileError, type DaProfile, type ProfileChanges, type ProfilePhotoChange } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -117,8 +117,11 @@ interface Props {
   profile: DaProfile;
   onEdit?: () => void;
   onCancel: () => void;
-  /** The changed fields as a change request, plus their labels for the confirmation. Rejects with the backend's message. */
-  onSubmit: (changes: ProfileChanges, labels: string[]) => Promise<void> | void;
+  /**
+   * The changed fields as a change request, their labels for the confirmation, and what to do with the photo (its own
+   * request). Rejects with the backend's message.
+   */
+  onSubmit: (changes: ProfileChanges, labels: string[], photo: ProfilePhotoChange) => Promise<void> | void;
 }
 
 // Demographics & personal details as the DA Registry holds them: identity (Fayda, locked), contact, education,
@@ -135,6 +138,15 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
   };
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The photo picked or removed in the open form; null while it is untouched. Each opening of the form starts untouched.
+  const [photo, setPhoto] = useState<ProfilePhotoChange>(null);
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    setPhoto(null);
+  }
+  // Removing a photo the record does not have changes nothing.
+  const photoChange: ProfilePhotoChange = photo === "remove" && !profile.photo ? null : photo;
   const canChange = (change: keyof ProfileChanges | undefined): change is keyof ProfileChanges => !!change;
   // The backend sends what the user's own registry record holds, so a field that is empty for this person (e.g. no
   // location for an administrator) is left out. Editable fields always show, so an empty one can be filled in.
@@ -157,7 +169,8 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
         labels.push(f.label);
       }
     }
-    if (labels.length === 0) return setError("Change at least one field before submitting.");
+    if (photoChange) labels.push("Profile photo");
+    if (labels.length === 0) return setError("Change at least one field or the photo before submitting.");
     const keys = Object.keys(changes) as (keyof ProfileChanges)[];
     if (keys.some((k) => CONTACT_CHANGES.includes(k)) && keys.some((k) => !CONTACT_CHANGES.includes(k))) {
       return setError("Send contact details and education / specialisation as separate requests: change one group, save, then the other.");
@@ -168,7 +181,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
     setError(null);
     setSaving(true);
     try {
-      await onSubmit(changes, labels);
+      await onSubmit(changes, labels, photoChange);
     } catch (err) {
       setError(describeProfileError(err));
     } finally {
@@ -340,9 +353,10 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:gap-8">
             <div className="flex flex-col gap-2">
               <ProfilePhotoUpload
-                name="photo"
                 showActions={true}
                 allowRemove={true}
+                maxBytes={PROFILE_PHOTO_MAX_BYTES}
+                onChange={(file) => setPhoto(file ?? "remove")}
                 initialPreview={profile.photo ?? null}
                 fallback={
                   <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-green to-emerald-700 text-[24px] font-bold text-white">

@@ -11,7 +11,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer, type FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import { fetchCoverage, type CoverageResponse, type KebeleCoverage } from "@/features/assignments";
 import { useAreaNames } from "@/features/geo";
@@ -223,7 +223,11 @@ export function SupervisorDashboard() {
       {/* Kebele breakdown */}
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
-          <h2 className="text-[16px] font-semibold text-ink">Kebele breakdown - {woredaTitle}</h2>
+          {/* Wraps: the Woreda name can make the heading too long for one line on a phone. */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <h2 className="text-[16px] font-semibold text-ink">Kebele breakdown - {woredaTitle}</h2>
+            {!loading && (rows.length > 0 || (!healthError && !coverageError)) && <TotalBadge total={paginationProps.total} itemLabel="Kebeles" />}
+          </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
             <SearchInput value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
             <AdvancedFiltersButton activeCount={activeFilterCount} onClick={() => setIsFiltersOpen(true)} />
@@ -279,7 +283,7 @@ export function SupervisorDashboard() {
             </tbody>
           </table>
         </div>
-        {rows.length > 0 && <TablePagination {...paginationProps} itemLabel="Kebeles" />}
+        {rows.length > 0 && <TablePagination {...paginationProps} itemLabel="Kebeles" showTotal={false} />}
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}

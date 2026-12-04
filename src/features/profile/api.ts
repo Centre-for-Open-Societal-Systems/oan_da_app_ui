@@ -190,6 +190,31 @@ export async function submitChangeRequest(changes: ProfileChanges, reason: strin
   return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
 }
 
+/** The largest profile photo the backend takes (services/profile_lists.py MAX_PHOTO_BYTES). */
+export const PROFILE_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+
+/** What the Edit profile form does with the photo: a new file, "remove", or null to leave it. */
+export type ProfilePhotoChange = File | "remove" | null;
+
+/**
+ * POST /profile/photo (multipart: file, reason, client_op_id): asks for a new profile photo. Like every profile
+ * change it is a change request of its own (section Photo) and shows on the profile once it is approved.
+ */
+export async function submitProfilePhoto(file: File, reason: string, clientOpId: string, daId?: string): Promise<ChangeRequest> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("reason", reason);
+  form.append("client_op_id", clientOpId);
+  if (daId) form.append("da_id", daId);
+  return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/photo", { method: "POST", body: form })).data;
+}
+
+/** POST /profile/photo/remove: asks to take the profile photo off; refused when the record has none. */
+export async function removeProfilePhoto(reason: string, clientOpId: string, daId?: string): Promise<ChangeRequest> {
+  const body = { ...(daId ? { da_id: daId } : {}), reason, client_op_id: clientOpId };
+  return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/photo/remove", { method: "POST", body })).data;
+}
+
 export async function listChangeRequests({ status, daId, limit = 50, start = 0 }: { status?: ChangeRequestStatus; daId?: string; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   if (status) query.set("status", status);
@@ -234,7 +259,17 @@ export const profileFieldLabel = (field: string): string =>
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
-const asText = (v: unknown): string => (v === null || v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
+/** A value of a change as text. A file (a photo or a certificate) is its name, or "Current file" for the one on the record. */
+export function changeValueText(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "string") return v;
+  if (typeof v === "object") {
+    const file = v as { name?: unknown; document_id?: unknown };
+    if (typeof file.name === "string" && file.name) return file.name;
+    if (file.document_id) return "Current file";
+  }
+  return JSON.stringify(v);
+}
 
 /**
  * Each changed field with its current and requested value as text. `changes` maps a field to {from, to}; a coded
@@ -242,8 +277,10 @@ const asText = (v: unknown): string => (v === null || v === undefined || v === "
  */
 export function changeRows(request: ChangeRequest): { field: string; label: string; from: string; to: string }[] {
   return Object.entries(request.changes ?? {}).map(([field, v]) => {
-    const pair = v && typeof v === "object" && ("from" in v || "to" in v) ? (v as { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null }) : { to: v };
-    return { field, label: profileFieldLabel(field), from: asText(pair.from_label || pair.from), to: asText(pair.to_label || pair.to) };
+    const pair = v && typeof v === "object" && ("from" in v || "to" in v) ? (v as { action?: string; from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null }) : { to: v };
+    // A removal (a photo taken off) has no new value.
+    const to = pair.action === "remove" ? "Removed" : changeValueText(pair.to_label || pair.to);
+    return { field, label: profileFieldLabel(field), from: changeValueText(pair.from_label || pair.from), to };
   });
 }
 

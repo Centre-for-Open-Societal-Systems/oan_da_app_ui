@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -161,7 +162,10 @@ export function UsersRoles() {
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-ink">Users</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">Users</h2>
+              {(!hasBackendSession || loaded) && <TotalBadge total={rows.length} itemLabel="users" />}
+            </div>
             <p className="mt-0.5 text-[12.5px] text-ink-soft" title="A user acts only within role, active status, Woreda/region scope and function. Visibility does not grant edit rights.">
               Deny-by-default — access only within role and scope.
             </p>
@@ -173,6 +177,7 @@ export function UsersRoles() {
         </div>
         <DataTable
           itemLabel="users"
+          showTotal={false}
           columns={columns}
           rows={rows}
           rowKey={(u) => u.assignmentId}

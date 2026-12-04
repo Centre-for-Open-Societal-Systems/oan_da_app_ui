@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { type PillTone } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { matchesQuery } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { HistoryCard, SnapshotCard, StepsCard } from "./LifecycleWorkspace";
@@ -105,7 +105,10 @@ function RequestList({ requests, role }: { requests: LifecycleRequest[]; role: R
   return (
     <>
       <div className="flex items-center justify-between gap-3 px-5 pb-3">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search by request ID or transition" />
+        <div className="flex min-w-0 items-center gap-3">
+          <TotalBadge total={paginationProps.total} itemLabel="requests" />
+          <SearchInput value={query} onChange={setQuery} placeholder="Search by request ID or transition" />
+        </div>
         {query.trim() && <span className="whitespace-nowrap text-[12.5px] text-muted">{matching.length} of {requests.length}</span>}
       </div>
       {pageRows.length > 0 ? (
@@ -117,7 +120,7 @@ function RequestList({ requests, role }: { requests: LifecycleRequest[]; role: R
       ) : (
         <p className="border-t border-line-soft px-5 py-8 text-center text-[13.5px] text-muted">{query.trim() ? "No requests match your search." : "No requests at this stage right now."}</p>
       )}
-      <TablePagination {...paginationProps} itemLabel="requests" />
+      <TablePagination {...paginationProps} itemLabel="requests" showTotal={false} />
     </>
   );
 }

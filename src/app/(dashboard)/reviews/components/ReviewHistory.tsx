@@ -6,7 +6,7 @@ import { BackLink } from "@/components/ui/BackLink";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import {
   HISTORY_AGENT,
@@ -71,7 +71,10 @@ export function ReviewHistory() {
               </svg>
             </span>
             <div>
-              <h2 className="text-[19px] font-bold text-ink">Activity Timeline</h2>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+                <h2 className="text-[19px] font-bold text-ink">Activity Timeline</h2>
+                <TotalBadge total={paginationProps.total} itemLabel="activities" />
+              </div>
               <p className="text-[13px] text-ink-soft">Recent activities, reviews, and milestones</p>
             </div>
           </div>
@@ -111,7 +114,7 @@ export function ReviewHistory() {
           })}
         </ul>
 
-        <div className="mt-auto">{events.length > paginationProps.pageSize && <TablePagination {...paginationProps} itemLabel="activities" />}</div>
+        <div className="mt-auto">{events.length > paginationProps.pageSize && <TablePagination {...paginationProps} itemLabel="activities" showTotal={false} />}</div>
       </Card>
     </div>
   );

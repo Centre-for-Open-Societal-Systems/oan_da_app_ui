@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import {
   formatIsoDate,
@@ -85,9 +85,12 @@ export function WeeklyAttendanceTable({
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between border-b border-line-soft">
         <div>
-          <h2 className="text-[15px] sm:text-[16px] font-bold text-ink">
-            Weekly attendance
-          </h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[15px] sm:text-[16px] font-bold text-ink">
+              Weekly attendance
+            </h2>
+            <TotalBadge total={paginationProps.total} itemLabel="agents" />
+          </div>
           <p className="mt-0.5 text-[12px] sm:text-[12.5px] text-ink-soft">
             One row per agent · {selectedWeekLabel}. Times show check-in.
           </p>
@@ -221,7 +224,7 @@ export function WeeklyAttendanceTable({
       </div>
 
       {/* Pagination Footer */}
-      <TablePagination {...paginationProps} itemLabel="agents" />
+      <TablePagination {...paginationProps} itemLabel="agents" showTotal={false} />
     </Card>
   );
 }

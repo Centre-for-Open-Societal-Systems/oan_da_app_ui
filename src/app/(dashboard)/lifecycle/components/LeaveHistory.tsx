@@ -12,6 +12,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { Modal } from "@/components/ui/Modal";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable } from "@/lib/export";
 import { matchesQuery } from "@/lib/search";
@@ -196,7 +197,10 @@ export function LeaveHistory() {
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="overflow-hidden p-0">
           <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+              <TotalBadge total={shown.length} itemLabel="requests" />
+            </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <SearchInput value={query} onChange={setQuery} placeholder="Search Leave, cover..." className="sm:[&_input]:w-[200px]" />
               <AdvancedFiltersButton activeCount={activeFilterCount} onClick={() => setIsFiltersOpen(true)} />
@@ -209,6 +213,7 @@ export function LeaveHistory() {
             rowKey={(r) => r.id}
             onRowClick={(r) => (r.hasPage ? router.push(`/lifecycle/requests/${r.id}`) : setViewing(r))}
             itemLabel="requests"
+            showTotal={false}
             minWidth="640px"
             emptyTitle="No leave requests match these filters"
             emptyHint="Clear a filter or search for another leave."

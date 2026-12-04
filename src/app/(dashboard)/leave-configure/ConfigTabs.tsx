@@ -7,6 +7,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -36,13 +37,16 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 }
 
 /** The bordered card inside a tab: title, search, Advanced Filters and an optional main action over the table. */
-function TableCard({ title, placeholder, query, onQuery, activeCount, onFilters, action, className, children }: {
-  title: string; placeholder: string; query: string; onQuery: (q: string) => void; activeCount: number; onFilters: () => void; action?: ReactNode; className?: string; children: ReactNode;
+function TableCard({ title, total, itemLabel, placeholder, query, onQuery, activeCount, onFilters, action, className, children }: {
+  title: string; total?: number; itemLabel?: string; placeholder: string; query: string; onQuery: (q: string) => void; activeCount: number; onFilters: () => void; action?: ReactNode; className?: string; children: ReactNode;
 }) {
   return (
     <Card className={`overflow-hidden p-0 ${className ?? ""}`}>
       <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="text-[17px] font-bold text-ink">{title}</h3>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+          <h3 className="text-[17px] font-bold text-ink">{title}</h3>
+          {total !== undefined && <TotalBadge total={total} itemLabel={itemLabel} />}
+        </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="sm:[&_input]:w-[250px]" />
           <AdvancedFiltersButton activeCount={activeCount} onClick={onFilters} />
@@ -91,8 +95,8 @@ export function LeaveTypesTab({ rows, onAdd, onEdit }: { rows: LeaveTypeRow[]; o
   ];
 
   return (
-    <TableCard title="All Leaves" placeholder="Search by Leave type, Counts..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAdd}>Add leave type</Button>}>
-      <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="leave types" minWidth="900px" emptyTitle="No leave types match these filters" emptyHint="Clear a filter or search for another leave type." />
+    <TableCard title="All Leaves" total={shown.length} itemLabel="leave types" placeholder="Search by Leave type, Counts..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAdd}>Add leave type</Button>}>
+      <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="leave types" showTotal={false} minWidth="900px" emptyTitle="No leave types match these filters" emptyHint="Clear a filter or search for another leave type." />
       <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), counts: next.counts ?? new Set(), who: next.who ?? new Set(), status: next.status ?? new Set() })} />
     </TableCard>
   );
@@ -320,8 +324,8 @@ export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign:
   return (
     <div className="flex flex-col gap-4">
       {assigned && <Banner tone="success" title={`Policy assigned to ${agents.length} agents`}>Their allowances are being worked out from the rules.</Banner>}
-      <TableCard title="All Agents" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAssign} disabled={agents.length === 0}>Assign policy to {agents.length} agents</Button>}>
-        <DataTable columns={columns} rows={shown} rowKey={(a) => a.id} itemLabel="agents" minWidth="840px" emptyTitle={agents.length === 0 ? "No data yet" : "No agents match these filters"} emptyHint={agents.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or search for another agent."} />
+      <TableCard title="All Agents" total={shown.length} itemLabel="agents" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAssign} disabled={agents.length === 0}>Assign policy to {agents.length} agents</Button>}>
+        <DataTable columns={columns} rows={shown} rowKey={(a) => a.id} itemLabel="agents" showTotal={false} minWidth="840px" emptyTitle={agents.length === 0 ? "No data yet" : "No agents match these filters"} emptyHint={agents.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or search for another agent."} />
         <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ name: next.name ?? new Set(), kebele: next.kebele ?? new Set(), designation: next.designation ?? new Set() })} />
       </TableCard>
       <Banner tone="success">Allowances are recalculated each Hamle 1 and whenever a rule changes. Agents see how their days were worked out.</Banner>

@@ -6,6 +6,7 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { RowAction } from "@/components/ui/RowAction";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
@@ -130,6 +131,7 @@ export function CoursesTable({ courses, exportable = false }: { courses: Course[
       <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2.5">
           <h2 className="text-[16px] font-semibold text-ink">Courses</h2>
+          <TotalBadge total={rows.length} itemLabel="courses" />
           {rows.length !== courses.length && <span className="text-[13px] text-muted">{rows.length} of {courses.length} courses</span>}
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -143,6 +145,7 @@ export function CoursesTable({ courses, exportable = false }: { courses: Course[
 
       <DataTable
         itemLabel="courses"
+        showTotal={false}
         columns={columns}
         rows={rows}
         rowKey={(c) => c.id}

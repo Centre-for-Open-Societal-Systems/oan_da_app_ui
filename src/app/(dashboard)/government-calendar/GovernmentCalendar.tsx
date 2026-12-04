@@ -7,6 +7,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { FilterDropdown } from "@/components/ui/FilterDropdown";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
@@ -196,13 +197,16 @@ export function GovernmentCalendar() {
 
       <Card className="overflow-hidden p-0">
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h3 className="text-[17px] font-bold text-ink">All leaves</h3>
+            <TotalBadge total={shown.length} itemLabel="dates" />
+          </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <SearchInput value={query} onChange={setQuery} placeholder="Search Name, Ethiopian date..." className="sm:[&_input]:w-[240px]" />
             <AdvancedFiltersButton activeCount={activeCount} onClick={() => setIsFiltersOpen(true)} />
           </div>
         </div>
-        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="dates" minWidth="760px" emptyTitle="No dates match these filters" emptyHint="Clear a filter or search for another date." />
+        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="dates" showTotal={false} minWidth="760px" emptyTitle="No dates match these filters" emptyHint="Clear a filter or search for another date." />
         <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ layer: next.layer ?? new Set() })} />
       </Card>
 

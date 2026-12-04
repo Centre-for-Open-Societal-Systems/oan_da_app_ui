@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { LEAVE_BALANCES, LEAVE_HISTORY, LEAVE_YEAR, type LeaveBalance, type LeaveRecord, type LeaveStatus } from "@/features/farmers";
 import { cn } from "@/lib/utils";
@@ -78,7 +79,10 @@ export function LeaveSection() {
       </div>
 
       <div className="flex flex-col gap-3 px-5 py-5">
-        <h3 className="text-[14px] font-semibold text-ink">Leave history &amp; upcoming</h3>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+          <h3 className="text-[14px] font-semibold text-ink">Leave history &amp; upcoming</h3>
+          <TotalBadge total={history.length} itemLabel="leave records" />
+        </div>
         <div className="overflow-hidden rounded-lg border border-line [&_thead_tr]:border-t-0">
           <DataTable
             columns={columns}
@@ -86,6 +90,7 @@ export function LeaveSection() {
             rowKey={(row) => row.id}
             minWidth="760px"
             itemLabel="leave records"
+            showTotal={false}
             emptyTitle="No leave recorded"
             emptyHint="Requests you submit appear here."
           />

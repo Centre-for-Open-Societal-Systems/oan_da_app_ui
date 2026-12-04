@@ -12,7 +12,7 @@ import { RowAction } from "@/components/ui/RowAction";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { AdvancedFiltersDrawer, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { VisitStatusPill } from "@/features/visits";
@@ -156,8 +156,10 @@ export function VisitsTable() {
         <div className="flex w-full items-center justify-between gap-2.5 sm:w-auto sm:justify-start sm:gap-3">
           <div className="flex items-center gap-2 shrink-0">
             <h2 className="text-[14px] sm:text-[15px] font-semibold text-ink">Visits</h2>
-            {loaded && !loaded.error && (
-              <span className="text-[12px] sm:text-[13px] text-muted">{loaded.total.toLocaleString()} total</span>
+            {!loading && !error && <TotalBadge total={paginationProps.total} itemLabel="visits" />}
+            {/* The service's own count, when it differs from the rows listed (a filter, or more visits than are read). */}
+            {!loading && !error && loaded && loaded.total !== paginationProps.total && (
+              <span className="text-[12px] sm:text-[13px] text-muted">of {loaded.total.toLocaleString()}</span>
             )}
           </div>
 
@@ -298,7 +300,7 @@ export function VisitsTable() {
         </table>
       </div>
 
-      <TablePagination {...paginationProps} itemLabel="visits" />
+      <TablePagination {...paginationProps} itemLabel="visits" showTotal={false} />
 
       <AdvancedFiltersDrawer
         isOpen={isFiltersOpen}

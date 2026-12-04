@@ -18,7 +18,7 @@ const COLUMNS: Column<LivestockSubmissionSummary>[] = [
 // The farmer's livestock submissions, newest first (GET /farmers/{id}/livestock).
 export function LivestockHistorySection({ submissions, error }: { submissions: LivestockSubmissionSummary[]; error?: boolean }) {
   return (
-    <SectionCard title="Livestock History" bodyClassName="p-0">
+    <SectionCard title="Livestock History" total={error ? undefined : submissions.length} itemLabel="submissions" bodyClassName="p-0">
       <DataTable
         columns={COLUMNS}
         rows={submissions}
@@ -26,6 +26,7 @@ export function LivestockHistorySection({ submissions, error }: { submissions: L
         state={error ? "error" : "ready"}
         minWidth="560px"
         itemLabel="submissions"
+        showTotal={false}
         emptyTitle="No livestock history yet"
       />
     </SectionCard>

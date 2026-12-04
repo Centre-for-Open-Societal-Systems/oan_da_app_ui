@@ -7,6 +7,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -231,7 +232,10 @@ export function PackagesWorkspace() {
 
       <Card className="p-0 overflow-hidden">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3.5 sm:px-5">
-          <h2 className="text-[16px] font-semibold text-ink">All packages</h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[16px] font-semibold text-ink">All packages</h2>
+            {packages && <TotalBadge total={rows.length} itemLabel="packages" />}
+          </div>
           {packages && (
             <p className="text-[13px] text-ink-soft">
               {rows.length} {rows.length === 1 ? "package" : "packages"} · {activeCount} active · {rows.length - activeCount} inactive
@@ -250,6 +254,7 @@ export function PackagesWorkspace() {
           emptyTitle="No packages yet"
           emptyHint="Create the first one with the form above."
           itemLabel="packages"
+          showTotal={false}
           minWidth="860px"
           selectedKey={editing}
           rowClassName={(p) => (segmentIsActive(p) ? undefined : "opacity-70")}

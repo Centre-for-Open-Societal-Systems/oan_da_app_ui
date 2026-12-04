@@ -10,6 +10,7 @@ import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Modal } from "@/components/ui/Modal";
@@ -385,9 +386,12 @@ export function AssignmentsWorkspace() {
 
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-2.5 sm:gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between border-b border-line-soft">
-          <h2 className="text-[14px] sm:text-[15px] font-semibold text-ink shrink-0">
-            {isDA ? "My assignment from supervisor" : "Agents by Kebele and Woreda"}
-          </h2>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+            <h2 className="text-[14px] sm:text-[15px] font-semibold text-ink shrink-0">
+              {isDA ? "My assignment from supervisor" : "Agents by Kebele and Woreda"}
+            </h2>
+            {!loading && !listError && <TotalBadge total={visible.length} itemLabel="agents" />}
+          </div>
           <div className="flex w-full items-center gap-2 sm:gap-2.5 lg:w-auto lg:justify-end">
             <SearchInput
               value={query}
@@ -404,6 +408,7 @@ export function AssignmentsWorkspace() {
         </div>
         <DataTable
           itemLabel="agents"
+          showTotal={false}
           columns={columns}
           rows={visible}
           rowKey={(r) => r.daId}

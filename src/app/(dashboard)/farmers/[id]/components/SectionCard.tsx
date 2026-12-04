@@ -2,9 +2,14 @@
 
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { TotalBadge } from "@/components/ui/TablePagination";
 
 interface SectionCardProps {
   title: string;
+  /** Rows of the paged table in this card: shown as the "Total N" badge beside the title. */
+  total?: number;
+  /** Noun of `total`, e.g. "plots". */
+  itemLabel?: string;
   description?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
@@ -17,6 +22,8 @@ interface SectionCardProps {
 
 export function SectionCard({
   title,
+  total,
+  itemLabel,
   description,
   action,
   children,
@@ -52,7 +59,10 @@ export function SectionCard({
         }}
       >
         <div className="min-w-0">
-          <h2 className="text-[15px] font-bold text-ink">{title}</h2>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <h2 className="text-[15px] font-bold text-ink">{title}</h2>
+            {total !== undefined && <TotalBadge total={total} itemLabel={itemLabel} />}
+          </div>
           {(description || isFindFarmer) && (
             <p className="mt-0.5 text-[13px] font-normal text-muted">
               {description ?? "Assigned location, kebele details, and regional placement information."}

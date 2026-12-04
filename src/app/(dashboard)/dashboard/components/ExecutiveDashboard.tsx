@@ -16,7 +16,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { DateRangeDropdown } from "./DateRangeDropdown";
 import { KpiTiles, KPI_RANGES } from "./KpiTiles";
-import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { TablePagination, TotalBadge, usePagination } from "@/components/ui/TablePagination";
 import { useAreaFilterOptions, withFieldOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Woreda", "Farmers", "Kebeles", "Agents", "Visit coverage", "Data quality", "Grievances", "Status"]);
@@ -91,7 +91,10 @@ export function ExecutiveDashboard() {
         {/* Toolbar */}
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-            <h2 className="text-[15px] font-semibold text-ink">Woreda comparison</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">Woreda comparison</h2>
+              <TotalBadge total={paginationProps.total} itemLabel="woredas" />
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[12.5px] text-muted">Sort by</span>
               {([
@@ -174,7 +177,7 @@ export function ExecutiveDashboard() {
             </tbody>
           </table>
         </div>
-        {rows.length > 0 && <TablePagination {...paginationProps} itemLabel="woredas" />}
+        {rows.length > 0 && <TablePagination {...paginationProps} itemLabel="woredas" showTotal={false} />}
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}

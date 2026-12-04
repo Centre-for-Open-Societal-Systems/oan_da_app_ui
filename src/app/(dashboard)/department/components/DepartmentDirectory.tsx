@@ -11,6 +11,7 @@ import { RowAction } from "@/components/ui/RowAction";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Switch } from "@/components/ui/Switch";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { TotalBadge } from "@/components/ui/TablePagination";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
@@ -130,7 +131,10 @@ export function DepartmentDirectory() {
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-ink">Department directory</h2>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+              <h2 className="text-[15px] font-semibold text-ink">Department directory</h2>
+              <TotalBadge total={rows.length} itemLabel="departments" />
+            </div>
             <p className="mt-0.5 text-[12.5px] text-ink-soft">View and manage departments across all regions.</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:shrink-0">
@@ -138,7 +142,7 @@ export function DepartmentDirectory() {
             <AdvancedFiltersButton activeCount={activeFilterCount} onClick={() => setIsFiltersOpen(true)} />
           </div>
         </div>
-        <DataTable itemLabel="departments" columns={columns} rows={rows} rowKey={(d) => d.id} minWidth="900px" emptyTitle="No departments match" emptyHint="Clear a filter or try a different search." />
+        <DataTable itemLabel="departments" showTotal={false} columns={columns} rows={rows} rowKey={(d) => d.id} minWidth="900px" emptyTitle="No departments match" emptyHint="Clear a filter or try a different search." />
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
