@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
+import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, removeProfilePhoto, submitChangeRequest, submitProfilePhoto, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges, type ProfilePhotoChange } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -77,14 +77,33 @@ export function ProfileView() {
     clearMyProfileCache();
     setAttempt((n) => n + 1);
   };
-  const startEditing = () => setEditing(true);
+  // The field request this opening of the form has already made: when the photo then fails, saving again sends the photo only.
+  const [sentFields, setSentFields] = useState<{ key: string; name: string } | null>(null);
+  const startEditing = () => {
+    setSentFields(null);
+    setEditing(true);
+  };
 
-  // One request per section, idempotent on client_op_id: a retry after a network error does not create a second one.
-  const submitChanges = async (changes: ProfileChanges, labels: string[]) => {
-    // Own record: no da_id (the backend takes it from the token; da_id is only for a Supervisor asking for a DA).
-    const created = await submitChangeRequest(changes, "Updated from My profile", crypto.randomUUID());
+  // The fields go as one change request and the photo as another (POST /profile/photo), each to the Woreda supervisor.
+  // Own record: no da_id (the backend takes it from the token; da_id is only for a Supervisor asking for a DA).
+  const submitChanges = async (changes: ProfileChanges, labels: string[], photo: ProfilePhotoChange) => {
+    const reason = "Updated from My profile";
+    const requests: string[] = [];
+    if (Object.keys(changes).length > 0) {
+      const key = JSON.stringify(changes);
+      let name = sentFields?.key === key ? sentFields.name : null;
+      if (!name) {
+        name = (await submitChangeRequest(changes, reason, crypto.randomUUID())).name;
+        setSentFields({ key, name });
+      }
+      requests.push(name);
+    }
+    if (photo) {
+      const created = photo === "remove" ? await removeProfilePhoto(reason, crypto.randomUUID()) : await submitProfilePhoto(photo, reason, crypto.randomUUID());
+      requests.push(created.name);
+    }
     setEditing(false);
-    setNotice({ tone: "success", text: `Your update to ${labels.join(", ").toLowerCase()} was sent to your Woreda supervisor (request ${created.name}). Your profile shows the current values until it is approved.` });
+    setNotice({ tone: "success", text: `Your update to ${labels.join(", ").toLowerCase()} was sent to your Woreda supervisor (request${requests.length > 1 ? "s" : ""} ${requests.join(", ")}). Your profile shows the current values until it is approved.` });
     reload();
   };
 

@@ -3,7 +3,7 @@
 import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png"];
 
 interface ProfilePhotoUploadProps {
@@ -15,12 +15,17 @@ interface ProfilePhotoUploadProps {
   name?: string;
   /** Show the Remove button next to Upload (off where a photo is mandatory, e.g. the agent profile). */
   allowRemove?: boolean;
+  /** The largest file taken, in bytes (default 5 MB); set it to the limit of the API the photo is sent to. */
+  maxBytes?: number;
+  /** Runs when the photo changes: the picked file, or null when it is removed. A refused file does not run it. */
+  onChange?: (file: File | null) => void;
   /** Shown in the circle while no photo is picked, e.g. the initials avatar; defaults to a person icon. */
   fallback?: ReactNode;
   className?: string;
 }
 
-export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, fallback, className }: ProfilePhotoUploadProps) {
+export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, maxBytes = DEFAULT_MAX_BYTES, onChange, fallback, className }: ProfilePhotoUploadProps) {
+  const maxMb = Math.floor(maxBytes / (1024 * 1024));
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(initialPreview);
   const [isDragging, setIsDragging] = useState(false);
@@ -31,33 +36,36 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
     if (preview && preview !== initialPreview) URL.revokeObjectURL(preview);
   };
 
-  const handleFile = (file: File | undefined) => {
-    if (!file) return;
+  /** Takes the file as the photo; false when it is refused (wrong type or too large). */
+  const handleFile = (file: File | undefined): boolean => {
+    if (!file) return false;
     if (!ACCEPTED_TYPES.includes(file.type)) {
       setError("Only JPG or PNG files are supported.");
-      return;
+      return false;
     }
-    if (file.size > MAX_SIZE_BYTES) {
-      setError("File must be 5MB or smaller.");
-      return;
+    if (file.size > maxBytes) {
+      setError(`File must be ${maxMb}MB or smaller.`);
+      return false;
     }
     setError(null);
     revokePreview();
     setPreview(URL.createObjectURL(file));
+    onChange?.(file);
+    return true;
   };
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    handleFile(e.target.files?.[0]);
-    // Clearing lets the same file be picked again, but a named input must keep the file for its form
-    if (!name) e.target.value = "";
+    const taken = handleFile(e.target.files?.[0]);
+    // Clearing lets the same file be picked again; a named input keeps a file it took for its form, never a refused one.
+    if (!name || !taken) e.target.value = "";
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     // Mirror the dropped file into the input so a parent form (FormData) sees it too
-    if (inputRef.current && e.dataTransfer.files?.length) inputRef.current.files = e.dataTransfer.files;
-    handleFile(e.dataTransfer.files?.[0]);
+    const taken = handleFile(e.dataTransfer.files?.[0]);
+    if (inputRef.current && taken) inputRef.current.files = e.dataTransfer.files;
   };
 
   const handleRemove = () => {
@@ -65,6 +73,7 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
     setPreview(null);
     setError(null);
     if (inputRef.current) inputRef.current.value = "";
+    onChange?.(null);
   };
 
   return (
@@ -113,7 +122,7 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
 
         <p className="mt-5 text-[14px] font-semibold text-ink">Drag &amp; drop your photo here</p>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-gray-500">
-          Supports JPG, PNG up to 5MB.
+          Supports JPG, PNG up to {maxMb}MB.
           <br />
           Minimum 200×200px.
         </p>
