@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { GrievanceActionMenu } from "./GrievanceActionMenu";
 import { GrievanceDetailsCell } from "./GrievanceDetailsCell";
 import { PersonCell } from "@/components/ui/PersonCell";
+import { useFarmerNames } from "@/features/farmers";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { TablePagination } from "@/components/ui/TablePagination";
@@ -114,6 +115,8 @@ export function GrievancesTable() {
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // Farmer names for the farmers on this page (the list sends farmer_id only).
+  const farmerNames = useFarmerNames(pageRows.map((g) => g.farmerId ?? ""));
 
   return (
     <>
@@ -167,10 +170,11 @@ export function GrievancesTable() {
         {/* Table */}
         <div className="overflow-x-auto green-scrollbar">
           {/* Fixed columns and one-line cells, so every row is the same height; Details shows the rest on hover. */}
-          <table className="w-full min-w-[1080px] table-fixed border-collapse text-left">
+          <table className="w-full min-w-[1270px] table-fixed border-collapse text-left">
             <colgroup>
               <col className="w-[56px]" />
-              <col className="w-[200px]" />
+              <col className="w-[190px]" />
+              <col className="w-[190px]" />
               <col className="w-[120px]" />
               <col />
               <col className="w-[140px]" />
@@ -182,6 +186,7 @@ export function GrievancesTable() {
             <thead>
               <tr className="border-y border-line bg-surface text-[13.5px] sm:text-[14px] font-semibold text-slate-500">
                 <th className="w-12 sm:w-14 px-3 sm:px-4 py-3 text-center font-semibold whitespace-nowrap">S.No.</th>
+                <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Farmer</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Submitted by</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Ticket ID</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Details</th>
@@ -199,12 +204,12 @@ export function GrievancesTable() {
             <tbody className="text-[13.5px] sm:text-[14px] text-slate-700">
               {loading && all.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-[13.5px] text-muted">Loading grievances…</td>
+                  <td colSpan={10} className="px-4 py-8 text-center text-[13.5px] text-muted">Loading grievances…</td>
                 </tr>
               )}
               {!loading && pageRows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-6">
+                  <td colSpan={10} className="px-4 py-6">
                     {all.length === 0 ? (
                       <EmptyState title={loaded?.error ? "Could not load grievances" : "No grievances yet"} hint={loaded?.error ?? "Grievances you raise show up here."} tone={loaded?.error ? "error" : "muted"} />
                     ) : (
@@ -221,9 +226,17 @@ export function GrievancesTable() {
                       {sNo}
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 align-middle">
-                      {/* Whoever raised it: a DA raising for themselves shows here too, so it is not a farmer column.
-                          The Farmer ID shows under the name once the list sends farmer_id. */}
-                      <PersonCell truncate name={g.submitter || "—"} subtitle={g.farmerId ? `Farmer ${g.farmerId}` : null} />
+                      {/* The farmer it was raised for: the name from the Farmer Registry by farmer_id, the Farmer ID
+                          under it; "—" for a grievance raised for the DA themselves. */}
+                      {g.farmerId ? (
+                        <PersonCell truncate name={farmerNames[g.farmerId] || (g.farmerId in farmerNames ? g.farmerId : "Loading…")} subtitle={g.farmerId} />
+                      ) : (
+                        <span className="text-[13px] text-muted">—</span>
+                      )}
+                    </td>
+                    <td className="px-3.5 sm:px-4 py-3 align-middle">
+                      {/* Whoever raised it: the DA (on their own behalf or for a farmer) or the farmer. */}
+                      <PersonCell truncate name={g.submitter || "—"} />
                     </td>
                     <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
                       {g.ticketId}

@@ -62,8 +62,9 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const role = useAuthStore((s) => s.role);
   const accountName = useAuthStore((s) => s.user?.name);
   const agent = useAuthStore((s) => s.profile?.agent);
-  // /me sends no DA record (agent is null), so a DA's own name and mobile come from GET /profile/my_profile.
-  const myProfile = useMyProfile(isOpen && role === "DA" && !agent);
+  // /me sends no DA record (agent is null), so the signed-in user's own name and mobile come from
+  // GET /profile/my_profile (every role has one).
+  const myProfile = useMyProfile(isOpen && !agent);
   const myRecord: DaProfile | null = myProfile?.profile ?? null;
   const self = useMemo(() => selfSubmitter(agent ?? myRecord, accountName), [agent, myRecord, accountName]);
 
@@ -163,9 +164,14 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     };
   }, [isOpen]);
 
+  const minDescription = options?.minDescriptionLength ?? MIN_DESCRIPTION;
   const grievanceTypes = useMemo(() => {
     const sub = options?.categories.find((c) => c.value === serviceCategory)?.subcategories ?? [];
-    return sub.length > 0 ? sub : options?.grievanceTypes ?? [];
+    if (sub.length > 0) return sub;
+    // A flat list narrowed to the category when its types name one; otherwise every type.
+    const all = options?.grievanceTypes ?? [];
+    const mine = all.filter((t) => t.category === serviceCategory);
+    return mine.length > 0 ? mine : all;
   }, [options, serviceCategory]);
 
   const submitterTypes = options?.submitterTypes?.length ? options.submitterTypes : SUBMITTER_TYPES_FALLBACK;
@@ -177,12 +183,17 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const nameLocked = selfAsDa && !!self.name;
   // A record mobile the Grievance Service would refuse stays editable.
   const mobileLocked = selfAsDa && !!toEthiopianMobile(self.mobile);
+  // On behalf of a farmer: the one Submitter name holds both, "<your name> (<farmer's name>)", filled in
+  // from your record and the Farmer Registry and locked once both are known; the mobile is yours, from your record.
+  const forFarmer = forWhom === "farmer";
+  const onBehalf = forFarmer && self.name && resolvedFarmerName ? `${self.name} (${resolvedFarmerName})` : "";
+  const onBehalfMobile = forFarmer && !!toEthiopianMobile(self.mobile);
   const effectiveType = selfAsDa ? daType : submitterType;
-  const effectiveName = nameLocked ? self.name : submitterName;
-  const effectiveMobile = mobileLocked ? self.mobile : contactMobile;
+  const effectiveName = forFarmer ? onBehalf || submitterName : nameLocked ? self.name : submitterName;
+  const effectiveMobile = mobileLocked || onBehalfMobile ? self.mobile : contactMobile;
   /** What is sent: +251 and the 9 digits; null until it is a valid Ethiopian mobile. */
   const mobileToSend = toEthiopianMobile(effectiveMobile);
-  const mobileNote = mobileLocked
+  const mobileNote = mobileLocked || onBehalfMobile
     ? { hint: "From your DA record." }
     : { hint: "Ethiopian mobile, e.g. 0911234567.", hintTone: contactMobile.trim() && !mobileToSend ? ("error" as const) : ("muted" as const) };
 
@@ -241,7 +252,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const canSubmit =
     (forWhom !== "farmer" || !!farmerRef.trim()) &&
     subject.trim().length >= 3 &&
-    description.trim().length >= MIN_DESCRIPTION &&
+    description.trim().length >= minDescription &&
     !!serviceCategory &&
     !!grievanceType &&
     effectiveName.trim().length >= 2 &&
@@ -349,12 +360,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
               <FormField label="Farmer ID" htmlFor="grv-farmer-id" required hint={farmerId ? "From the farmer's profile." : "Required, e.g. FR-675618129549."}>
                 <Input id="grv-farmer-id" value={farmerRef} disabled={!!farmerId} onChange={(e) => setFarmerRef(e.target.value)} placeholder="FR-…" />
               </FormField>
-              <FormField
-                label="Farmer name"
-                htmlFor="grv-farmer-name"
-                hint={farmerNameHint}
-                hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
-              >
+              {/* Read-only: the farmer's name for the typed Farmer ID, from the farmer profile or the Farmer Registry. */}
+              <FormField label="Farmer name" htmlFor="grv-farmer-name" hint={farmerNameHint} hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}>
                 <Input id="grv-farmer-name" value={resolvedFarmerName} disabled readOnly placeholder="—" />
               </FormField>
               <FormField label="Submitter type" htmlFor="grv-subtype" required>
@@ -362,11 +369,17 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                   {(selfAsDa ? [daType] : submitterTypes).map((t) => <option key={t}>{t}</option>)}
                 </Select>
               </FormField>
-              <FormField label="Submitter name" htmlFor="grv-subname" required {...(nameLocked ? { hint: "From your DA record." } : minLengthNote(submitterName, 2))}>
-                <Input id="grv-subname" value={effectiveName} disabled={nameLocked} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Full name" />
+              <FormField
+                label="Submitter name"
+                htmlFor="grv-subname"
+                required
+                hint={onBehalf ? "Your name and the farmer's, from your record and the Farmer Registry." : farmerNameHint}
+                hintTone={!onBehalf && lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
+              >
+                <Input id="grv-subname" value={effectiveName} disabled={!!onBehalf} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Your name (farmer's name)" />
               </FormField>
               <FormField label="Contact mobile" htmlFor="grv-mobile" required {...mobileNote}>
-                <Input id="grv-mobile" value={effectiveMobile} disabled={mobileLocked} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
+                <Input id="grv-mobile" value={effectiveMobile} disabled={onBehalfMobile} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
               </FormField>
             </div>
           ) : (
@@ -406,7 +419,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
             <FormField label="Grievance type" htmlFor="grv-type" required>
               <Select id="grv-type" value={grievanceType} disabled={grievanceTypes.length === 0} onChange={(e) => setGrievanceType(e.target.value)}>
                 <option value="">{grievanceTypes.length === 0 ? "—" : "Select…"}</option>
-                {grievanceTypes.map((t) => <option key={t}>{t}</option>)}
+                {grievanceTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
             </FormField>
             <FormField label="Priority" htmlFor="grv-priority" required>
@@ -419,7 +432,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
             <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
           </FormField>
-          <FormField label="Description" htmlFor="grv-desc" required {...minLengthNote(description, MIN_DESCRIPTION)}>
+          <FormField label="Description" htmlFor="grv-desc" required {...minLengthNote(description, minDescription)}>
             <Textarea id="grv-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What happened, where, and when" />
           </FormField>
           <VoiceRecorder />

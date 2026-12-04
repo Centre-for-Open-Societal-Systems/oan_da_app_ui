@@ -20,7 +20,8 @@ import { VisitDetailsModal } from "@/features/visits";
 import { RescheduleVisitModal } from "@/features/visits";
 import { CancelVisitModal, canActOnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listLatestVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
 import { Banner } from "@/components/ui/Banner";
-import type { VisitRecord } from "@/features/visits";
+import type { ApiVisit, VisitRecord } from "@/features/visits";
+import { VisitsStats } from "./VisitsStats";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
 
@@ -66,14 +67,14 @@ export function VisitsTable() {
   // Bumped after a reschedule: the new visit may be on another day, so the list is read again.
   const [reload, setReload] = useState(0);
   const key = `${date}:${reload}`;
-  const [loaded, setLoaded] = useState<{ key: string; rows: VisitRecord[]; total: number; error: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; rows: VisitRecord[]; all: ApiVisit[]; total: number; capped: boolean; error: string | null } | null>(null);
 
   useEffect(() => {
     let current = true;
     // Newest scheduled first, and with no day picked the latest ALL_DATES_LIMIT visits (not the earliest).
     listLatestVisits(date ? { date, da_id: daFilter } : { da_id: daFilter }, ALL_DATES_LIMIT)
-      .then(({ items, total }) => current && setLoaded({ key, rows: items.map(toVisitRecord), total, error: null }))
-      .catch((err: unknown) => current && setLoaded({ key, rows: [], total: 0, error: err instanceof Error ? err.message : "Could not load visits." }));
+      .then(({ items, all, total, capped }) => current && setLoaded({ key, rows: items.map(toVisitRecord), all, total, capped, error: null }))
+      .catch((err: unknown) => current && setLoaded({ key, rows: [], all: [], total: 0, capped: false, error: err instanceof Error ? err.message : "Could not load visits." }));
     return () => {
       current = false;
     };
@@ -82,7 +83,7 @@ export function VisitsTable() {
   // Swap in the backend's copy of a visit after an action on it, and close the dialog.
   const replaceRow = (visit: Parameters<typeof toVisitRecord>[0]) => {
     const row = toVisitRecord(visit);
-    setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === row.id ? row : r)) } : prev));
+    setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === row.id ? row : r)), all: prev.all.map((v) => (v.name === visit.name ? visit : v)) } : prev));
     setModal(null);
     return row;
   };
@@ -122,7 +123,12 @@ export function VisitsTable() {
 
   const { pageRows, paginationProps } = usePagination(rows);
 
+  const tilesScope = !date ? "all dates" : date === isoToday() ? "today" : new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
   return (
+    <>
+    {/* The tiles count the same visits as the table (the picked day, or all dates), so they add up to its total. */}
+    <VisitsStats visits={loading ? [] : loaded.error ? null : loaded.all} loading={loading} capped={!loading && loaded.capped} scope={tilesScope} />
     <Card className="overflow-hidden p-0 shadow-card">
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)} className="m-4 mb-0">{notice}</Banner>}
 
@@ -365,5 +371,6 @@ export function VisitsTable() {
         />
       )}
     </Card>
+    </>
   );
 }

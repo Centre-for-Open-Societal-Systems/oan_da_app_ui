@@ -2,6 +2,7 @@
 export * from "./accounts";
 export * from "./registeredAccounts";
 export * from "./session";
+export * from "./download";
 export * from "./login";
 export * from "./passwordReset";
 export * from "./keycloak";

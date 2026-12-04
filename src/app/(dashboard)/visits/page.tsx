@@ -3,7 +3,6 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { FARMER_PAGE_TABS } from "@/features/farmers";
 import { PlanVisitButton } from "@/features/farmers";
 import { UploadEvidenceButton } from "@/features/grievances";
-import { VisitsStats } from "./components/VisitsStats";
 import { VisitsTable } from "./components/VisitsTable";
 
 export const metadata: Metadata = {
@@ -27,7 +26,6 @@ export default function VisitsPage() {
         }
       />
 
-      <VisitsStats />
       <VisitsTable />
     </div>
   );

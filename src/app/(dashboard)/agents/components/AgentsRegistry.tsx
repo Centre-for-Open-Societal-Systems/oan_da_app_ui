@@ -28,7 +28,7 @@ const SEARCH_DEBOUNCE_MS = 400;
 const UNASSIGNED = "—";
 
 /** An exported row: the agent, whether it is the signed-in user, and today's attendance when the export includes it. */
-type ExportRow = Agent & { isMe: boolean; today?: TodayAttendance | null };
+type ExportRow = Omit<Agent, "today"> & { isMe: boolean; today?: TodayAttendance | null };
 
 // The registry columns in table order — used by Export.
 const CSV_COLUMNS: CsvColumn<ExportRow>[] = [
@@ -197,15 +197,15 @@ export function AgentsRegistry() {
   // The backend has already applied the filters; the signed-in user's own row goes to the top.
   const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
-  // Today's punches of the DAs on this page (GET /attendance-punches?user=, one call per DA). For the Admin this is up to
-  // a page size (50) of calls per page change across the whole registry; a batch endpoint is asked of the backend.
+  // Today's punches: GET /agents/my-team rows carry check_in / check_out, so nothing else is read. Only a row without
+  // them (an older backend) is read per DA (GET /attendance-punches?user=).
   const [attendance, setAttendance] = useState<AttendanceMap>({});
   useEffect(() => {
     if (!showAttendance || rows.length === 0) return;
     let current = true;
     // A DA without a portal user has no punches to read; the cells show "—" for them.
     for (const a of rows) {
-      if (!a.user) continue;
+      if (!a.user || a.today) continue;
       fetchTodayAttendance(a.user).then(
         (today) => current && setAttendance((prev) => ({ ...prev, [a.daId]: today })),
         (err: unknown) => {
@@ -227,7 +227,7 @@ export function AgentsRegistry() {
           align: "center",
           className: "px-2 sm:px-3 text-center whitespace-nowrap",
           cell: (a) => {
-            const today = a.user ? attendance[a.daId] : null;
+            const today = a.today ?? (a.user ? attendance[a.daId] : null);
             if (today === undefined) return <span className="text-[12.5px] text-muted">…</span>;
             return (
               <span className="text-[13px] text-slate-700" title={today ? undefined : a.user ? "Attendance could not be loaded" : "No portal user for this DA"}>
@@ -242,7 +242,7 @@ export function AgentsRegistry() {
           align: "center",
           className: "px-2 sm:px-3 text-center whitespace-nowrap",
           cell: (a) => {
-            const today = attendance[a.daId];
+            const today = a.today ?? attendance[a.daId];
             return (
               <span className="text-[13px] text-slate-700" title={today?.hours ? `${today.hours} logged` : undefined}>
                 {today?.checkOut ?? "—"}
@@ -254,7 +254,7 @@ export function AgentsRegistry() {
     : [];
 
   // The whole team matching the search and filters (every page of GET /agents/my-team), with today's check in and
-  // check out for the Supervisor and the Admin: the attendance already on screen is reused, the rest is read per DA.
+  // check out for the Supervisor and the Admin: from the rows themselves, else (an older backend) read per DA.
   const exportWholeTeam = async (format: ExportFormat) => {
     setExporting(true);
     setNotice(null);
@@ -264,6 +264,7 @@ export function AgentsRegistry() {
       const exported: ExportRow[] = await mapWithLimit(team, EXPORT_ATTENDANCE_CONCURRENCY, async (a) => {
         const row: ExportRow = { ...a, isMe: isMe(a) };
         if (!showAttendance || !a.user) return row;
+        if (a.today) return row;
         if (attendance[a.daId] !== undefined) return { ...row, today: attendance[a.daId] };
         const today = await fetchTodayAttendance(a.user).catch((err: unknown) => {
           logFailedRequest(`Today's attendance of ${a.daId}`, err);

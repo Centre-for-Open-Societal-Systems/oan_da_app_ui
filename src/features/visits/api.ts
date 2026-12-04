@@ -86,12 +86,12 @@ export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[
  * out in the order visits are planned (the scheduled time breaks a tie). GET /visits takes no sort order, so every
  * page is read and ordered here.
  */
-export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; total: number; capped: boolean }> {
+export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; all: ApiVisit[]; total: number; capped: boolean }> {
   const { items: read, capped } = await listAllVisits(q);
   const all = q.date
     ? [...read].sort((a, b) => (visitTime(a) ?? "").localeCompare(visitTime(b) ?? ""))
     : newestFirst(newestFirst(read, visitTime), (v) => v.name);
-  return { items: all.slice(0, limit), total: all.length, capped };
+  return { items: all.slice(0, limit), all, total: all.length, capped };
 }
 
 /** Rows per page when every visit is read, the API's maximum. */
@@ -364,34 +364,31 @@ export async function fetchActivityReport(week?: string): Promise<ActivityReport
   return res.data;
 }
 
-/** The Visits page tiles, from the visits the caller may see (the same list as the table). */
+/** The Visits page tiles, counted over the same visits as the table (the picked day, or all dates). */
 export interface VisitTiles {
-  plannedThisWeek: number;
+  /** Open visits: Planned, Confirmed or In progress. */
+  planned: number;
   completed: number;
   missed: number;
   /** Completed on or before the scheduled day, of the completed visits that were scheduled; "—" without any. */
   onTimeRate: string;
 }
 
-const OPEN_STATES = ["Planned", "Confirmed"];
+/** Visits still to happen, as the backend's OPEN_STATES (DA Visit). */
+const OPEN_STATES = ["Planned", "Confirmed", "In progress"];
 const DONE_STATE = "Physical Visit Complete";
 
 /**
- * Planned this week: open (Planned / Confirmed) visits scheduled Monday to Sunday of this week. Completed: physical
- * visit complete. Missed / rescheduled: Missed or Rescheduled. On-time rate: completed visits finished on or before
- * their scheduled day.
+ * The tiles for a list of visits: Planned (open: Planned, Confirmed, In progress), Completed (physical visit
+ * complete), Missed / rescheduled, and the on-time rate (completed on or before the scheduled day).
  */
-export function visitTiles(visits: ApiVisit[], now = new Date()): VisitTiles {
-  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
-  const [from, to] = [day(monday), day(sunday)];
+export function visitTiles(visits: ApiVisit[]): VisitTiles {
   const scheduledDay = (v: ApiVisit) => v.scheduled_at?.slice(0, 10) ?? "";
   const done = visits.filter((v) => v.physical_status === DONE_STATE);
   const timed = done.filter((v) => v.scheduled_at && v.completed_at);
   const onTime = timed.filter((v) => v.completed_at!.slice(0, 10) <= scheduledDay(v)).length;
   return {
-    plannedThisWeek: visits.filter((v) => OPEN_STATES.includes(v.physical_status) && scheduledDay(v) >= from && scheduledDay(v) <= to).length,
+    planned: visits.filter((v) => OPEN_STATES.includes(v.physical_status)).length,
     completed: done.length,
     missed: visits.filter((v) => v.physical_status === "Missed" || v.physical_status === "Rescheduled").length,
     onTimeRate: timed.length ? `${Math.round((onTime / timed.length) * 100)}%` : "—",
