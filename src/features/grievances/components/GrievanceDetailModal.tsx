@@ -8,6 +8,7 @@ import type { Grievance } from "../types";
 import { GrievanceEvidenceList } from "./GrievanceEvidenceList";
 import { GrievancePriorityPill, GrievanceStatusPill } from "./GrievancePills";
 import { GrievanceTimeline } from "./GrievanceTimeline";
+import { GrievanceVoiceNotes } from "./GrievanceVoiceNotes";
 
 interface GrievanceDetailModalProps {
   grievance: Grievance;
@@ -103,7 +104,7 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
             ))}
           </dl>
 
-          <GrievanceTimeline messages={data.thread} status={grievance.status} />
+          <GrievanceTimeline messages={data.thread} status={grievance.status} submissionExtra={grievance.fromApi ? <GrievanceVoiceNotes ticketId={grievance.ticketId} /> : undefined} />
 
           {/* Sample rows are not on the Grievance Service, so they have no evidence to read. */}
           {grievance.fromApi && <GrievanceEvidenceList ticketId={grievance.ticketId} />}

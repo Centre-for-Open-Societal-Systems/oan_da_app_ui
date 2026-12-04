@@ -37,6 +37,11 @@ interface DropdownProps {
   searchPlaceholder?: string;
   /** Shown in the menu when the search matches nothing. */
   noResultsText?: string;
+  /**
+   * With `searchable`: the typed text goes to the caller, who searches (e.g. on the server) and passes the results as
+   * `options`; the options are then shown as given, not filtered here. Called with "" when the menu opens.
+   */
+  onSearch?: (query: string) => void;
 }
 
 const normalise = (o: string | DropdownOption): DropdownOption => (typeof o === "string" ? { value: o, label: o } : o);
@@ -61,6 +66,7 @@ export function Dropdown({
   searchable,
   searchPlaceholder = "Search…",
   noResultsText = "No matches found",
+  onSearch,
 }: DropdownProps) {
   const items = options.map(normalise);
   const selected = items.find((o) => o.value === value) ?? null;
@@ -79,7 +85,7 @@ export function Dropdown({
   const searchRef = useRef<HTMLInputElement>(null);
   const listId = useId();
 
-  const visible = searchable && query.trim() ? items.filter((o) => matchesQuery(query, o.label, o.description)) : items;
+  const visible = searchable && query.trim() && !onSearch ? items.filter((o) => matchesQuery(query, o.label, o.description)) : items;
 
   // Escape is handled in onKeyDown, so it can stop there and leave a surrounding modal open.
   useAnchoredPopover({ open: isOpen, onClose: () => setIsOpen(false), anchorRef: rootRef, popoverRef: menuRef, closeOnEscape: false });
@@ -98,6 +104,7 @@ export function Dropdown({
   const open = () => {
     if (disabled) return;
     setQuery("");
+    onSearch?.("");
     setHighlight(Math.max(0, items.findIndex((o) => o.value === value)));
     const rect = rootRef.current?.getBoundingClientRect();
     if (rect) {
@@ -178,6 +185,7 @@ export function Dropdown({
             onChange={(e) => {
               if (!isOpen) open();
               setQuery(e.target.value);
+              onSearch?.(e.target.value);
               setHighlight(0);
             }}
             onClick={() => !isOpen && open()}

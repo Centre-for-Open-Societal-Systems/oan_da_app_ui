@@ -32,6 +32,37 @@ export interface GrievanceAttachment {
 /** Whether the document passed its virus scan and can be opened. */
 export const isEvidenceViewable = (attachment: GrievanceAttachment) => attachment.scan_status === "Clean";
 
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() && !Number.isNaN(Number(v)) ? Number(v) : null);
+
+/**
+ * One attachment row as the Grievance Service sends it (DA Services passes it through: the id is `attachment` or
+ * `name`, e.g. "GR-ATT-000452", and the time `uploaded_on` / `creation`), or the older DA shape.
+ */
+export function toGrievanceAttachment(raw: unknown): GrievanceAttachment {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const id = str(r.attachment_id) ?? str(r.attachment) ?? str(r.name) ?? "";
+  return {
+    attachment_id: id,
+    file_name: str(r.file_name) ?? id,
+    mime_type: str(r.mime_type),
+    size_bytes: num(r.size_bytes),
+    document_type: str(r.document_type),
+    scan_status: str(r.scan_status),
+    scanned_at: str(r.scanned_at),
+    uploaded_at: str(r.uploaded_at) ?? str(r.uploaded_on) ?? str(r.creation),
+  };
+}
+
+/** The rows of an attachments answer: a list, or `{items}`. */
+const attachmentRows = (data: unknown): GrievanceAttachment[] => {
+  const rows = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray((data as { items?: unknown }).items) ? (data as { items: unknown[] }).items : [];
+  return rows.map(toGrievanceAttachment).filter((a) => a.attachment_id);
+};
+
+/** Whether the attachment is a voice recording (MP3). */
+export const isVoiceAttachment = (a: GrievanceAttachment) => a.mime_type?.startsWith("audio/") || /.mp3$/i.test(a.file_name);
+
 const attachmentsPath = (ticketId: string) => `/da-services/grievances/${encodeURIComponent(ticketId)}/attachments`;
 
 /**
@@ -42,14 +73,14 @@ export async function uploadGrievanceEvidence(ticketId: string, file: File, docu
   const body = new FormData();
   body.append("files", file, file.name);
   if (documentType) body.append("document_type", documentType);
-  const uploaded = (await authRequest<{ data: GrievanceAttachment[] | null }>(attachmentsPath(ticketId), { method: "POST", body })).data?.[0];
+  const uploaded = attachmentRows((await authRequest<{ data: unknown }>(attachmentsPath(ticketId), { method: "POST", body })).data)[0];
   if (!uploaded) throw new ApiError("The document was not attached. Try again.", 502);
   return uploaded;
 }
 
 /** GET /grievances/{ticket_id}/attachments: every document on the grievance, oldest first, with its scan status. */
 export async function listGrievanceEvidence(ticketId: string): Promise<GrievanceAttachment[]> {
-  return (await authRequest<{ data: GrievanceAttachment[] | null }>(attachmentsPath(ticketId))).data ?? [];
+  return attachmentRows((await authRequest<{ data: unknown }>(attachmentsPath(ticketId))).data);
 }
 
 /**

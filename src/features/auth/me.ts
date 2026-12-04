@@ -58,7 +58,8 @@ export function toMeSession({ data }: MeResponse): MeSession | null {
     user: { id: data.user.id, name: data.user.name, email: data.user.email },
     role: data.role,
     profile: {
-      roleLabel: ROLE_LABELS[data.role],
+      // The header shows the user's post from the DA Hierarchy as it is ("Woreda Supervisor"); the role name without one.
+      roleLabel: data.designation?.trim() || ROLE_LABELS[data.role],
       scopeLabel: scopeLabelFor(data.role, location),
       // The user's own Region, Zone and Woreda; empty lists for a level the node does not set.
       scope: { regions: codes(location.region), zones: codes(location.zone), woredas: codes(location.woreda) },

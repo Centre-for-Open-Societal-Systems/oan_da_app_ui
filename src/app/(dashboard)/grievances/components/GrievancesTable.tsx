@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { GrievanceActionMenu } from "./GrievanceActionMenu";
 import { GrievanceDetailsCell } from "./GrievanceDetailsCell";
 import { PersonCell } from "@/components/ui/PersonCell";
-import { useFarmerNames } from "@/features/farmers";
+import { useFarmerIdsMatching, useFarmerNames } from "@/features/farmers";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { TablePagination } from "@/components/ui/TablePagination";
@@ -23,7 +23,7 @@ import { RaiseGrievanceButton } from "./RaiseGrievanceButton";
 import { ServiceStatusBanner } from "./ServiceStatusBanner";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 
-const SEARCH_PLACEHOLDER = searchPlaceholder(["Ticket ID", "Details", "Category", "Status", "Location"]);
+const SEARCH_PLACEHOLDER = searchPlaceholder(["Ticket ID", "Farmer", "Details", "Category", "Status", "Location"]);
 
 interface Filters extends FilterSelection {
   category: Set<string>;
@@ -96,12 +96,17 @@ export function GrievancesTable() {
     ...(locationOptions.length > 0 ? [{ key: "location", label: "Location", allLabel: "All locations", placeholder: "All Locations", options: locationOptions }] : []),
   ];
 
+  // The search also finds a grievance by its farmer's name: the list holds farmer_id only, so the Farmer Registry is
+  // searched for the text and a grievance whose farmer_id is among the matches counts.
+  const farmerMatches = useFarmerIdsMatching(query);
+  const matchesFarmer = (g: Grievance) => !!g.farmerId && !!farmerMatches?.has(g.farmerId.trim().toLowerCase());
+
   // Every filter except status: so each stat card's number matches the table once that status is picked.
   const scoped = all.filter(
     (g) =>
       (filters.category.size === 0 || filters.category.has(g.category)) &&
       (filters.location.size === 0 || filters.location.has(g.location ?? "")) &&
-      matchesQuery(query, g),
+      (matchesQuery(query, g) || matchesFarmer(g)),
   );
   const rows = scoped.filter((g) => filters.status.size === 0 || filters.status.has(g.status));
 

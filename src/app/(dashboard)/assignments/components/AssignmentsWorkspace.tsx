@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, linkFarmer, listFarmers } from "@/features/farmers";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
 import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { RowAction } from "@/components/ui/RowAction";
@@ -26,6 +26,7 @@ import {
   AGENT_STATUS_TONE,
   ASSIGNMENT_TONE,
   assignAgent,
+  assignFarmer,
   fetchMyAssignment,
   listAssignments,
   newClientOpId,
@@ -65,7 +66,7 @@ const EMPTY_AGENT_FILTERS: AgentFilters = { woreda: new Set(), kebele: new Set()
 
 
 interface Draft {
-  /** "kebele": post the agent to a Kebele (POST /assignments). "farmer": link one farmer to the agent (POST /farmer-links). */
+  /** "kebele": post the agent to a Kebele (POST /assignments). "farmer": assign one farmer to the agent (POST /farmer-assignments). */
   kind: "kebele" | "farmer";
   daId: string;
   /** Farmer form: the picked farmer's Farmer Registry internal_record_id. */
@@ -75,6 +76,9 @@ interface Draft {
   kebele: string;
   /** The Kebele's name as the area picker shows it. */
   kebeleName?: string;
+  /** Region and Zone codes above the Kebele, from the area picker; POST /farmer-assignments needs the whole chain. */
+  region?: string;
+  zone?: string;
   effectiveDate: string;
   reason: string;
   mode: AssociationMode | "";
@@ -88,8 +92,10 @@ type Loaded<T> = { data: T | null; error: string | null };
 
 /** Farmers are always linked from the Kebele: the Kebele form no longer offers Manual. */
 const AUTO_ASSOCIATION: AssociationMode = "Automatic";
-/** Farmers offered in the Assign Farmer form: one page of GET /farmers (the My Farmers list), searched in the field. */
+/** Farmers offered in the Assign Farmer form: one page of GET /farmers (the My Farmers list); typing searches the whole list. */
 const FARMER_PICK_PAGE_SIZE = 100;
+/** Wait this long after the last keystroke before searching the Farmer Registry. */
+const FARMER_SEARCH_DEBOUNCE_MS = 300;
 
 type FarmerChoices = { options: DropdownOption[]; names: Record<string, string>; error: string | null };
 
@@ -201,28 +207,41 @@ export function AssignmentsWorkspace() {
   const openNewAssign = (kind: Draft["kind"]) =>
     openForm({ kind, daId: "", farmerId: "", woreda: ownWoreda || (rows.find((r) => r.woredaCode)?.woredaCode ?? ""), kebele: "", effectiveDate: isoToday(), reason: "", mode: AUTO_ASSOCIATION, pickAgent: true });
 
-  // The Assign Farmer form's farmers: the My Farmers list (GET /farmers), read once when the form first opens.
+  // The Assign Farmer form's farmers: the My Farmers list (GET /farmers). Typing in the field searches the whole
+  // list on the server (search_text: name or Farmer ID); names seen so far are kept so the picked farmer keeps its label.
   const [farmerChoices, setFarmerChoices] = useState<FarmerChoices | null>(null);
-  const needFarmers = draft?.kind === "farmer" && (farmerChoices === null || farmerChoices.error !== null);
+  const [farmerQuery, setFarmerQuery] = useState("");
+  const pickingFarmer = draft?.kind === "farmer";
   useEffect(() => {
-    if (!needFarmers) return;
+    if (!pickingFarmer) return;
     let current = true;
-    listFarmers({ pageSize: FARMER_PICK_PAGE_SIZE }).then(
-      ({ items }) => {
-        if (!current) return;
-        const farmers = items.map(apiFarmerToFarmer);
-        setFarmerChoices({
-          options: farmers.map((f) => ({ value: f.internalId ?? f.id, label: f.name, description: [f.regId, f.kebele].filter(Boolean).join(" · ") })),
-          names: Object.fromEntries(farmers.map((f) => [f.internalId ?? f.id, f.name])),
-          error: null,
-        });
-      },
-      (err: unknown) => current && setFarmerChoices({ options: [], names: {}, error: messageOf(err, "Could not load your farmers.") }),
-    );
+    const search = farmerQuery.trim();
+    const timer = setTimeout(() => {
+      listFarmers({ pageSize: FARMER_PICK_PAGE_SIZE, ...(search ? { searchText: search } : {}) }).then(
+        ({ items }) => {
+          if (!current) return;
+          const farmers = items.map(apiFarmerToFarmer);
+          setFarmerChoices((prev) => ({
+            options: farmers.map((f) => ({ value: f.internalId ?? f.id, label: f.name, description: [f.regId, f.kebele].filter(Boolean).join(" · ") })),
+            names: { ...prev?.names, ...Object.fromEntries(farmers.map((f) => [f.internalId ?? f.id, f.name])) },
+            error: null,
+          }));
+        },
+        (err: unknown) => current && setFarmerChoices((prev) => ({ options: [], names: prev?.names ?? {}, error: messageOf(err, "Could not load your farmers.") })),
+      );
+    }, search ? FARMER_SEARCH_DEBOUNCE_MS : 0);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [needFarmers]);
+  }, [pickingFarmer, farmerQuery]);
+  // The picked farmer stays selectable (and labelled) while a search shows other farmers.
+  const farmerOptions = (() => {
+    const options = farmerChoices?.options ?? [];
+    const picked = draft?.farmerId;
+    const pickedName = picked ? farmerChoices?.names[picked] : undefined;
+    return picked && pickedName && !options.some((o) => o.value === picked) ? [{ value: picked, label: pickedName }, ...options] : options;
+  })();
 
   // Agents of the picked Woreda; one with no posting yet has no Woreda and is offered too (the list is already scoped).
   const agentsInWoreda = (woreda: string) => rows.filter((r) => r.status !== "Separated" && (!r.woredaCode || r.woredaCode === woreda));
@@ -236,25 +255,35 @@ export function AssignmentsWorkspace() {
       if (!d) return d;
       const woreda = area.woreda?.code ?? "";
       const kebele = area.kebele?.code ?? "";
-      if (woreda === d.woreda && kebele === d.kebele && area.kebele?.name === d.kebeleName) return d;
+      const region = area.region?.code ?? "";
+      const zone = area.zone?.code ?? "";
+      if (woreda === d.woreda && kebele === d.kebele && area.kebele?.name === d.kebeleName && region === d.region && zone === d.zone) return d;
       const keepAgent =
         d.kind === "farmer"
           ? agentsInKebele(kebele).some((r) => r.daId === d.daId)
           : woreda === d.woreda || !d.pickAgent || agentsInWoreda(woreda).some((r) => r.daId === d.daId);
-      return { ...d, woreda, kebele, kebeleName: area.kebele?.name, daId: keepAgent ? d.daId : "" };
+      return { ...d, region, zone, woreda, kebele, kebeleName: area.kebele?.name, daId: keepAgent ? d.daId : "" };
     });
 
   const commitFarmer = async () => {
-    if (!draft || !draftAgent || !draft.farmerId) return;
+    if (!draft || !draftAgent || !draft.farmerId || !draft.region || !draft.zone || !draft.woreda || !draft.kebele) return;
     const farmerName = farmerChoices?.names[draft.farmerId] ?? draft.farmerId;
     setSaving(true);
     setSaveError(null);
     try {
-      const link = await linkFarmer(draft.daId, draft.farmerId, draft.opId);
+      const assignment = await assignFarmer({
+        region: draft.region,
+        zone: draft.zone,
+        woreda: draft.woreda,
+        kebele: draft.kebele,
+        da_id: draft.daId,
+        farmer_id: draft.farmerId,
+        ...(farmerChoices?.names[draft.farmerId] ? { farmer_name: farmerChoices.names[draft.farmerId] } : {}),
+      });
       setOutcome({
         tone: "success",
         title: `${farmerName} assigned to ${draftAgent.agent}.`,
-        body: `Link ${link.link_id}${link.kebele ? ` in ${link.kebele}` : ""}. The farmer now shows in the agent's farmer list.`,
+        body: `Assignment ${assignment.id} in ${draft.kebeleName || draft.kebele}.`,
       });
       setDraft(null);
       setReload((n) => n + 1);
@@ -438,7 +467,7 @@ export function AssignmentsWorkspace() {
         >
           {saveError && <Banner tone="error" title="Farmer not assigned" className="mb-4">{saveError}</Banner>}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* The Kebele narrows the agents to those posted there; the link itself takes only the agent and the farmer. */}
+            {/* The Kebele narrows the agents to those posted there; the assignment carries the whole area chain. */}
             <AreaPicker
               depth="kebele"
               required
@@ -453,14 +482,15 @@ export function AssignmentsWorkspace() {
                 {agentsInKebele(draft.kebele).map((r) => <option key={r.daId} value={r.daId}>{r.agent} · {r.daId}</option>)}
               </Select>
             </FormField>
-            <FormField label="Farmer" htmlFor="af-farmer" required className="sm:col-span-2" hint={farmerChoices?.error ?? (farmerChoices && farmerChoices.options.length === 0 ? "No farmers in your scope." : "From My Farmers; type a name, Farmer ID or Kebele to search.")} hintTone={farmerChoices?.error ? "error" : "muted"}>
+            <FormField label="Farmer" htmlFor="af-farmer" required className="sm:col-span-2" hint={farmerChoices?.error ?? (farmerChoices && farmerChoices.options.length === 0 && !farmerQuery.trim() ? "No farmers in your scope." : "From My Farmers; type a name or Farmer ID to search all of them.")} hintTone={farmerChoices?.error ? "error" : "muted"}>
               <Dropdown
                 id="af-farmer"
                 searchable
                 value={draft.farmerId}
                 onChange={(farmerId) => setDraft({ ...draft, farmerId })}
-                options={farmerChoices?.options ?? []}
-                disabled={!farmerChoices || farmerChoices.options.length === 0}
+                options={farmerOptions}
+                onSearch={setFarmerQuery}
+                disabled={!farmerChoices}
                 placeholder={farmerChoices ? "Select farmer" : "Loading farmers…"}
                 searchPlaceholder="Search farmers…"
                 noResultsText="No farmer matches"

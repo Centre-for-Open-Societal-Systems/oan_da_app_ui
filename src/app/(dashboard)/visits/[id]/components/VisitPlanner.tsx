@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
 import { completeGathering, PlanVisitButton } from "@/features/farmers";
 import { canActOnVisit, canLogOutcome, fetchVisit, LogOutcomeModal, StartVisitModal, toVisitRecord, visitFarmerLabel, type ApiVisitDetail, type VisitRecord } from "@/features/visits";
+import { useMyProfile } from "@/features/profile";
 import { useAuthStore } from "@/store/useAuthStore";
 import { GatheringDetailModal } from "./GatheringDetailModal";
 import { TodaysVisits } from "./TodaysVisits";
@@ -16,13 +17,19 @@ import { WeekCalendar } from "./WeekCalendar";
 type ActiveModal = { type: "start" | "outcome"; visit: VisitRecord } | null;
 
 // The planner of one DA: the signed-in DA's own visits, or for an officer those of the DA on the opened visit. The opened
-// id only picks that DA and the header action: dashboard links carry a sample id, which the API answers with a 404.
+// id picks that DA, the day the calendar opens on and the header action: dashboard links carry a sample id, which the API
+// answers with a 404 (the calendar then opens on today).
 export function VisitPlanner({ visitId }: { visitId: string }) {
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const isDA = useAuthStore((s) => s.role === "DA");
   // Write permission on a gathering: DA, Supervisor and Admin. The Executive only reads.
   const canCompleteGathering = useAuthStore((s) => s.role === "DA" || s.role === "Supervisor" || s.role === "Admin");
-  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  // A DA's own DA-ID: /me sends none, so it is read from GET /profile/my_profile. Their calendar shows only their own
+  // visits (the ones they planned and the ones planned for them); the Visits table keeps every visit of their Kebele.
+  const storedDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const myProfile = useMyProfile(isDA && !storedDaId);
+  const ownDaId = storedDaId ?? myProfile?.profile?.da_id ?? null;
+  const readingOwnDaId = isDA && !storedDaId && myProfile === undefined;
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
   // undefined while loading, null when the API has no such visit for this user.
   const [detail, setDetail] = useState<ApiVisitDetail | null>();
@@ -87,11 +94,11 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
       {actionError && <Banner tone="error" onDismiss={() => setActionError(null)}>{actionError}</Banner>}
 
-      {!hasHydrated || detail === undefined ? (
+      {!hasHydrated || detail === undefined || readingOwnDaId ? (
         <div className="flex justify-center py-10 text-brand-green"><Spinner className="h-6 w-6" /></div>
       ) : (
         <>
-          <WeekCalendar daId={daId} reload={reload} gatherings={gatherings} />
+          <WeekCalendar daId={daId} reload={reload} gatherings={gatherings} startDate={detail?.scheduled_at ?? undefined} />
           <TodaysVisits
             daId={daId}
             reload={reload}

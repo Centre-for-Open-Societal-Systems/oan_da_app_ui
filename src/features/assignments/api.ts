@@ -137,6 +137,36 @@ export async function assignAgent(body: AssignRequest): Promise<AssignmentRecord
   return res.data;
 }
 
+export interface FarmerAssignmentRequest {
+  region: string;
+  zone: string;
+  woreda: string;
+  /** Kebele code; the agent must be posted there (an Effective Kebele assignment). */
+  kebele: string;
+  da_id: string;
+  /** Farmer Registry internal_record_id. */
+  farmer_id: string;
+  farmer_name?: string;
+}
+
+/** One row of POST / GET /farmer-assignments. */
+export interface FarmerAssignmentRecord extends FarmerAssignmentRequest {
+  id: string;
+  agent: string;
+  agent_name: string | null;
+  assigned_by: string;
+  assigned_at: string;
+}
+
+/**
+ * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike POST /farmer-links it
+ * works whatever the agent's association mode; 409 when the farmer is already assigned to that agent.
+ */
+export async function assignFarmer(body: FarmerAssignmentRequest): Promise<FarmerAssignmentRecord> {
+  const res = await authRequest<{ data: FarmerAssignmentRecord }>("/da-services/farmer-assignments", { method: "POST", body });
+  return res.data;
+}
+
 /** "2026-10-20" → "20 Oct 2026"; "—" for none. */
 export const formatAssignmentDate = (iso: string | null) =>
   iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";

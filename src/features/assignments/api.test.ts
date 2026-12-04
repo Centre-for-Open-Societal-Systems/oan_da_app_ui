@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { assignAgent, fetchCoverage, fetchMyAssignment, formatAssignmentDate, listAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
+import { assignAgent, assignFarmer, fetchCoverage, fetchMyAssignment, formatAssignmentDate, listAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
 import { areaLabel, listGeo } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -88,6 +88,16 @@ describe("assignments api", () => {
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
 
+  it("assignFarmer POSTs the area chain, agent and farmer to /farmer-assignments", async () => {
+    const body = { region: "ET04", zone: "ET0401", woreda: "ET04-W01", kebele: "ET04-W01-K01", da_id: "DA-000001", farmer_id: "38ef1bcb", farmer_name: "Aster Mulugeta" };
+    fetchMock.mockResolvedValueOnce(json({ data: { ...body, id: "FA-2026-0000001", agent: "da1@x", agent_name: "Tadesse Alemu", assigned_by: "sup@x", assigned_at: "2026-12-04 10:00:00" } }, 201));
+    await expect(assignFarmer(body)).resolves.toMatchObject({ id: "FA-2026-0000001" });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/v1/da-services/farmer-assignments");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init!.body as string)).toEqual(body);
+  });
 });
 
 describe("toAgentAssignment", () => {

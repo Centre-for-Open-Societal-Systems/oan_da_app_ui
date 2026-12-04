@@ -79,7 +79,7 @@ describe("toMeSession", () => {
       user: { id: "da@iam.internal", name: "DA Agent", email: "da@iam.internal" },
       role: "DA",
       profile: {
-        roleLabel: "Development Agent",
+        roleLabel: "agent",
         scopeLabel: "Own record · Shire Endaslasie town",
         scope: { regions: ["ET01"], zones: ["ET0101"], woredas: ["ET010108"] },
         unrestricted: false,
@@ -107,6 +107,11 @@ describe("toMeSession", () => {
     const profile = toMeSession(me({ role: "DA", roles: ["Development Agent"] }))!.profile;
     expect(profile.scope).toEqual({ regions: [], woredas: [], zones: [] });
     expect([profile.scopeLabel, profile.kebeles, profile.unrestricted]).toEqual(["Own record", undefined, false]);
+  });
+
+  it("labels the user by their designation, and by the role name when /me has none", () => {
+    expect(toMeSession(me({ role: "Supervisor", designation: " Woreda Supervisor " }))!.profile.roleLabel).toBe("Woreda Supervisor");
+    expect(toMeSession(me({ role: "Supervisor", designation: "  " }))!.profile.roleLabel).toBe("Supervisor (Woreda)");
   });
 
   it("names a Supervisor's Woreda in the scope line and gives them no Kebele list", () => {

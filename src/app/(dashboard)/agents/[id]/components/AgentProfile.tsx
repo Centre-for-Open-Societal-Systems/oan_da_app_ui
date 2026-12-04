@@ -21,6 +21,11 @@ import type { Agent } from "@/features/agents";
 import { BackLink } from "@/components/ui/BackLink";
 import { AgentDocuments } from "./AgentDocuments";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/useAuthStore";
+import type { Role } from "@/lib/rbac";
+
+/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with da_id). */
+const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor", "Admin"];
 
 type Tab = "overview" | "documents";
 
@@ -105,6 +110,7 @@ function useKebeleFarmerCount(kebeleCode: string | undefined): number | null | u
 // Appendix C.2 "DA profile 360": tabs Overview / Documents; Request update.
 export function AgentProfile({ agent }: { agent: Agent }) {
   const [tab, setTab] = useState<Tab>("overview");
+  const canRequestUpdate = REQUEST_UPDATE_ROLES.includes(useAuthStore((s) => s.role));
   const linkedFarmers = useKebeleFarmerCount(agent.kebeleCode);
   const has = (v: string | undefined) => !!v && v.trim() !== "" && v !== "—";
   // The header line after the DA-ID; linked farmers: the farmers of the DA's Kebele in the Farmer Registry.
@@ -187,6 +193,7 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               </div>
             </div>
           </div>
+          {canRequestUpdate && (
           <div className="flex shrink-0 items-center w-full sm:w-auto pt-1 sm:pt-0 border-t border-line-soft sm:border-t-0">
             <button
               type="button"
@@ -199,6 +206,7 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               <span>Request update</span>
             </button>
           </div>
+          )}
         </div>
       </Card>
 

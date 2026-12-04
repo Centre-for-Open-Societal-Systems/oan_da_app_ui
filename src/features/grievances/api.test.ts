@@ -156,6 +156,18 @@ describe("grievances api", () => {
     expect(url).toBe("/v1/da-services/grievances");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
+
+    // With attachments (a voice note): multipart, the same fields as text plus each file under "files".
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-000F-0", sync_state: "synced" } }, 201));
+    const voice = new File([new Uint8Array([0xff, 0xfb, 0x90])], "note.mp3", { type: "audio/mpeg" });
+    await expect(submitGrievance({ ...body, farmer_id: undefined }, [voice])).resolves.toMatchObject({ ticket_number: "0-004-000F-0" });
+    const form = fetchMock.mock.calls[1][1]!.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get("subject")).toBe(body.subject);
+    expect(form.get("consent_given")).toBe("1");
+    expect(form.get("client_op_id")).toBe("op-1");
+    expect(form.has("farmer_id")).toBe(false);
+    expect((form.getAll("files")[0] as File).name).toBe("note.mp3");
   });
 });
 

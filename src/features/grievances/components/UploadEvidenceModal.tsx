@@ -10,10 +10,10 @@ import { fetchGrievance, formatGrievanceTime } from "../api";
 import { EVIDENCE_EXTENSIONS, EVIDENCE_TYPES_LABEL, listGrievanceEvidence, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_FILES } from "../evidence";
 import { GrievanceStatusPill } from "./GrievancePills";
 
-const ACCEPT_ATTR = EVIDENCE_EXTENSIONS.map((e) => `.${e}`).join(",") + ",audio/mpeg";
+export const ACCEPT_ATTR = EVIDENCE_EXTENSIONS.map((e) => `.${e}`).join(",") + ",audio/mpeg";
 
 const extensionOf = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
-const formatFileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
+export const formatFileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
 
 /**
  * Splits picked files into those to add and the reasons others were skipped: wrong type, empty, over 10 MB, already
@@ -36,7 +36,7 @@ export function pickEvidence(current: File[], picked: File[], limit = MAX_EVIDEN
 
 type Outcome = { ok: true } | { ok: false; reason: string };
 
-const FileIcon = ({ name }: { name: string }) => (
+export const FileIcon = ({ name }: { name: string }) => (
   <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {extensionOf(name) === "mp3" ? <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></> : <><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><path d="M14 2v6h6" /></>}
   </svg>

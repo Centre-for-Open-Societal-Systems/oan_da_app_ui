@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useMyProfile } from "@/features/profile";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Card } from "@/components/ui/Card";
 import { tabClass } from "@/components/ui/PageTabs";
@@ -54,13 +55,18 @@ const isoToday = () => {
 const ALL_DATES_LIMIT = 500;
 
 export function VisitsTable() {
-  // GET /visits is scoped by the backend: a DA gets every visit in their Kebeles, officers those in their scope.
-  // A DA's list is narrowed to their own with da_id from /me.
+  // GET /visits is scoped by the backend: a DA gets every visit in their Kebeles, officers those in their scope. The
+  // table shows all of them, a DA's included; the Visit Planner calendar is the one narrowed to the DA's own visits.
   const isDA = useAuthStore((s) => s.role === "DA");
-  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  // A DA's own DA-ID: /me sends none, so it is read from GET /profile/my_profile.
+  const storedDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const myDaId = useMyProfile(isDA && !storedDaId)?.profile?.da_id;
+  const ownDaId = storedDaId ?? myDaId ?? null;
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
   const me = { user: ownUser, daId: ownDaId };
-  const daFilter = (isDA ? ownDaId : null) ?? undefined;
+  // "View planned": the Visit Planner calendar on the visit's day. For a DA only on another DA's visit (their own are on
+  // their calendar already); an officer has it on every row.
+  const showViewPlanned = (v: VisitRecord) => !isDA || (!!ownDaId && !!v.daId && v.daId !== ownDaId);
   const [date, setDate] = useState(isoToday);
   const [selectedDate, setSelectedDate] = useState(isoToday);
   // Rows and the day they were loaded for; a mismatch means a newer day is loading.
@@ -72,13 +78,13 @@ export function VisitsTable() {
   useEffect(() => {
     let current = true;
     // Newest scheduled first, and with no day picked the latest ALL_DATES_LIMIT visits (not the earliest).
-    listLatestVisits(date ? { date, da_id: daFilter } : { da_id: daFilter }, ALL_DATES_LIMIT)
+    listLatestVisits(date ? { date } : {}, ALL_DATES_LIMIT)
       .then(({ items, all, total, capped }) => current && setLoaded({ key, rows: items.map(toVisitRecord), all, total, capped, error: null }))
       .catch((err: unknown) => current && setLoaded({ key, rows: [], all: [], total: 0, capped: false, error: err instanceof Error ? err.message : "Could not load visits." }));
     return () => {
       current = false;
     };
-  }, [date, key, daFilter]);
+  }, [date, key]);
 
   // Swap in the backend's copy of a visit after an action on it, and close the dialog.
   const replaceRow = (visit: Parameters<typeof toVisitRecord>[0]) => {
@@ -247,7 +253,8 @@ export function VisitsTable() {
               const showStart = isDA && canStartVisit(v);
               const canResched = v.physicalStatus === undefined || canReschedule(v);
               const canCanc = canCancel(v) && canActOnVisit(v, isDA, me);
-              const hasMoreActions = canResched || canCanc;
+              const viewPlanned = showViewPlanned(v);
+              const hasMoreActions = canResched || canCanc || viewPlanned;
 
               return (
                 <tr key={v.id} className="border-b border-line-soft transition-colors last:border-0 hover:bg-surface">
@@ -289,6 +296,8 @@ export function VisitsTable() {
                         <RowMenu
                           label={`More actions for visit with ${v.farmerName}`}
                           items={[
+                            viewPlanned && { label: "View planned", icon: MENU_ICONS.calendar, href: `/visits/${encodeURIComponent(v.id)}` },
+                            viewPlanned && (canResched || canCanc) && { divider: true },
                             canResched && { label: "Reschedule visit", icon: MENU_ICONS.calendar, onSelect: () => setModal({ type: "reschedule", visit: v }) },
                             canResched && canCanc && { divider: true },
                             canCanc && { label: "Cancel visit", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setModal({ type: "cancel", visit: v }) },

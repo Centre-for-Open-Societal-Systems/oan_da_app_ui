@@ -27,6 +27,11 @@ export const dayOfDate = (d: Date) => Math.round((d.getTime() - ANCHOR) / DAY_MS
 export const weekStartOf = (day: number) => Math.floor(day / 7) * 7;
 export const weekdayLabel = (day: number) => DAY_LABELS[((day % 7) + 7) % 7];
 export const isoOf = (day: number) => dateOf(day).toISOString().slice(0, 10);
+/** "2026-12-09" (or a "2026-12-09 10:30:00" timestamp) → its day number; null when it is not a date. */
+export const dayOfIso = (iso: string): number | null => {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : dayOfDate(d);
+};
 export const todayIso = isoOf(TODAY);
 export const isToday = (day: number) => day === TODAY;
 

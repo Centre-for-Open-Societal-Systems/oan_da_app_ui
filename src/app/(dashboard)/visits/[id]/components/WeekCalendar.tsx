@@ -17,8 +17,9 @@ import { WeekView } from "./WeekView";
 // The API's maximum for one list call.
 const CALENDAR_LIMIT = 500;
 
-export function WeekCalendar({ daId, reload, gatherings }: { daId?: string; reload: number; gatherings: GatheringActions }) {
-  const c = useWeekCalendar();
+/** `startDate`: the day the calendar opens on (the opened visit's), else today. */
+export function WeekCalendar({ daId, reload, gatherings, startDate }: { daId?: string; reload: number; gatherings: GatheringActions; startDate?: string }) {
+  const c = useWeekCalendar(startDate);
   const query = { from: c.from, to: c.to, da_id: daId, limit: CALENDAR_LIMIT };
   const { items, error } = usePlannerVisits(query, reload);
   // Gatherings sit in the same day columns; a failed gatherings call leaves the visits in place.

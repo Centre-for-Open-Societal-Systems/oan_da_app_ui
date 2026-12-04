@@ -341,8 +341,38 @@ export interface SubmitGrievanceResult {
   message?: string | null;
 }
 
-export async function submitGrievance(body: SubmitGrievanceRequest): Promise<SubmitGrievanceResult> {
-  const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body })).data || {};
+/** Sent as the description when the submitter recorded a voice note instead of typing one. */
+/** The Grievance Service's own form sends the same text for a grievance told in a voice recording. */
+export const VOICE_NOTE_DESCRIPTION = "Voice grievance - please listen to the attached audio recording.";
+
+/** Whether `file` is a voice note (MP3, the only audio type the Grievance Service accepts). */
+export const isVoiceNote = (file: File) => /\.mp3$/i.test(file.name) || file.type === "audio/mpeg";
+
+/**
+ * The description to send. With a voice note attached the description is optional on the form, but the Grievance
+ * Service still asks for `min` characters, so a short or empty one is completed with a line pointing to the voice note.
+ */
+export function grievanceDescription(text: string, hasVoiceNote: boolean, min: number): string {
+  const typed = text.trim();
+  if (!hasVoiceNote || typed.length >= min) return typed;
+  return typed ? `${typed}. ${VOICE_NOTE_DESCRIPTION}` : VOICE_NOTE_DESCRIPTION;
+}
+
+/**
+ * POST /grievances: JSON, or multipart with the same fields plus `files` when evidence is attached (JPG, PNG, PDF, MP3
+ * voice notes). The backend needs `client_op_id` with files so a retry does not file a second ticket.
+ */
+export async function submitGrievance(body: SubmitGrievanceRequest, files: readonly File[] = []): Promise<SubmitGrievanceResult> {
+  let payload: SubmitGrievanceRequest | FormData = body;
+  if (files.length) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ ...body, client_op_id: body.client_op_id || newClientOpId() })) {
+      if (value !== undefined && value !== null) form.append(key, String(value));
+    }
+    for (const f of files) form.append("files", f, f.name);
+    payload = form;
+  }
+  const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body: payload })).data || {};
   return {
     ticket_id: data.ticket_id ?? data.ticket_number ?? null,
     ticket_number: data.ticket_number ?? data.ticket_id ?? null,

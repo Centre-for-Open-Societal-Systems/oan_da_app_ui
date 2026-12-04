@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { evidenceScanLabel, fetchGrievanceEvidenceFile, isEvidenceViewable, listGrievanceEvidence, uploadEvidenceDocument, uploadGrievanceEvidence, useEvidenceStore, type GrievanceAttachment } from "./evidence";
+import { evidenceScanLabel, fetchGrievanceEvidenceFile, isEvidenceViewable, isVoiceAttachment, listGrievanceEvidence, uploadEvidenceDocument, uploadGrievanceEvidence, useEvidenceStore, type GrievanceAttachment } from "./evidence";
 
 // Minimal in-memory Storage so the persisted stores run under Node.
 class MemoryStorage implements Storage {
@@ -89,6 +89,17 @@ describe("grievance evidence api", () => {
     expect(call()[0]).toBe(BASE);
     expect(items.map((a) => a.attachment_id)).toEqual(["GAT-00001", "GAT-00002"]);
     expect(items.map(isEvidenceViewable)).toEqual([true, false]);
+  });
+
+  it("reads the Grievance Service's rows as passed through (id in name / attachment)", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [
+      { name: "GR-ATT-000452", file_name: "voice-note.mp3", mime_type: "audio/mpeg", size_bytes: 24576, scan_status: "Clean", creation: "2026-12-04 16:40:00" },
+      { attachment: "GR-ATT-000453", file_name: "receipt.pdf", mime_type: "application/pdf", scan_status: "Pending", uploaded_on: "2026-12-04 16:41:00" },
+    ] }));
+    const items = await listGrievanceEvidence(TICKET);
+    expect(items.map((a) => a.attachment_id)).toEqual(["GR-ATT-000452", "GR-ATT-000453"]);
+    expect(items.map((a) => a.uploaded_at)).toEqual(["2026-12-04 16:40:00", "2026-12-04 16:41:00"]);
+    expect(items.map(isVoiceAttachment)).toEqual([true, false]);
   });
 
   it("reads a missing list as empty", async () => {
