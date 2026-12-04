@@ -2,7 +2,7 @@
 
 export type FaydaStatus = "Verified" | "Pending" | "Mismatch";
 export type ActiveStatus = "Active" | "On-leave" | "Separated" | "Unassigned";
-// The registry's own tiers plus the labels Master Data may hand back; keep the known ones for filters.
+// The APIs send the DA_EDUCATION_LEVEL code (DIPLOMA); a screen shows its Master Data name. The known names stay for the sample data.
 export type EducationTier = "Certificate" | "Diploma" | "Degree" | "Masters" | "MSc" | "PhD" | (string & {});
 export type ApprovalStatus = "Draft" | "Awaiting review" | "Changes requested" | "Approved" | "Published" | "Rejected";
 

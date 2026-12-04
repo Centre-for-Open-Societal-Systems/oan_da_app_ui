@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { queryString } from "@/lib/query";
 import { listKbGeo } from "@/features/communication";
 import type { Farmer } from "@/features/farmers";
 import { ApiError } from "@/lib/api";
@@ -44,19 +45,12 @@ export interface FarmerBeneficiaryRequest {
   beneficiary_segment: string;
 }
 
-const query = (params: Record<string, string | number | boolean | undefined>) => {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
-  const s = q.toString();
-  return s ? `?${s}` : "";
-};
-
 /**
  * GET /beneficiary-segments: the packages, newest first, with their member counts. Active ones only, unless
  * `includeInactive` asks for the switched-off ones too (the admin's package list).
  */
 export async function listBeneficiarySegments({ includeInactive, ...p }: { search?: string; limit?: number; start?: number; includeInactive?: boolean } = {}): Promise<ApiSegment[]> {
-  const res = await authRequest<{ data: ApiSegment[] }>(`/da-services/beneficiary-segments${query({ limit: 500, ...p, get_count: true, include_inactive: includeInactive ? true : undefined })}`);
+  const res = await authRequest<{ data: ApiSegment[] }>(`/da-services/beneficiary-segments${queryString({ limit: 500, ...p, get_count: true, include_inactive: includeInactive ? true : undefined })}`);
   return res.data ?? [];
 }
 
@@ -130,7 +124,7 @@ export const FARMER_BENEFICIARIES_PAGE_SIZE = 50;
 export async function listFarmerBeneficiaries(
   p: { farmer_id?: string; beneficiary_segment?: string; kebele?: string; limit?: number; start?: number } = {},
 ): Promise<{ items: ApiFarmerBeneficiary[]; total: number }> {
-  const res = await authRequest<{ data: ApiFarmerBeneficiary[]; meta: { total: number } }>(`/da-services/farmer-beneficiaries${query({ limit: FARMER_BENEFICIARIES_PAGE_SIZE, start: 0, ...p })}`);
+  const res = await authRequest<{ data: ApiFarmerBeneficiary[]; meta: { total: number } }>(`/da-services/farmer-beneficiaries${queryString({ limit: FARMER_BENEFICIARIES_PAGE_SIZE, start: 0, ...p })}`);
   return { items: res.data, total: res.meta?.total ?? res.data.length };
 }
 

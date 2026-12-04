@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
 import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
+import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -114,8 +115,10 @@ export function ProfileView() {
   ]);
   const my = raw ? { ...raw, profile: withAreaNames(raw.profile, kebeleCode, areaNames) } : null;
   // A user whose registry profile could not be read still sees their own identity from /me, never the sample.
+  // The position comes as its DA_POSITION code; the header shows its name.
+  const positionName = useCodeName(CODE_ATTRIBUTES.position);
   const headerInfo: AgentHeaderInfo = my
-    ? headerFromProfile(my.profile, roleLabel)
+    ? headerFromProfile({ ...my.profile, position: positionName(my.profile.position) || null }, roleLabel)
     : authUser
       ? {
           name: authUser.name ?? "—",
