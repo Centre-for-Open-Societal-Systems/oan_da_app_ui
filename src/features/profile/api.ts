@@ -13,11 +13,11 @@ export interface ProfileChanges {
   email?: string;
   language?: string;
   photo?: string;
+  /** A DA_EDUCATION_LEVEL code, e.g. "DIPLOMA". */
   education_tier?: string;
+  /** A DA_SPECIALISATION code, e.g. "CROP_PRODUCTION". */
   specialisation?: string;
 }
-
-export const EDUCATION_TIER_OPTIONS = ["Certificate", "Diploma", "Degree", "Masters"] as const;
 
 export type ChangeRequestStatus = "Pending" | "Approved" | "Applied" | "Rejected" | "Changes requested" | "Cancelled";
 export type ChangeRequestDecision = "Approve" | "Reject" | "Request changes";
@@ -32,7 +32,8 @@ export interface ChangeRequest {
   status: ChangeRequestStatus | string;
   requested_by?: string;
   reason?: string | null;
-  changes?: Record<string, { from?: unknown; to?: unknown } | unknown>;
+  /** A coded field carries codes in from/to and their names in from_label/to_label. */
+  changes?: Record<string, { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null } | unknown>;
   region?: string | null;
   zone?: string | null;
   woreda?: string | null;
@@ -61,8 +62,8 @@ export interface ProfileCertificate {
 /** One education record of the signed-in user. */
 export interface ProfileQualification {
   id: string;
+  /** A DA_EDUCATION_LEVEL code. */
   education_level?: string | null;
-  education_level_label?: string | null;
   passout_year?: number | string | null;
   is_main?: boolean | null;
   certificates?: ProfileCertificate[] | null;
@@ -71,13 +72,13 @@ export interface ProfileQualification {
 export interface ProfileFamilyMember {
   id: string;
   name?: string | null;
+  /** A DA_RELATIONSHIP code. */
   relationship?: string | null;
-  relationship_label?: string | null;
   /** ISO date. */
   date_of_birth?: string | null;
 }
 
-/** The signed-in user's own record as GET /profile/my_profile returns it (`profile`), codes and names side by side. */
+/** The signed-in user's own record as GET /profile/my_profile returns it (`profile`), coded fields as Master Data codes, areas as code and name. */
 export interface DaProfile {
   da_id: string;
   full_name: string;
@@ -235,11 +236,14 @@ export const profileFieldLabel = (field: string): string =>
 
 const asText = (v: unknown): string => (v === null || v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
 
-/** Each changed field with its current and requested value as text. `changes` maps a field to {from, to}; an older row may hold the bare new value. */
+/**
+ * Each changed field with its current and requested value as text. `changes` maps a field to {from, to}; a coded
+ * field also carries from_label/to_label, which are shown over the codes. An older row may hold the bare new value.
+ */
 export function changeRows(request: ChangeRequest): { field: string; label: string; from: string; to: string }[] {
   return Object.entries(request.changes ?? {}).map(([field, v]) => {
-    const pair = v && typeof v === "object" && ("from" in v || "to" in v) ? (v as { from?: unknown; to?: unknown }) : { to: v };
-    return { field, label: profileFieldLabel(field), from: asText(pair.from), to: asText(pair.to) };
+    const pair = v && typeof v === "object" && ("from" in v || "to" in v) ? (v as { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null }) : { to: v };
+    return { field, label: profileFieldLabel(field), from: asText(pair.from_label || pair.from), to: asText(pair.to_label || pair.to) };
   });
 }
 
