@@ -38,6 +38,8 @@ export interface KbArticleSummary {
   category: string;
   source: string | null;
   published_on: string | null;
+  /** When the item was created (Frappe `creation`), e.g. a draft saved days before it is published. Sent once the backend adds it. */
+  creation?: string | null;
   status: KbStatus;
   /** Language codes with a version, e.g. ["EN", "አማ"]. */
   languages: string[];
@@ -69,6 +71,8 @@ export interface KbVideo {
   category: string;
   source: string | null;
   published_on: string | null;
+  /** When the item was created (Frappe `creation`). Sent once the backend adds it. */
+  creation?: string | null;
   status: KbStatus;
   audience_scopes?: KbAudienceScope[];
 }
@@ -118,7 +122,8 @@ export interface KbArticleInput {
   summary?: string;
   category: string;
   source?: string;
-  published_on?: string;
+  /** The day it was published; null clears it (an item moved back to draft). */
+  published_on?: string | null;
   status: KbStatus;
   languages: KbArticleLanguage[];
   audience_scopes: KbAudienceScope[];
@@ -154,7 +159,8 @@ export interface KbVideoInput {
   youtube_url: string;
   category: string;
   source?: string;
-  published_on?: string;
+  /** The day it was published; null clears it (an item moved back to draft). */
+  published_on?: string | null;
   status: KbStatus;
   audience_scopes: KbAudienceScope[];
 }

@@ -15,10 +15,12 @@ interface ReviewDecisionModalProps {
   onReasonChange: (value: string) => void;
   onClose: () => void;
   onSubmit: (decision: "changes" | "reject") => void;
+  /** False when a request under review can only be rejected (a Kebele assignment). */
+  allowChanges?: boolean;
 }
 
 // Reject / Request changes — reason is mandatory and goes to the applicant + audit trail.
-export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonChange, onClose, onSubmit }: ReviewDecisionModalProps) {
+export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonChange, onClose, onSubmit, allowChanges = true }: ReviewDecisionModalProps) {
   return (
     <Modal
       isOpen={reviewIds !== null}
@@ -30,9 +32,11 @@ export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonCh
           <Button variant="outline" onClick={onClose} className="sm:mr-auto">
             Cancel
           </Button>
-          <Button variant="dangerOutline" onClick={() => onSubmit("changes")}>
-            Request changes
-          </Button>
+          {allowChanges && (
+            <Button variant="dangerOutline" onClick={() => onSubmit("changes")}>
+              Request changes
+            </Button>
+          )}
           <Button variant="danger" onClick={() => onSubmit("reject")}>
             Reject
           </Button>
@@ -40,7 +44,9 @@ export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonCh
       }
     >
       <p className="text-[13.5px] leading-relaxed text-muted">
-        Return {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} DA submissions to their applicants` : "this DA submission to the applicant"} or reject it. The applicant is notified and the audit trail is updated.
+        {allowChanges
+          ? <>Return {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} DA submissions to their applicants` : "this DA submission to the applicant"} or reject it. The applicant is notified and the audit trail is updated.</>
+          : <>Reject {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} Kebele assignments` : "this Kebele assignment"}. The reason is kept on the assignment as a remark.</>}
       </p>
       <FormField
         label="Reason"

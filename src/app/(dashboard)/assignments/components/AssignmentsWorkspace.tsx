@@ -1,21 +1,22 @@
 "use client";
 
 import { todayIso } from "@/lib/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, linkFarmer, listFarmers } from "@/features/farmers";
-import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
-import { RowAction } from "@/components/ui/RowAction";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
-import { Select } from "@/components/ui/Select";
 import { Input } from "@/components/ui/Input";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
@@ -26,15 +27,23 @@ import {
   AGENT_STATUS_TONE,
   ASSIGNMENT_TONE,
   assignAgent,
-  fetchMyAssignment,
+  assignFarmer,
+  assignmentActivity,
+  formatAssignmentDate,
   listAssignments,
+  listFarmerAssignments,
   newClientOpId,
   toAgentAssignment,
   type AgentAssignment,
   type AssignmentSummary,
   type AssociationMode,
+  type FarmerAssignmentRecord,
 } from "@/features/assignments";
+import { isSeparatedAgent, listMyTeam, type ApiAgent } from "@/features/agents";
+import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
+import { useUserNames } from "@/features/users";
+import { AssignmentActivityCard } from "./AssignmentActivityCard";
 
 
 const STATUSES = ["Active", "Unassigned", "On-leave", "Separated"];
@@ -42,6 +51,7 @@ const ASSIGNMENT_STATES = ["Proposed", "Validated", "Flagged", "Effective", "Sup
 const NO_KEBELE = "—";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent", "DA-ID", "Woreda", "Kebele", "Farmers", "Status"]);
+const DA_SEARCH_PLACEHOLDER = searchPlaceholder(["Farmer-ID", "Farmer name", "Assigned by"]);
 
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
@@ -65,7 +75,7 @@ const EMPTY_AGENT_FILTERS: AgentFilters = { woreda: new Set(), kebele: new Set()
 
 
 interface Draft {
-  /** "kebele": post the agent to a Kebele (POST /assignments). "farmer": link one farmer to the agent (POST /farmer-links). */
+  /** "kebele": post the agent to a Kebele (POST /assignments). "farmer": assign one farmer to the agent (POST /farmer-assignments). */
   kind: "kebele" | "farmer";
   daId: string;
   /** Farmer form: the picked farmer's Farmer Registry internal_record_id. */
@@ -75,9 +85,16 @@ interface Draft {
   kebele: string;
   /** The Kebele's name as the area picker shows it. */
   kebeleName?: string;
+  /** Region and Zone codes above the Kebele, from the area picker; POST /farmer-assignments needs the whole chain. */
+  region?: string;
+  zone?: string;
   effectiveDate: string;
   reason: string;
   mode: AssociationMode | "";
+  /** The picked agent: name, portal User (POST /assignments needs it) and current Kebele. */
+  agent?: { name: string; user: string | null; kebele: string | null };
+  /** The picked farmer's name (farmer_name of POST /farmer-assignments). */
+  farmerName?: string;
   /** Opened from the header "Assign Farmer" / "Assign Kebele" buttons — the officer picks the agent in the modal. */
   pickAgent?: boolean;
   /** One id per opened form, so a retried commit is not recorded twice. */
@@ -88,24 +105,36 @@ type Loaded<T> = { data: T | null; error: string | null };
 
 /** Farmers are always linked from the Kebele: the Kebele form no longer offers Manual. */
 const AUTO_ASSOCIATION: AssociationMode = "Automatic";
-/** Farmers offered in the Assign Farmer form: one page of GET /farmers (the My Farmers list), searched in the field. */
+/** Farmers offered in the Assign Farmer form: one page of GET /farmers (the My Farmers list); typing searches the whole list. */
 const FARMER_PICK_PAGE_SIZE = 100;
 
-type FarmerChoices = { options: DropdownOption[]; names: Record<string, string>; error: string | null };
 
-// FR-05 Agent Assignment (GET/POST /da-services/assignments): agent list by Kebele + Woreda,
-// Assign / Reassign Kebele with effective date and the backend's geofence validation (farmers follow the Kebele),
-// and Assign Farmer (POST /farmer-links) for one farmer. Reassignment supersedes the prior assignment.
-// A DA sees their own posting (GET /assignments/me).
+/** Events shown in "Recent assignment activity". */
+const ACTIVITY_LIMIT = 5;
+
+// FR-05 Agent Assignment. Supervisor / Admin: the DA Kebele Assignments (GET /assignments) with their effective date,
+// "Assign Kebele" (POST /assignments; a new posting supersedes the DA's earlier one) and "Assign Farmer"
+// (POST /farmer-assignments). A DA: the farmers assigned to them (GET /farmer-assignments). DA and Supervisor also see
+// the recent assignment activity.
 export function AssignmentsWorkspace() {
   const role = useAuthStore((s) => s.role);
   const canAssign = role === "Supervisor" || role === "Admin";
   const isDA = role === "DA";
+  // "Recent assignment activity" is shown to the DA only.
+  const showActivity = isDA;
+  const router = useRouter();
+  const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  // A DA's posting from /me (the Kebele of their hierarchy node).
+  const ownKebeles = useAuthStore((s) => s.profile?.kebeles);
+  const me = useAuthStore((s) => s.user);
+  const nameOf = useUserNames();
   // A Supervisor with one Woreda in scope (from /me) assigns inside it only, so the form starts on it and keeps it.
   const scopeWoredas = useAuthStore((s) => s.profile?.scope?.woredas);
   const ownWoreda = role === "Supervisor" && scopeWoredas?.length === 1 ? scopeWoredas[0] : "";
   const [reload, setReload] = useState(0);
   const [list, setList] = useState<Loaded<{ rows: AgentAssignment[]; summary: AssignmentSummary | null }> & { key: number } | null>(null);
+  /** Farmer assignments: a DA's table, and the activity for DA and Supervisor. */
+  const [farmerList, setFarmerList] = useState<Loaded<FarmerAssignmentRecord[]> & { key: number } | null>(null);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<AgentFilters>(EMPTY_AGENT_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -114,25 +143,21 @@ export function AssignmentsWorkspace() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ tone: "success" | "warning"; title: string; body: string } | null>(null);
 
-  // Woreda names for display, from the geo Master Data; rows fall back to codes if it cannot be read.
-  const woredaNames = useAreaNames([
-    ...(list?.data?.rows ?? []).map((r) => r.woredaCode),
-  ]);
+  // Woreda and Kebele names for display, from the geo Master Data (the rows carry codes); codes show until then.
+  const areaNames = useAreaNames((list?.data?.rows ?? []).flatMap((r) => [r.woredaCode, r.kebeleCode]));
 
-  // Officers: the Woreda's agents. A DA: their own posting.
+  // The DA Kebele Assignments the caller may read (a DA's own feed the activity), and the farmer assignments.
   useEffect(() => {
     let current = true;
-    if (isDA) {
-      fetchMyAssignment()
-        .then((me) => current && setList({ key: reload, data: { rows: [toAgentAssignment(me)], summary: null }, error: null }))
-        .catch((err: unknown) => current && setList({ key: reload, data: null, error: messageOf(err, "Could not load your assignment.") }));
-      return () => {
-        current = false;
-      };
-    }
     listAssignments()
-      .then(({ rows, summary }) => current && setList({ key: reload, data: { rows: rows.map((r) => toAgentAssignment(r)), summary }, error: null }))
+      .then(({ rows, summary }) => current && setList({ key: reload, data: { rows: rows.map((r) => toAgentAssignment(r)), summary: summary ?? null }, error: null }))
       .catch((err: unknown) => current && setList({ key: reload, data: null, error: messageOf(err, "Could not load assignments.") }));
+    if (isDA) {
+      // The DA's own rows are picked below without case (the stored DA-ID's case varies), so no da_id filter is sent.
+      listFarmerAssignments()
+        .then(({ rows }) => current && setFarmerList({ key: reload, data: rows, error: null }))
+        .catch((err: unknown) => current && setFarmerList({ key: reload, data: null, error: messageOf(err, "Could not load the farmer assignments.") }));
+    }
     return () => {
       current = false;
     };
@@ -140,10 +165,52 @@ export function AssignmentsWorkspace() {
 
   const loading = list?.key !== reload;
   const rows = useMemo(
-    () => (list?.data?.rows ?? []).map((r) => ({ ...r, woreda: (r.woredaCode && woredaNames[r.woredaCode]) || r.woreda })),
-    [list, woredaNames],
+    () =>
+      (list?.data?.rows ?? []).map((r) => ({
+        ...r,
+        woreda: (r.woredaCode && areaNames[r.woredaCode]) || r.woreda,
+        kebele: r.kebeleCode ? areaNames[r.kebeleCode] || r.kebele : r.kebele,
+      })),
+    [list, areaNames],
   );
   const listError = loading ? null : (list?.error ?? null);
+
+  // A DA's own farmer assignments: by DA-ID, or by their portal User when /me carries no DA-ID.
+  const farmerLoading = farmerList?.key !== reload;
+  const myFarmers = useMemo(() => {
+    const all = farmerList?.data ?? [];
+    if (!isDA) return all;
+    const mine = new Set([profileDaId, me?.id, me?.email].filter((v): v is string => !!v).map((v) => v.toLowerCase()));
+    return all.filter((f) => mine.has((f.da_id ?? "").toLowerCase()) || mine.has((f.agent ?? "").toLowerCase()));
+  }, [farmerList, isDA, profileDaId, me]);
+  // The DA's own DA-ID: /me has none today, so it is taken from their own farmer assignments (matched by their User).
+  const ownDaId = useMemo(() => {
+    if (!isDA) return null;
+    return profileDaId ?? myFarmers.find((f) => f.da_id)?.da_id ?? null;
+  }, [isDA, profileDaId, myFarmers]);
+  // A DA sees only their own Kebele postings: by DA-ID when it is known, else those of their own Kebele (from /me);
+  // with neither, none (never every agent's).
+  const isOwnPosting = useCallback(
+    (r: AgentAssignment) => {
+      if (!isDA) return true;
+      if (ownDaId) return r.daId.toUpperCase() === ownDaId.toUpperCase();
+      return !!r.kebeleCode && (ownKebeles ?? []).some((k) => k.code === r.kebeleCode);
+    },
+    [isDA, ownDaId, ownKebeles],
+  );
+  const farmerError = farmerLoading ? null : (farmerList?.error ?? null);
+
+  const activity = useMemo(
+    () =>
+      assignmentActivity(
+        rows
+          .filter((r) => r.assignmentId && r.kebeleCode && isOwnPosting(r))
+          .map((r) => ({ assignmentId: r.assignmentId!, daId: r.daId, agent: r.agent, kebeleCode: r.kebeleCode!, kebeleName: r.kebele ?? r.kebeleCode!, state: r.assignmentStatus, effectiveDate: r.effectiveIso ?? null })),
+        myFarmers.map((f) => ({ id: f.id, daId: f.da_id, agent: f.agent_name || f.da_id, farmer: f.farmer_name || f.farmer_id, assignedAt: f.assigned_at })),
+        { selfDaId: isDA ? ownDaId : null, limit: ACTIVITY_LIMIT },
+      ),
+    [rows, myFarmers, isDA, ownDaId, isOwnPosting],
+  );
 
   const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => pruneKebeles({ ...prev, [key]: next }));
 
@@ -194,67 +261,101 @@ export function AssignmentsWorkspace() {
     setDraft({ ...next, opId: newClientOpId() });
   };
 
-  const openAssign = (r: AgentAssignment) =>
-    openForm({ kind: "kebele", daId: r.daId, farmerId: "", woreda: r.woredaCode ?? "", kebele: r.kebeleCode ?? "", effectiveDate: isoToday(), reason: "", mode: AUTO_ASSOCIATION });
-
   // Header "Assign Farmer" / "Assign Kebele": the Woreda starts on the officer's own (or the first in the list); Kebele and agent are picked after it.
   const openNewAssign = (kind: Draft["kind"]) =>
     openForm({ kind, daId: "", farmerId: "", woreda: ownWoreda || (rows.find((r) => r.woredaCode)?.woredaCode ?? ""), kebele: "", effectiveDate: isoToday(), reason: "", mode: AUTO_ASSOCIATION, pickAgent: true });
 
-  // The Assign Farmer form's farmers: the My Farmers list (GET /farmers), read once when the form first opens.
-  const [farmerChoices, setFarmerChoices] = useState<FarmerChoices | null>(null);
-  const needFarmers = draft?.kind === "farmer" && (farmerChoices === null || farmerChoices.error !== null);
-  useEffect(() => {
-    if (!needFarmers) return;
-    let current = true;
-    listFarmers({ pageSize: FARMER_PICK_PAGE_SIZE }).then(
-      ({ items }) => {
-        if (!current) return;
-        const farmers = items.map(apiFarmerToFarmer);
-        setFarmerChoices({
-          options: farmers.map((f) => ({ value: f.internalId ?? f.id, label: f.name, description: [f.regId, f.kebele].filter(Boolean).join(" · ") })),
-          names: Object.fromEntries(farmers.map((f) => [f.internalId ?? f.id, f.name])),
-          error: null,
-        });
-      },
-      (err: unknown) => current && setFarmerChoices({ options: [], names: {}, error: messageOf(err, "Could not load your farmers.") }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [needFarmers]);
+  // The modal pickers read their options only when opened (useLazyOptions); typing searches on the server.
+  const isSelf = (a: ApiAgent) => {
+    const ids = [me?.id, me?.email].filter((v): v is string => !!v).map((v) => v.toLowerCase());
+    return [a.user, a.email].some((v) => !!v && ids.includes(v.toLowerCase()));
+  };
+  const currentKebele = (daId: string) => rows.find((r) => r.daId === daId && r.assignmentStatus === "Effective")?.kebele ?? null;
 
-  // Agents of the picked Woreda; one with no posting yet has no Woreda and is offered too (the list is already scoped).
-  const agentsInWoreda = (woreda: string) => rows.filter((r) => r.status !== "Separated" && (!r.woredaCode || r.woredaCode === woreda));
-  // Assign Farmer: the agents posted to the picked Kebele (an agent without a posting cannot be given farmers).
-  const agentsInKebele = (kebele: string) => rows.filter((r) => r.status !== "Separated" && !!kebele && r.kebeleCode === kebele);
+  // Assign Farmer · Agent: the user's team (My Teams, GET /agents/my-team) posted to the picked Kebele, without the user.
+  const farmerKebele = draft?.kind === "farmer" ? draft.kebele : "";
+  const farmerAgents = useLazyOptions(
+    `fa-agent:${farmerKebele}`,
+    async (search) =>
+      farmerKebele ? (await listMyTeam({ search: search || undefined, filters: { kebele: [farmerKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a)) : [],
+    (err) => messageOf(err, "Could not load your team."),
+  );
+  // Assign Farmer · Farmer: My Farmers (GET /farmers) of the picked Kebele, as the My Farmers Kebele filter sends it.
+  const kebeleFarmers = useLazyOptions(
+    `fa-farmer:${farmerKebele}`,
+    async (search) =>
+      farmerKebele
+        ? (await listFarmers({ pageSize: FARMER_PICK_PAGE_SIZE, filterBy: { kebele_code: { eq: farmerKebele } }, ...(search ? { searchText: search } : {}) })).items.map(apiFarmerToFarmer)
+        : [],
+    (err) => messageOf(err, "Could not load the farmers of this Kebele."),
+  );
+  // Assign Kebele · Agent: the user's team (My Teams, GET /agents/my-team) in the picked Woreda or not posted yet. The
+  // team comes from the DA Hierarchy, where every member has a portal User, which POST /assignments needs; a GET /agents
+  // registry row has no user when no login's username matches its DA-ID exactly.
+  const kebeleWoreda = draft?.kind === "kebele" ? draft.woreda : "";
+  const kebeleAgents = useLazyOptions(
+    `ak-agent:${kebeleWoreda}`,
+    async (search) =>
+      kebeleWoreda
+        ? (await listMyTeam({ search: search || undefined, filters: { woreda: [kebeleWoreda, "unassigned"] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
+        : [],
+    (err) => messageOf(err, "Could not load your team."),
+  );
+  const pickedAgentOption = draft?.daId && draft.agent ? { value: draft.daId, label: draft.agent.name, description: draft.daId } : null;
+  const pickAgent = (list: ApiAgent[], daId: string, kebeleOf: (a: ApiAgent) => string | null) =>
+    setDraft((d) => {
+      if (!d) return d;
+      const a = list.find((x) => x.da_id === daId);
+      return { ...d, daId, agent: a ? { name: a.full_name || a.da_id, user: a.user ?? null, kebele: kebeleOf(a) } : d.agent };
+    });
 
-  const draftAgent = draft ? rows.find((r) => r.daId === draft.daId) : undefined;
+  const draftAgent = draft && draft.daId && draft.agent ? { agent: draft.agent.name, user: draft.agent.user, kebele: draft.agent.kebele } : undefined;
   // The assign form's Woreda and Kebele from the area picker; a picked agent from another Woreda no longer fits.
   const pickDraftArea = (area: AreaSelection) =>
     setDraft((d) => {
       if (!d) return d;
       const woreda = area.woreda?.code ?? "";
       const kebele = area.kebele?.code ?? "";
-      if (woreda === d.woreda && kebele === d.kebele && area.kebele?.name === d.kebeleName) return d;
-      const keepAgent =
-        d.kind === "farmer"
-          ? agentsInKebele(kebele).some((r) => r.daId === d.daId)
-          : woreda === d.woreda || !d.pickAgent || agentsInWoreda(woreda).some((r) => r.daId === d.daId);
-      return { ...d, woreda, kebele, kebeleName: area.kebele?.name, daId: keepAgent ? d.daId : "" };
+      const region = area.region?.code ?? "";
+      const zone = area.zone?.code ?? "";
+      if (woreda === d.woreda && kebele === d.kebele && area.kebele?.name === d.kebeleName && region === d.region && zone === d.zone) return d;
+      // Assign Farmer lists the agents and farmers of the Kebele, Assign Kebele the agents of the Woreda: a change
+      // there clears what was picked from the old list.
+      const keepAgent = d.kind === "farmer" ? kebele === d.kebele : woreda === d.woreda || !d.pickAgent;
+      const keepFarmer = d.kind !== "farmer" || kebele === d.kebele;
+      return {
+        ...d, region, zone, woreda, kebele, kebeleName: area.kebele?.name,
+        ...(keepAgent ? {} : { daId: "", agent: undefined }),
+        ...(keepFarmer ? {} : { farmerId: "", farmerName: undefined }),
+      };
     });
 
+  // The form needs the whole area chain (Region → Kebele): /farmer-assignments takes all four.
+  const farmerAreaMissing = !draft?.region || !draft.zone || !draft.woreda || !draft.kebele;
   const commitFarmer = async () => {
     if (!draft || !draftAgent || !draft.farmerId) return;
-    const farmerName = farmerChoices?.names[draft.farmerId] ?? draft.farmerId;
+    if (!draft.region || !draft.zone || !draft.woreda || !draft.kebele) {
+      setSaveError("Choose the Region, Zone, Woreda and Kebele first.");
+      return;
+    }
+    const farmerName = draft.farmerName ?? draft.farmerId;
     setSaving(true);
     setSaveError(null);
     try {
-      const link = await linkFarmer(draft.daId, draft.farmerId, draft.opId);
+      const assignment = await assignFarmer({
+        region: draft.region,
+        zone: draft.zone,
+        woreda: draft.woreda,
+        kebele: draft.kebele,
+        // The agent's portal User when known (from My Teams); the DA-ID lookup needs an exact username match.
+        ...(draftAgent.user ? { agent: draftAgent.user } : { da_id: draft.daId }),
+        farmer_id: draft.farmerId,
+        ...(draft.farmerName ? { farmer_name: draft.farmerName } : {}),
+      });
       setOutcome({
         tone: "success",
         title: `${farmerName} assigned to ${draftAgent.agent}.`,
-        body: `Link ${link.link_id}${link.kebele ? ` in ${link.kebele}` : ""}. The farmer now shows in the agent's farmer list.`,
+        body: `Assignment ${assignment.id} in ${draft.kebeleName || draft.kebele}.`,
       });
       setDraft(null);
       setReload((n) => n + 1);
@@ -267,20 +368,27 @@ export function AssignmentsWorkspace() {
 
   const commit = async () => {
     if (!draft || !draft.mode || !draftAgent) return;
+    if (!draftAgent.user) {
+      setSaveError(`${draftAgent.agent} has no portal user yet, so a Kebele cannot be assigned. Ask the Admin to link one.`);
+      return;
+    }
     const kebeleName = draft.kebeleName || draft.kebele;
     const isReassign = Boolean(draftAgent.kebele);
     setSaving(true);
     setSaveError(null);
     try {
       const decision = await assignAgent({
-        da_id: draft.daId,
+        user: draftAgent.user,
         kebele: draft.kebele,
+        ...(draft.region ? { region: draft.region } : {}),
+        ...(draft.zone ? { zone: draft.zone } : {}),
+        ...(draft.woreda ? { woreda: draft.woreda } : {}),
         effective_date: draft.effectiveDate,
         reason: draft.reason.trim(),
-        mode: draft.mode,
         client_op_id: draft.opId,
       });
-      const when = new Date(`${draft.effectiveDate}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+      // Everything below is read from the backend's answer: state, geofence result, mode and effective date.
+      const when = formatAssignmentDate(decision.effective_date ?? draft.effectiveDate);
       if (decision.state === "Flagged") {
         setOutcome({
           tone: "warning",
@@ -288,11 +396,19 @@ export function AssignmentsWorkspace() {
           body: `${decision.geofence_reason ?? "The DA's position is outside the Kebele boundary"}. It is recorded as Flagged and does not become Effective until a supervisor overrides it or the boundary data is corrected.`,
         });
       } else {
-        const check = decision.geofence_result === "In-boundary" ? "Validated (in-boundary)" : "geofence not checked (no DA position or Kebele boundary)";
+        const check = decision.geofence_result === "In-boundary" ? "geofence: in-boundary" : decision.geofence_result === "Out-of-bounds" ? "geofence: out-of-bounds" : "geofence: not checked";
+        const effective = decision.state === "Effective";
+        // Only an Effective assignment replaces the earlier one; Proposed / Validated still wait in the approval workflow.
+        const prior = !isReassign
+          ? ""
+          : effective
+            ? `Prior assignment (${draftAgent.kebele}) is now Superseded. `
+            : `Prior assignment (${draftAgent.kebele}) stays in force until this one is approved. `;
+        const stateText = decision.state ? `${decision.state}, ` : "";
         setOutcome({
           tone: "success",
-          title: `${draftAgent.agent} ${isReassign ? "reassigned" : "assigned"} to ${kebeleName} — ${check}, effective ${when}.`,
-          body: `${isReassign ? `Prior assignment (${draftAgent.kebele}) is now Superseded. ` : ""}Farmer association: ${draft.mode.toLowerCase()}. The DA has been notified.`,
+          title: `${draftAgent.agent} ${isReassign ? "reassigned" : "assigned"} to ${kebeleName} — ${stateText}effective ${when} (${check}).`,
+          body: `${decision.name ? `Assignment ${decision.name}. ` : ""}${!effective && decision.state ? "It is waiting for approval in the Approvals inbox. " : ""}${prior}Farmer association: ${decision.mode.toLowerCase()}. The DA gets an Assignment notification.`,
         });
       }
       setDraft(null);
@@ -304,51 +420,81 @@ export function AssignmentsWorkspace() {
     }
   };
 
-  const snoColumn: Column<AgentAssignment> = {
-    key: "sno",
-    header: "S.No.",
-    align: "center",
-    className: "w-16 min-w-[64px] whitespace-nowrap",
-    cell: (r) => (
-      <span className="text-[13px] font-medium text-muted">
-        {visible.indexOf(r) + 1}
-      </span>
-    ),
-  };
+  // Styled as the My Teams grid: S. No., the person with their ID underneath, plain cells, a hover row menu.
+  const snoClass = "w-12 sm:w-14 px-2 sm:px-3 text-center whitespace-nowrap";
+  const cellClass = "px-2.5 sm:px-3.5 whitespace-nowrap";
+  const text = (value: string | null | undefined) => (value ? <span className="text-[13px] text-slate-700">{value}</span> : <span className="text-[13px] text-subtle">—</span>);
+  const rowMenu = (label: string, href: string) => (
+    <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+      <RowMenu openOnHover label={label} items={[{ label: "View", icon: MENU_ICONS.view, href }]} />
+    </div>
+  );
 
-  const assignedByColumn: Column<AgentAssignment> = { key: "assignedBy", header: "Assigned by", cell: (r) => r.assignedBy ?? <span className="text-subtle">—</span> };
-
-  const daIdColumn: Column<AgentAssignment> = { key: "daId", header: "DA-ID", cell: (r) => <span className="font-mono text-[13px] text-ink-soft">{r.daId}</span> };
-
-  // A DA sees DA-ID then who assigned them, with no Agent column (the agent is always themselves).
+  // Supervisor / Admin: one row per Kebele assignment. A new posting is made with "Assign Kebele", so rows carry no
+  // Reassign; the effective date has its own column.
   const columns: Column<AgentAssignment>[] = [
-    snoColumn,
-    ...(isDA
-      ? [daIdColumn, assignedByColumn]
-      : [{ key: "agent", header: "Agent", cell: (r: AgentAssignment) => <Link href={`/agents/${r.daId}`} className="font-medium text-ink hover:text-brand-green">{r.agent}</Link> }, daIdColumn]),
-    { key: "woreda", header: <FilterDropdown label="Woreda" allLabel="All woredas" options={woredaOptions} selected={filters.woreda} onApply={setFilter("woreda")} />, cell: (r) => r.woreda },
-    { key: "kebele", header: <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />, cell: (r) => (r.kebele ? <span>{r.kebele}<span className="block text-[12px] text-muted">since {r.effectiveDate}</span></span> : <span className="text-subtle">—</span>) },
-    { key: "farmers", header: "Farmers", align: "right", cell: (r) => r.farmers.toLocaleString() },
+    { key: "sno", header: "S. No.", align: "center", className: snoClass, cell: (r) => <span className="text-[13px] font-medium text-slate-500">{visible.indexOf(r) + 1}</span> },
+    {
+      key: "agent",
+      header: "Development Agent",
+      className: cellClass,
+      cell: (r) => (
+        <PersonCell
+          name={r.agent || r.daId}
+          subtitle={r.daId}
+          renderName={(name) => <Link href={`/agents/${r.daId}`} className="hover:text-brand-green" onClick={(e) => e.stopPropagation()}>{name}</Link>}
+        />
+      ),
+    },
+    {
+      key: "kebele",
+      header: <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />,
+      className: cellClass,
+      cell: (r) =>
+        r.kebele ? (
+          <span className="whitespace-nowrap text-[13px] font-medium leading-tight text-ink">
+            {r.kebele}
+            <span className="block text-[11.5px] font-normal text-muted">{r.woreda}</span>
+          </span>
+        ) : (
+          <span className="text-[13px] text-subtle">Unassigned</span>
+        ),
+    },
+    { key: "effectiveDate", header: "Effective date", className: cellClass, cell: (r) => text(r.effectiveDate) },
+    { key: "farmers", header: "Farmer Count", align: "center", className: "px-2 sm:px-3 text-center whitespace-nowrap", cell: (r) => <span className="text-[13px] text-slate-700">{r.farmers.toLocaleString()}</span> },
     {
       key: "status",
       header: <FilterDropdown label="Status" allLabel="All Status" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />,
+      className: cellClass,
       cell: (r) => <Pill tone={AGENT_STATUS_TONE[r.status]} dot>{r.status}</Pill>,
     },
     {
       key: "assignment",
       header: <FilterDropdown label="Assignment" allLabel="All assignment states" options={assignmentOptions} selected={filters.assignment} onApply={setFilter("assignment")} />,
+      className: cellClass,
       cell: (r) => <Pill tone={ASSIGNMENT_TONE[r.assignmentStatus]}>{r.assignmentStatus}{r.geofence === "Out-of-bounds" ? " · out-of-bounds" : ""}</Pill>,
     },
-    ...(isDA ? [] : [assignedByColumn]),
-    {
-      key: "actions", header: "Actions", align: "center",
-      cell: (r) => (
-        <div className="flex items-center justify-center gap-1.5">
-          {canAssign && r.status !== "Separated" && <RowAction tone="solid" onClick={() => openAssign(r)}>{r.kebele ? "Reassign" : "Assign"}</RowAction>}
-          <RowAction href={`/agents/${r.daId}`} icon="view">View</RowAction>
-        </div>
-      ),
-    },
+    { key: "assignedBy", header: "Assigned by", className: cellClass, cell: (r) => text(r.assignedBy) },
+    { key: "actions", header: "Action", align: "center", className: "px-2.5 sm:px-4 text-center whitespace-nowrap", cell: (r) => rowMenu(`Actions for ${r.agent || r.daId}`, `/agents/${r.daId}`) },
+  ];
+
+  // A DA: the farmers assigned to them, newest first.
+  const farmerRows = useMemo(
+    () =>
+      myFarmers
+        .map((f) => ({ ...f, assignedByName: nameOf(f.assigned_by) ?? f.assigned_by ?? "" }))
+        .filter((f) => matchesQuery(query, { farmerId: f.farmer_id, farmer: f.farmer_name ?? "", assignedBy: f.assignedByName }))
+        .sort((a, b) => (b.assigned_at ?? "").localeCompare(a.assigned_at ?? "")),
+    [myFarmers, nameOf, query],
+  );
+  type FarmerRow = (typeof farmerRows)[number];
+  const farmerColumns: Column<FarmerRow>[] = [
+    { key: "sno", header: "S. No.", align: "center", className: snoClass, cell: (f) => <span className="text-[13px] font-medium text-slate-500">{farmerRows.indexOf(f) + 1}</span> },
+    { key: "farmerId", header: "Farmer-ID", className: cellClass, cell: (f) => <span className="whitespace-nowrap font-mono text-[12.5px] text-slate-600">{f.farmer_id}</span> },
+    { key: "farmer", header: "Farmer name", className: cellClass, cell: (f) => <PersonCell name={f.farmer_name || f.farmer_id} /> },
+    { key: "effectiveDate", header: "Effective date", className: cellClass, cell: (f) => text(formatAssignmentDate(f.assigned_at)) },
+    { key: "assignedBy", header: "Assigned by", className: cellClass, cell: (f) => text(f.assignedByName) },
+    { key: "actions", header: "Action", align: "center", className: "px-2.5 sm:px-4 text-center whitespace-nowrap", cell: (f) => rowMenu(`Actions for ${f.farmer_name || f.farmer_id}`, `/farmers/${f.farmer_id}`) },
   ];
 
   return (
@@ -357,7 +503,7 @@ export function AssignmentsWorkspace() {
         tabs={FARMER_PAGE_TABS}
         activeHref="/assignments"
         title="Agent Assignment"
-        description="Links a DA to their Kebele of operation and, through it, to the farmers they serve. Assign or reassign with an effective date; geofence validation runs on commit."
+        description="Links a DA to their Kebele of operation and, through it, to the farmers they serve. Assign with an effective date; the backend records the geofence result and notifies the DA."
         actions={
           // Supervisor and Admin only: link one farmer to an agent, or post an agent to a Kebele.
           canAssign && (
@@ -381,38 +527,62 @@ export function AssignmentsWorkspace() {
       />
 
       {outcome && <Banner tone={outcome.tone} title={outcome.title} onDismiss={() => setOutcome(null)}>{outcome.body}</Banner>}
-      {listError && <Banner tone="error" title={isDA ? "Could not load your assignment" : "Could not load assignments"}>{listError}</Banner>}
+      {!isDA && listError && <Banner tone="error" title="Could not load assignments">{listError}</Banner>}
+      {isDA && farmerError && <Banner tone="error" title="Could not load your farmer assignments">{farmerError}</Banner>}
 
-      <Card className="overflow-hidden p-0 shadow-card">
-        <div className="flex flex-col gap-2.5 sm:gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between border-b border-line-soft">
-          <h2 className="text-[14px] sm:text-[15px] font-semibold text-ink shrink-0">
-            {isDA ? "My assignment from supervisor" : "Agents by Kebele and Woreda"}
-          </h2>
-          <div className="flex w-full items-center gap-2 sm:gap-2.5 lg:w-auto lg:justify-end">
+      <div className={showActivity ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" : "contents"}>
+      <Card className="min-w-0 overflow-hidden p-0 shadow-card">
+        {/* Toolbar, as on My Teams. */}
+        <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{isDA ? "Farmers assigned to me" : "Kebele assignments"}</h2>
+            {isDA
+              ? !farmerLoading && !farmerError && <span className="text-[12.5px] sm:text-[13px] text-muted">{myFarmers.length.toLocaleString()} assigned</span>
+              : !loading && !listError && <span className="text-[12.5px] sm:text-[13px] text-muted">{rows.length.toLocaleString()} in your scope</span>}
+          </div>
+          <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder={SEARCH_PLACEHOLDER}
-              className="flex-1 min-w-0 sm:w-auto lg:w-[260px] xl:w-[280px] lg:flex-initial [&_input]:w-full"
+              placeholder={isDA ? DA_SEARCH_PLACEHOLDER : SEARCH_PLACEHOLDER}
+              className="flex-1 min-w-0 md:w-[260px] lg:w-[280px]"
             />
-            <AdvancedFiltersButton
-              activeCount={countActive(filters)}
-              onClick={() => setIsFiltersOpen(true)}
-              className="shrink-0 h-9 sm:h-10"
-            />
+            {!isDA && (
+              <AdvancedFiltersButton
+                activeCount={countActive(filters)}
+                onClick={() => setIsFiltersOpen(true)}
+                className="shrink-0 h-10 px-3 sm:px-4"
+              />
+            )}
           </div>
         </div>
-        <DataTable
-          itemLabel="agents"
-          columns={columns}
-          rows={visible}
-          rowKey={(r) => r.daId}
-          minWidth="1080px"
-          state={loading ? "loading" : listError ? "error" : "ready"}
-          onRetry={() => setReload((n) => n + 1)}
-          emptyTitle={rows.length === 0 ? (isDA ? "No assignment yet" : "No agents in this Woreda") : "No agents match the selected filters"}
-          emptyHint={rows.length === 0 ? undefined : "Clear a filter or try a different search."}
-        />
+        {isDA ? (
+          <DataTable
+            itemLabel="farmers"
+            columns={farmerColumns}
+            rows={farmerRows}
+            rowKey={(f) => f.id}
+            minWidth="min-w-[760px] xl:min-w-full"
+            onRowClick={(f) => router.push(`/farmers/${f.farmer_id}`)}
+            state={farmerLoading ? "loading" : farmerError ? "error" : "ready"}
+            onRetry={() => setReload((n) => n + 1)}
+            emptyTitle={myFarmers.length === 0 ? "No farmers assigned to you yet" : "No farmers match your search"}
+            emptyHint={myFarmers.length === 0 ? undefined : "Try a different search."}
+          />
+        ) : (
+          <DataTable
+            itemLabel="assignments"
+            columns={columns}
+            rows={visible}
+            rowKey={(r) => r.assignmentId ?? r.daId}
+            minWidth="min-w-[1060px] xl:min-w-full"
+            onRowClick={(r) => router.push(`/agents/${r.daId}`)}
+            state={loading ? "loading" : listError ? "error" : "ready"}
+            onRetry={() => setReload((n) => n + 1)}
+            emptyTitle={rows.length === 0 ? "No assignments in your area" : "No assignments match the selected filters"}
+            emptyHint={rows.length === 0 ? undefined : "Clear a filter or try a different search."}
+          />
+        )}
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
@@ -431,14 +601,16 @@ export function AssignmentsWorkspace() {
           }
         />
       </Card>
+      {showActivity && <AssignmentActivityCard items={activity} loading={loading || farmerLoading} />}
+      </div>
 
       {draft && draft.kind === "farmer" && (
         <Modal isOpen onClose={() => !saving && setDraft(null)} title="Assign Farmer" subtitle={draftAgent ? `${draftAgent.agent} · ${draft.daId}` : "Select an agent and a farmer"} size="lg"
-          footer={<><Button variant="outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button><Button variant="brand" disabled={saving || !draftAgent || !draft.farmerId} onClick={commitFarmer}>{saving ? "Assigning…" : "Assign farmer"}</Button></>}
+          footer={<><Button variant="outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button><Button variant="brand" disabled={saving || !draftAgent || !draft.farmerId || farmerAreaMissing} onClick={commitFarmer}>{saving ? "Assigning…" : "Assign farmer"}</Button></>}
         >
           {saveError && <Banner tone="error" title="Farmer not assigned" className="mb-4">{saveError}</Banner>}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* The Kebele narrows the agents to those posted there; the link itself takes only the agent and the farmer. */}
+            {/* The Kebele narrows the agents to those posted there; the assignment carries the whole area chain. */}
             <AreaPicker
               depth="kebele"
               required
@@ -447,23 +619,48 @@ export function AssignmentsWorkspace() {
               onChange={pickDraftArea}
               className="sm:col-span-2"
             />
-            <FormField label="Agent" htmlFor="af-agent" required className="sm:col-span-2" hint="The agents posted to this Kebele.">
-              <Select id="af-agent" value={draft.daId} disabled={!draft.kebele} onChange={(e) => setDraft({ ...draft, daId: e.target.value })}>
-                <option value="">{draft.kebele ? (agentsInKebele(draft.kebele).length === 0 ? "No agents posted to this Kebele" : "Select agent") : "Select kebele first"}</option>
-                {agentsInKebele(draft.kebele).map((r) => <option key={r.daId} value={r.daId}>{r.agent} · {r.daId}</option>)}
-              </Select>
+            <FormField
+              label="Agent"
+              htmlFor="af-agent"
+              required
+              className="sm:col-span-2"
+              hint={farmerAgents.error ?? "Your team (My Teams) posted to the selected Kebele."}
+              hintTone={farmerAgents.error ? "error" : "muted"}
+            >
+              <Dropdown
+                id="af-agent"
+                searchable
+                value={draft.daId}
+                disabled={!draft.kebele}
+                options={withPicked(
+                  farmerAgents.items.map((a) => ({ value: a.da_id, label: a.full_name || a.da_id, description: [a.da_id, a.kebele_name ?? a.kebele].filter(Boolean).join(" · ") })),
+                  pickedAgentOption,
+                )}
+                onSearch={farmerAgents.onSearch}
+                onChange={(daId) => pickAgent(farmerAgents.items, daId, (a) => a.kebele_name ?? a.kebele ?? null)}
+                placeholder={draft.kebele ? "Select agent" : "Select kebele first"}
+                searchPlaceholder="Search by name or DA-ID…"
+                noResultsText={farmerAgents.loading ? "Loading your team…" : (farmerAgents.error ?? "No agent of your team in this Kebele")}
+              />
             </FormField>
-            <FormField label="Farmer" htmlFor="af-farmer" required className="sm:col-span-2" hint={farmerChoices?.error ?? (farmerChoices && farmerChoices.options.length === 0 ? "No farmers in your scope." : "From My Farmers; type a name, Farmer ID or Kebele to search.")} hintTone={farmerChoices?.error ? "error" : "muted"}>
+            <FormField label="Farmer" htmlFor="af-farmer" required className="sm:col-span-2" hint={kebeleFarmers.error ?? "My Farmers of the selected Kebele; type a name or Farmer ID to search them."} hintTone={kebeleFarmers.error ? "error" : "muted"}>
               <Dropdown
                 id="af-farmer"
                 searchable
                 value={draft.farmerId}
-                onChange={(farmerId) => setDraft({ ...draft, farmerId })}
-                options={farmerChoices?.options ?? []}
-                disabled={!farmerChoices || farmerChoices.options.length === 0}
-                placeholder={farmerChoices ? "Select farmer" : "Loading farmers…"}
-                searchPlaceholder="Search farmers…"
-                noResultsText="No farmer matches"
+                disabled={!draft.kebele}
+                options={withPicked(
+                  kebeleFarmers.items.map((fm) => ({ value: fm.internalId ?? fm.id, label: fm.name, description: [fm.regId, fm.kebele].filter(Boolean).join(" · ") })),
+                  draft.farmerId && draft.farmerName ? { value: draft.farmerId, label: draft.farmerName } : null,
+                )}
+                onSearch={kebeleFarmers.onSearch}
+                onChange={(farmerId) => {
+                  const fm = kebeleFarmers.items.find((x) => (x.internalId ?? x.id) === farmerId);
+                  setDraft({ ...draft, farmerId, farmerName: fm?.name ?? draft.farmerName });
+                }}
+                placeholder={draft.kebele ? "Select farmer" : "Select kebele first"}
+                searchPlaceholder="Search by name or Farmer ID…"
+                noResultsText={kebeleFarmers.loading ? "Loading farmers…" : (kebeleFarmers.error ?? "No farmer in this Kebele matches")}
               />
             </FormField>
           </div>
@@ -485,17 +682,35 @@ export function AssignmentsWorkspace() {
               className="sm:col-span-2"
             />
             {draft.pickAgent && (
-              <FormField label="Agent" htmlFor="as-agent" required className="sm:col-span-2" hint={draftAgent?.kebele ? `Currently in ${draftAgent.kebele} — committing supersedes that assignment.` : undefined}>
-                <Select id="as-agent" value={draft.daId} disabled={!draft.woreda} onChange={(e) => setDraft({ ...draft, daId: e.target.value })}>
-                  <option value="">{draft.woreda ? (agentsInWoreda(draft.woreda).length === 0 ? "No agents in this Woreda" : "Select agent") : "Select woreda first"}</option>
-                  {agentsInWoreda(draft.woreda).map((r) => <option key={r.daId} value={r.daId}>{r.agent} · {r.daId}{r.kebele ? ` (${r.kebele})` : " (unassigned)"}</option>)}
-                </Select>
+              <FormField
+                label="Agent"
+                htmlFor="as-agent"
+                required
+                className="sm:col-span-2"
+                hint={kebeleAgents.error ?? (draftAgent?.kebele ? `Currently in ${draftAgent.kebele} — committing supersedes that assignment.` : undefined)}
+                hintTone={kebeleAgents.error ? "error" : "muted"}
+              >
+                <Dropdown
+                  id="as-agent"
+                  searchable
+                  value={draft.daId}
+                  disabled={!draft.woreda}
+                  options={withPicked(
+                    kebeleAgents.items.map((a) => ({ value: a.da_id, label: a.full_name || a.da_id, description: `${a.da_id} · ${currentKebele(a.da_id) ?? "unassigned"}` })),
+                    pickedAgentOption,
+                  )}
+                  onSearch={kebeleAgents.onSearch}
+                  onChange={(daId) => pickAgent(kebeleAgents.items, daId, (a) => currentKebele(a.da_id))}
+                  placeholder={draft.woreda ? "Select agent" : "Select woreda first"}
+                  searchPlaceholder="Search by name or DA-ID…"
+                  noResultsText={kebeleAgents.loading ? "Loading agents…" : (kebeleAgents.error ?? "No agent in this Woreda matches")}
+                />
               </FormField>
             )}
             <FormField label="Effective date" htmlFor="as-date" required hint="Today or later." hintTone={!!draft.effectiveDate && draft.effectiveDate < todayIso() ? "error" : "muted"}>
               <Input id="as-date" type="date" min={todayIso()} value={draft.effectiveDate} onChange={(e) => setDraft({ ...draft, effectiveDate: e.target.value })} />
             </FormField>
-            {/* Not a choice any more: farmers are always linked from the Kebele (sent as mode "Automatic"). */}
+            {/* Not a choice: the backend always records mode "Automatic" (farmers are linked from the Kebele). */}
             <div className="flex items-start gap-2 self-end rounded-lg border border-brand-border bg-brand-mint px-3 py-2.5 text-[13px] text-ink-soft">
               <svg className="mt-0.5 h-4 w-4 shrink-0 text-brand-green" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" />
@@ -509,7 +724,7 @@ export function AssignmentsWorkspace() {
           </div>
           {draft.kebele && (
             <div className="mt-4 rounded-lg border border-line bg-surface p-3 text-[13px] text-ink-soft">
-              Geofence validation runs on commit: <span className="font-semibold text-ink">In-boundary → Validated → Effective</span>, or <span className="font-semibold text-danger">Out-of-bounds → Flagged</span> with the reason.
+              On commit the backend records the assignment and its geofence result: <span className="font-semibold text-ink">In-boundary or Not checked → Effective</span> (the DA&apos;s earlier posting becomes Superseded), or <span className="font-semibold text-danger">Out-of-bounds → Flagged</span> with the reason. The result is shown after saving.
             </div>
           )}
         </Modal>

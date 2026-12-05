@@ -1,3 +1,5 @@
+import type { TodayAttendance } from "./attendance";
+
 // DA Registry domain (FSD Part 1 §3.2, §3.3, §4.1, §5).
 
 export type FaydaStatus = "Verified" | "Pending" | "Mismatch";
@@ -21,6 +23,8 @@ export interface Agent {
   woreda: string;
   region: string;
   farmerCount: number;
+  /** Today's check in / out when the My Team row carries it; undefined otherwise (read per DA). */
+  today?: TodayAttendance;
   approvalStatus: ApprovalStatus;
   /** Separate from approval (§4.1): MoA publication has its own receipt / retry state. */
   moaPublication: "Published" | "Pending" | "Failed" | "Not sent";

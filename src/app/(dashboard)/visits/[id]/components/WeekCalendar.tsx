@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { Card } from "@/components/ui/Card";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import { plannerVisitsByDate } from "@/features/visits";
+import { isOwnVisit, plannerVisitsByDate } from "@/features/visits";
 import { isoOf } from "./calendar";
 import { CalendarToolbar } from "./CalendarToolbar";
 import { MonthView } from "./MonthView";
@@ -14,13 +14,16 @@ import { useWeekCalendar } from "./useWeekCalendar";
 import { NoVisits, VisitCard } from "./VisitCard";
 import { WeekView } from "./WeekView";
 
-// The API's maximum for one list call.
-const CALENDAR_LIMIT = 500;
-
-export function WeekCalendar({ daId, reload, gatherings }: { daId?: string; reload: number; gatherings: GatheringActions }) {
-  const c = useWeekCalendar();
-  const query = { from: c.from, to: c.to, da_id: daId, limit: CALENDAR_LIMIT };
-  const { items, error } = usePlannerVisits(query, reload);
+/**
+ * `startDate`: the day the calendar opens on (the opened visit's), else today. `onlyUsers`: show only the visits of this
+ * user, by any of their login ids (a DA's own; GET /visits filters by DA-ID only, so they are picked out here by the
+ * visit's user, without case; a visit with no user stays).
+ */
+export function WeekCalendar({ daId, onlyUsers, reload, gatherings, startDate }: { daId?: string; onlyUsers?: readonly string[]; reload: number; gatherings: GatheringActions; startDate?: string }) {
+  const c = useWeekCalendar(startDate);
+  const query = { from: c.from, to: c.to, da_id: daId };
+  const { items: read, error } = usePlannerVisits(query, reload);
+  const items = useMemo(() => (onlyUsers ? read.filter((v) => isOwnVisit(v.user, onlyUsers)) : read), [read, onlyUsers]);
   // Gatherings sit in the same day columns; a failed gatherings call leaves the visits in place.
   const { items: gatheringRows, error: gatheringsError } = usePlannerGatherings(query, reload);
   const byDate = useMemo(() => plannerVisitsByDate(items, gatheringRows), [items, gatheringRows]);

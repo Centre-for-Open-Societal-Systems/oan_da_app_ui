@@ -6,11 +6,14 @@ import { setCsrfProvider } from "@/lib/api";
 import { revokeRefreshToken } from "@/lib/authApi";
 import { endIamSession } from "@/lib/iam";
 import { endOidcSession } from "@/lib/oidc";
+import { forgetBrowserCredential } from "@/lib/browserCredential";
 
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** The user's mobile from GET /me (DA Registry number, else the account's); absent when it has none. */
+  mobile?: string | null;
 }
 
 /** Bearer tokens from POST /v1/auth/login, rotated by /auth/refresh (see features/auth/session). */
@@ -128,6 +131,8 @@ export const useAuthStore = create<AuthState>()(
       logout: () => {
         // Drafts hold farmer and visit personal data; none of it may outlive the session.
         clearAllDrafts();
+        // A shared device: the browser must not sign the next person in with this user's saved password.
+        forgetBrowserCredential();
         // Revoke server-side too, so a copied refresh token is useless once the user has logged out.
         const tokens = get().tokens;
         if (tokens?.provider === "iam") void endIamSession();

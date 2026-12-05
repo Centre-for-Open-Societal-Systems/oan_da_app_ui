@@ -19,12 +19,13 @@ import { DependentsSection } from "./DependentsSection";
 import { QualificationsSection } from "./QualificationsSection";
 
 /** The header line from the registry profile (GET /profile/my_profile). */
-function headerFromProfile(p: DaProfile, fallbackRole: string): AgentHeaderInfo {
+function headerFromProfile(p: DaProfile, fallbackRole: string, designation: string | null): AgentHeaderInfo {
   const kebele = p.kebele_name || p.kebele;
   const place = [kebele ? `${kebele} kebele` : null, p.woreda_name || p.woreda, p.region_name || p.region].filter(Boolean);
   return {
     name: p.full_name || p.da_id,
-    role: p.position || fallbackRole,
+    // The /me designation first, so the card matches the header; then the registry position.
+    role: designation || p.position || fallbackRole,
     agentId: p.da_id,
     location: place.length ? place.join(", ") : "—",
     email: p.email || "—",
@@ -55,7 +56,9 @@ export function ProfileView() {
   const role = useAuthStore((s) => s.role);
   const authUser = useAuthStore((s) => s.user);
   const authProfile = useAuthStore((s) => s.profile);
-  const roleLabel = role === "DA" ? "Development Agent" : (authProfile?.roleLabel ?? ROLE_LABELS[role]);
+  // The user's designation from /me; without one a DA is "Development Agent" and the others their role name.
+  const designation = authProfile?.designation?.trim() || null;
+  const roleLabel = designation || (role === "DA" ? "Development Agent" : (authProfile?.roleLabel ?? ROLE_LABELS[role]));
   const [editing, setEditing] = useState(false);
   const [loaded, setLoaded] = useState<{ data: MyProfile | null; error: string | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -118,7 +121,7 @@ export function ProfileView() {
   // The position comes as its DA_POSITION code; the header shows its name.
   const positionName = useCodeName(CODE_ATTRIBUTES.position);
   const headerInfo: AgentHeaderInfo = my
-    ? headerFromProfile({ ...my.profile, position: positionName(my.profile.position) || null }, roleLabel)
+    ? headerFromProfile({ ...my.profile, position: positionName(my.profile.position) || null }, roleLabel, designation)
     : authUser
       ? {
           name: authUser.name ?? "—",

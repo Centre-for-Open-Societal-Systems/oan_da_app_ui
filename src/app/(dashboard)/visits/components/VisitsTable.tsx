@@ -18,9 +18,10 @@ import { PersonCell } from "@/components/ui/PersonCell";
 import { VisitStatusPill } from "@/features/visits";
 import { VisitDetailsModal } from "@/features/visits";
 import { RescheduleVisitModal } from "@/features/visits";
-import { CancelVisitModal, canActOnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listLatestVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
+import { CancelVisitModal, canActOnVisit, isOwnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listLatestVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
 import { Banner } from "@/components/ui/Banner";
-import type { VisitRecord } from "@/features/visits";
+import type { ApiVisit, VisitRecord } from "@/features/visits";
+import { VisitsStats } from "./VisitsStats";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
 
@@ -53,36 +54,41 @@ const isoToday = () => {
 const ALL_DATES_LIMIT = 500;
 
 export function VisitsTable() {
-  // GET /visits is scoped by the backend: a DA gets every visit in their Kebeles, officers those in their scope.
-  // A DA's list is narrowed to their own with da_id from /me.
+  // GET /visits is scoped by the backend: a DA gets every visit in their Kebeles, officers those in their scope. The
+  // table shows all of them, a DA's included; the Visit Planner calendar is the one narrowed to the DA's own visits.
   const isDA = useAuthStore((s) => s.role === "DA");
   const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
+  const ownEmail = useAuthStore((s) => s.user?.email ?? null);
   const me = { user: ownUser, daId: ownDaId };
-  const daFilter = (isDA ? ownDaId : null) ?? undefined;
+  // A visit is the DA's own when its user is one of their login ids (without case).
+  const isMine = (user: string | null | undefined) => !!user && isOwnVisit(user, [ownUser, ownEmail]);
+  // "View planned": the Visit Planner calendar on the visit's day. For a DA only on another DA's visit, told apart by the
+  // visit's user against the signed-in user (their own are on their calendar already); an officer has it on every row.
+  const showViewPlanned = (v: VisitRecord) => !isDA || (!!v.ownerUser && !isMine(v.ownerUser));
   const [date, setDate] = useState(isoToday);
   const [selectedDate, setSelectedDate] = useState(isoToday);
   // Rows and the day they were loaded for; a mismatch means a newer day is loading.
   // Bumped after a reschedule: the new visit may be on another day, so the list is read again.
   const [reload, setReload] = useState(0);
   const key = `${date}:${reload}`;
-  const [loaded, setLoaded] = useState<{ key: string; rows: VisitRecord[]; total: number; error: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; rows: VisitRecord[]; all: ApiVisit[]; total: number; capped: boolean; error: string | null } | null>(null);
 
   useEffect(() => {
     let current = true;
     // Newest scheduled first, and with no day picked the latest ALL_DATES_LIMIT visits (not the earliest).
-    listLatestVisits(date ? { date, da_id: daFilter } : { da_id: daFilter }, ALL_DATES_LIMIT)
-      .then(({ items, total }) => current && setLoaded({ key, rows: items.map(toVisitRecord), total, error: null }))
-      .catch((err: unknown) => current && setLoaded({ key, rows: [], total: 0, error: err instanceof Error ? err.message : "Could not load visits." }));
+    listLatestVisits(date ? { date } : {}, ALL_DATES_LIMIT)
+      .then(({ items, all, total, capped }) => current && setLoaded({ key, rows: items.map(toVisitRecord), all, total, capped, error: null }))
+      .catch((err: unknown) => current && setLoaded({ key, rows: [], all: [], total: 0, capped: false, error: err instanceof Error ? err.message : "Could not load visits." }));
     return () => {
       current = false;
     };
-  }, [date, key, daFilter]);
+  }, [date, key]);
 
   // Swap in the backend's copy of a visit after an action on it, and close the dialog.
   const replaceRow = (visit: Parameters<typeof toVisitRecord>[0]) => {
     const row = toVisitRecord(visit);
-    setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === row.id ? row : r)) } : prev));
+    setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === row.id ? row : r)), all: prev.all.map((v) => (v.name === visit.name ? visit : v)) } : prev));
     setModal(null);
     return row;
   };
@@ -122,7 +128,13 @@ export function VisitsTable() {
 
   const { pageRows, paginationProps } = usePagination(rows);
 
+  const tilesScope = !date ? "all dates" : date === isoToday() ? "today" : new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
   return (
+    <>
+    {/* The tiles count the table's visits (the picked day, or all dates); for an officer they add up to its total. */}
+    {/* A DA's tiles count their own visits (the table lists every visit of their Kebele); a visit with no user counts too. */}
+    <VisitsStats visits={loading ? [] : loaded.error ? null : isDA ? loaded.all.filter((v) => isOwnVisit(v.user, [ownUser, ownEmail])) : loaded.all} loading={loading} capped={!loading && loaded.capped} scope={tilesScope} />
     <Card className="overflow-hidden p-0 shadow-card">
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)} className="m-4 mb-0">{notice}</Banner>}
 
@@ -241,7 +253,8 @@ export function VisitsTable() {
               const showStart = isDA && canStartVisit(v);
               const canResched = v.physicalStatus === undefined || canReschedule(v);
               const canCanc = canCancel(v) && canActOnVisit(v, isDA, me);
-              const hasMoreActions = canResched || canCanc;
+              const viewPlanned = showViewPlanned(v);
+              const hasMoreActions = canResched || canCanc || viewPlanned;
 
               return (
                 <tr key={v.id} className="border-b border-line-soft transition-colors last:border-0 hover:bg-surface">
@@ -283,6 +296,8 @@ export function VisitsTable() {
                         <RowMenu
                           label={`More actions for visit with ${v.farmerName}`}
                           items={[
+                            viewPlanned && { label: "View planned", icon: MENU_ICONS.calendar, href: `/visits/${encodeURIComponent(v.id)}` },
+                            viewPlanned && (canResched || canCanc) && { divider: true },
                             canResched && { label: "Reschedule visit", icon: MENU_ICONS.calendar, onSelect: () => setModal({ type: "reschedule", visit: v }) },
                             canResched && canCanc && { divider: true },
                             canCanc && { label: "Cancel visit", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setModal({ type: "cancel", visit: v }) },
@@ -365,5 +380,6 @@ export function VisitsTable() {
         />
       )}
     </Card>
+    </>
   );
 }

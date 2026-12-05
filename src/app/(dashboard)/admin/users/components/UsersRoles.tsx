@@ -16,7 +16,7 @@ import { listRbacAssignments, toPortalRoleFromBackend, type RbacAssignmentRecord
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/rbac";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useUserNames } from "./userNames";
+import { useUserNames } from "@/features/users";
 
 // §5 RBAC assignment: user_id, role, active, region_scope, woreda_scope, effective_from/to, assigned_by. Read only.
 interface RbacAssignment {

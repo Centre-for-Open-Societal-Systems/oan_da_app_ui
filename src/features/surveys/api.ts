@@ -1,8 +1,6 @@
-import { authRequest, getAccessToken } from "@/features/auth";
+import { authRequest, downloadAuthFile } from "@/features/auth";
 import { queryString } from "@/lib/query";
-import { ApiError, currentCsrfToken } from "@/lib/api";
-import { downloadBlob } from "@/lib/download";
-import { useAuthStore } from "@/store/useAuthStore";
+import { ApiError } from "@/lib/api";
 import type { Role } from "@/lib/rbac";
 import type { SurveyStatus, SurveyTask, SurveyType } from "./data";
 
@@ -215,39 +213,12 @@ export async function getSurveyResults(surveyId: string): Promise<SurveyResults>
   return (await authRequest<{ data: SurveyResults }>(`${BASE}/${encodeURIComponent(surveyId)}/results`)).data;
 }
 
-const filenameOf = (disposition: string | null, fallback: string) => {
-  const m = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
-  return m ? decodeURIComponent(m[1]) : fallback;
-};
-
 /**
  * GET /surveys/{id}/responses/export: the server-built XLSX (raw bytes, not the JSON envelope), saved under the
  * filename from Content-Disposition. Supervisor / Executive / Admin with a live officer assignment; others get 403.
  */
 export async function downloadSurveyResponses(surveyId: string): Promise<void> {
-  const path = `/v1${BASE}/${encodeURIComponent(surveyId)}/responses/export`;
-  const headers: Record<string, string> = { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json" };
-  // An IAM session's credentials are its cookies (the /v1 proxy adds the Bearer); other sessions send their token.
-  if (useAuthStore.getState().tokens?.provider !== "iam") {
-    const token = await getAccessToken();
-    if (!token) throw new ApiError("Your session has ended. Please sign in again.", 401);
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const csrf = currentCsrfToken();
-  if (csrf) headers["X-CSRF-Token"] = csrf;
-
-  let res: Response;
-  try {
-    res = await fetch(path, { headers });
-  } catch {
-    throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message = data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string" ? (data as { message: string }).message : `Export failed (${res.status}).`;
-    throw new ApiError(message, res.status);
-  }
-  downloadBlob(await res.blob(), filenameOf(res.headers.get("Content-Disposition"), `survey-${surveyId}-responses.xlsx`));
+  await downloadAuthFile(`${BASE}/${encodeURIComponent(surveyId)}/responses/export`, `survey-${surveyId}-responses.xlsx`);
 }
 
 // ---- errors --------------------------------------------------------------------------------------

@@ -1,8 +1,10 @@
-// Shape of a row in the Woreda approval queue; the rows come from GET /profile/change-requests (app/(dashboard)/approvals).
+// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests) and Workflow Actions such as
+// Kebele assignments (GET /approvals), see app/(dashboard)/approvals.
 import type { PillTone } from "@/components/ui/Pill";
 
 export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
-export type ApprovalRequestStatus = "Awaiting verification" | "Changes requested" | "Approved" | "Rejected" | "Cancelled";
+/** "Decided": a finished workflow action whose outcome the list does not tell (its history does). */
+export type ApprovalRequestStatus = "Awaiting verification" | "Changes requested" | "Approved" | "Rejected" | "Cancelled" | "Decided";
 
 export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   "Awaiting verification": "amber",
@@ -10,6 +12,7 @@ export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   Approved: "green",
   Rejected: "red",
   Cancelled: "slate",
+  Decided: "slate",
 };
 
 export interface ApprovalTrailStep {
@@ -18,6 +21,8 @@ export interface ApprovalTrailStep {
   at: string;
   /** The step the request is currently waiting on. */
   current?: boolean;
+  /** A DA Registry step of a profile change: not part of the workflow history, so kept beside it. */
+  registry?: boolean;
 }
 
 export interface ApprovalRequest {
@@ -37,6 +42,13 @@ export interface ApprovalRequest {
   status: ApprovalRequestStatus;
   data: { label: string; value: string; verified?: boolean }[];
   trail: ApprovalTrailStep[];
+  /**
+   * Where it is decided: "profile" (POST /profile/change-requests/{id}/decide, which also sends an approved change to
+   * the DA Registry) or "workflow" (POST /approvals/action, approve / reject only). Profile when left out.
+   */
+  source?: "profile" | "workflow";
+  /** The Frappe doctype of a "workflow" row (its reference_doctype). */
+  doctype?: string;
 }
 
 export type ApprovalTab = "all" | "onboarding" | "profile" | "assignment";

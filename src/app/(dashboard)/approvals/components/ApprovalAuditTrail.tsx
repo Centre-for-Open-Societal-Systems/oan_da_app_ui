@@ -1,10 +1,12 @@
 import { cn } from "@/lib/utils";
 import type { ApprovalRequest } from "@/features/agents";
 
-export function ApprovalAuditTrail({ trail }: { trail: ApprovalRequest["trail"] }) {
+/** `note`: a line under the title, e.g. while the workflow history loads or when it could not be read. */
+export function ApprovalAuditTrail({ trail, note }: { trail: ApprovalRequest["trail"]; note?: string | null }) {
   return (
     <section className="overflow-hidden rounded-lg border border-line">
       <h3 className="border-b border-line bg-surface px-4 py-3 text-[14px] font-semibold text-ink">Audit trail</h3>
+      {note && <p className="border-b border-line-soft px-4 py-2 text-[12px] text-ink-soft">{note}</p>}
       <ol className="px-4 py-4">
         {trail.map((step, i) => {
           const last = i === trail.length - 1;

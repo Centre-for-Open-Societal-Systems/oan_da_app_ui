@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { Banner } from "@/components/ui/Banner";
 import { useScopeAreas } from "@/features/geo";
-import { formatLabel } from "@/lib/export";
 import {
   formatDayMonth,
   formatIsoDate,
@@ -330,8 +329,8 @@ export function TeamAttendanceWorkspace({
             }
             loading={loading}
             initialSelectedAgentIds={selectedAgentIds}
-            onExport={(format, rows) => {
-              setNotice(`Exported ${rows} attendance row${rows === 1 ? "" : "s"} (${formatLabel(format)}).`);
+            onExport={(summary) => {
+              setNotice(summary);
             }}
           />
         )}

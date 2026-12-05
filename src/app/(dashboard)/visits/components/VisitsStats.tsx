@@ -1,45 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { StatCard } from "@/components/ui/StatCard";
-import { useAuthStore } from "@/store/useAuthStore";
-import { listAllVisits, visitTiles, type VisitTiles } from "@/features/visits";
+import { visitTiles, type ApiVisit } from "@/features/visits";
 
-// The Visits page tiles, from GET /visits: the same visits the table reads (a DA's own by DA-ID, an officer's scope).
-export function VisitsStats() {
-  const isDA = useAuthStore((s) => s.role === "DA");
-  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
-  const daFilter = (isDA ? ownDaId : null) ?? undefined;
-  const [tiles, setTiles] = useState<{ key: string; value: VisitTiles | null; capped: boolean } | null>(null);
-  const key = daFilter ?? "";
+interface VisitsStatsProps {
+  /** The visits the table shows for the picked day (or all dates), before its filters; null when they could not be read. */
+  visits: ApiVisit[] | null;
+  loading: boolean;
+  /** More visits exist than were read, so the counts are a lower bound. */
+  capped?: boolean;
+  /** What the counts cover: "today", a day such as "04 Dec 2026", or "all dates". */
+  scope: string;
+}
 
-  useEffect(() => {
-    let live = true;
-    listAllVisits({ da_id: daFilter }).then(
-      ({ items, capped }) => live && setTiles({ key, value: visitTiles(items), capped }),
-      () => live && setTiles({ key, value: null, capped: false }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [daFilter, key]);
-
+// The Visits page tiles, counted over the same visits as the table below, so the numbers match its total.
+export function VisitsStats({ visits, loading, capped = false, scope }: VisitsStatsProps) {
+  const tiles = visits ? visitTiles(visits) : null;
   // "…" while loading, "—" when the visits could not be read, "N+" when there were more visits than were read.
-  const ready = tiles?.key === key ? tiles.value : undefined;
-  const plus = tiles?.key === key && tiles.capped ? "+" : "";
-  const show = (n: number | undefined) => (ready === undefined ? "…" : ready === null ? "—" : `${n?.toLocaleString()}${plus}`);
-  const stats = {
-    plannedThisWeek: show(ready?.plannedThisWeek),
-    completed: show(ready?.completed),
-    missed: show(ready?.missed),
-    onTimeRate: ready === undefined ? "…" : ready === null ? "—" : ready.onTimeRate,
-  };
+  const show = (n: number | undefined) => (loading ? "…" : tiles === null ? "—" : `${n?.toLocaleString()}${capped ? "+" : ""}`);
+  const hint = loading ? undefined : `For ${scope}`;
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
       <StatCard
-        label="Planned this week"
-        value={stats.plannedThisWeek}
+        label="Planned"
+        value={show(tiles?.planned)}
+        hint={hint}
         accent="border-l-blue-600"
         tile="bg-info-tint text-blue-600"
         icon={
@@ -51,7 +37,8 @@ export function VisitsStats() {
       />
       <StatCard
         label="Completed"
-        value={stats.completed}
+        value={show(tiles?.completed)}
+        hint={hint}
         accent="border-l-brand-green"
         tile="bg-brand-tint text-brand-green"
         valueClassName="text-brand-green"
@@ -64,7 +51,8 @@ export function VisitsStats() {
       />
       <StatCard
         label="Missed / rescheduled"
-        value={stats.missed}
+        value={show(tiles?.missed)}
+        hint={hint}
         accent="border-l-danger"
         tile="bg-danger-tint text-danger"
         valueClassName="text-orange-700"
@@ -72,19 +60,6 @@ export function VisitsStats() {
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3l10 18H2L12 3z" />
             <path d="M12 10v4M12 17.5h.01" />
-          </svg>
-        }
-      />
-      <StatCard
-        label="On-time rate"
-        value={stats.onTimeRate}
-        accent="border-l-brand-green"
-        tile="bg-brand-tint text-brand-green"
-        icon={
-          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M3 17l6-6 4 4 8-8v4h2V3h-8v2h4l-6 6-4-4-7 7z" />
-            <circle cx="5" cy="20" r="1.2" /><circle cx="9" cy="20" r="1.2" /><circle cx="13" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /><circle cx="21" cy="20" r="1.2" />
-            <circle cx="17" cy="16" r="1.2" /><circle cx="21" cy="16" r="1.2" /><circle cx="21" cy="12" r="1.2" />
           </svg>
         }
       />

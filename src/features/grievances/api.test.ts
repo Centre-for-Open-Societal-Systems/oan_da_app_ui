@@ -79,15 +79,15 @@ describe("grievances api", () => {
       .mockResolvedValueOnce(json({ data: [] }));
 
     await expect(fetchGrievanceOptions()).resolves.toEqual({
-      categories: [{ value: "Water & Resources", label: "Water & Resources", subcategories: ["Canal maintenance problems"] }],
-      grievanceTypes: ["Canal maintenance problems"],
+      categories: [{ value: "Water & Resources", label: "Water & Resources", subcategories: [{ value: "Canal maintenance problems", label: "Canal maintenance problems" }] }],
+      grievanceTypes: [{ value: "Canal maintenance problems", label: "Canal maintenance problems", category: "Water & Resources" }],
       // "All" and empty statuses are dropped (the summary carries the All card).
       statuses: [{ status: "In Progress", label: "In Progress" }],
       submitterTypes: ["Individual Farmer", "Cooperative"],
     });
     // Summary cards come back sorted by order (All first).
     await expect(fetchGrievanceSummary()).resolves.toMatchObject([{ status: "All" }, { status: "In Progress", count: 3 }]);
-    await expect(listGrievances({ pageSize: 100, status: "In Progress" })).resolves.toEqual({ items: [row], total: 3 });
+    await expect(listGrievances({ pageSize: 100, status: "In Progress" })).resolves.toMatchObject({ items: [row], total: 3 });
     await expect(fetchGrievance("GRV-000001")).resolves.toMatchObject({ sla_consumed_percent: 40 });
     await expect(fetchGrievanceTimeline("GRV-000001")).resolves.toEqual([]);
 
@@ -98,6 +98,36 @@ describe("grievances api", () => {
       "/v1/da-services/grievances/GRV-000001",
       "/v1/da-services/grievances/GRV-000001/timeline",
     ]);
+  });
+
+  it("reads the Grievance Service's payloads as DA Services now passes them through (STG-530)", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: { service_categories: [{ category_name: "Schemes", code: "002", sort_order: 2 }, { category_name: "Inputs", code: "001", sort_order: 1 }], grievance_types: [{ grievance_type_id: "GTYPE-00965", service_category: "Inputs", type_name: "Fertilizer Shortage" }], submitter_types: [{ type_name: "Individual Farmer", code: "IND" }], statuses: [{ status: "Submitted", label: "Submitted" }], min_description_length: 20 } }))
+      .mockResolvedValueOnce(json({ data: { items: [{ ticket_number: "T-1", status: "Submitted", service_category: "Inputs", grievance_type_name: "Fertilizer Shortage", submitter_name: "Abebe Bikila", farmer_id: "FRM-000123", creation: "2026-10-27T10:00:00Z", modified: "2026-10-28T10:00:00Z", administrative_unit: "Kebele 01 Center" }], pagination: { total_count: 41 } } }))
+      .mockResolvedValueOnce(json({ data: { ticket_number: "T-1", status: "Submitted", description: "The voucher never arrived.", service_category: "Inputs", grievance_type: "FERTILIZER_SHORTAGE", grievance_type_name: "Fertilizer Shortage", submitter: { name: "Abebe Bikila", submitter_type: "Individual Farmer", farmer_id: "FRM-000123" }, sla: { sla_due_date: "2026-11-10T00:00:00Z", is_paused: false }, timeline: [{ entry_type: "submission", body: "filed", author_name: "Abebe Bikila", created_on: "2026-10-27T10:00:00Z" }] } }))
+      .mockResolvedValueOnce(json({ data: { ticket_number: "T-1", timeline: [{ entry_type: "note", body: "Checked", author_role: "Supervisor", created_on: "2026-10-28T09:00:00Z" }] } }));
+
+    await expect(fetchGrievanceOptions()).resolves.toMatchObject({
+      categories: [{ value: "Inputs", label: "Inputs", subcategories: [] }, { value: "Schemes", label: "Schemes", subcategories: [] }],
+      grievanceTypes: [{ value: "Fertilizer Shortage", label: "Fertilizer Shortage", category: "Inputs" }],
+      submitterTypes: ["Individual Farmer"],
+      minDescriptionLength: 20,
+    });
+    await expect(listGrievances()).resolves.toEqual({
+      items: [{ ticket_number: "T-1", status: "Submitted", category: "Inputs", subject: "Fertilizer Shortage", complainant_name: "Abebe Bikila", created_at: "2026-10-27T10:00:00Z", updated_at: "2026-10-28T10:00:00Z", location: "Kebele 01 Center", farmer_id: "FRM-000123" }],
+      total: 41,
+    });
+    await expect(fetchGrievance("T-1")).resolves.toMatchObject({
+      subject: "Fertilizer Shortage",
+      subcategory: "Fertilizer Shortage",
+      category: "Inputs",
+      complainant_name: "Abebe Bikila",
+      complainant_role: "Individual Farmer",
+      sla_due_date: "2026-11-10T00:00:00Z",
+      created_at: "2026-10-27T10:00:00Z",
+      timeline: [{ timestamp: "2026-10-27T10:00:00Z", action: "submission", actor: "Abebe Bikila", detail: "filed" }],
+    });
+    await expect(fetchGrievanceTimeline("T-1")).resolves.toEqual([{ timestamp: "2026-10-28T09:00:00Z", action: "note", actor: "Supervisor", detail: "Checked" }]);
   });
 
   it("submits a grievance with the service's create body", async () => {
@@ -126,6 +156,18 @@ describe("grievances api", () => {
     expect(url).toBe("/v1/da-services/grievances");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
+
+    // With attachments (a voice note): multipart, the same fields as text plus each file under "files".
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-000F-0", sync_state: "synced" } }, 201));
+    const voice = new File([new Uint8Array([0xff, 0xfb, 0x90])], "note.mp3", { type: "audio/mpeg" });
+    await expect(submitGrievance({ ...body, farmer_id: undefined }, [voice])).resolves.toMatchObject({ ticket_number: "0-004-000F-0" });
+    const form = fetchMock.mock.calls[1][1]!.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get("subject")).toBe(body.subject);
+    expect(form.get("consent_given")).toBe("1");
+    expect(form.get("client_op_id")).toBe("op-1");
+    expect(form.has("farmer_id")).toBe(false);
+    expect((form.getAll("files")[0] as File).name).toBe("note.mp3");
   });
 });
 

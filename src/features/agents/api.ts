@@ -1,6 +1,7 @@
 import { authRequest } from "@/features/auth";
 import { queryString } from "@/lib/query";
 import { ApiError } from "@/lib/api";
+import { teamRowAttendance } from "./attendance";
 import type { ActiveStatus, Agent, ApprovalStatus, FaydaStatus, TeamMember } from "./types";
 
 // DA Registry reads through DA Services (docs/da-registry-integration.md in DA-services-backend). In the
@@ -33,7 +34,11 @@ export interface ApiAgent {
   position?: string | null;
   /** ISO date. */
   joined_at?: string | null;
+  /** Farmers of the agent's DA Hierarchy node (refreshed daily). */
   farmer_count?: number | null;
+  /** My Team rows: today's first Punch In / last Punch Out, "HH:MM:SS", null without a punch. */
+  check_in?: string | null;
+  check_out?: string | null;
   photo_url?: string | null;
   /** ISO timestamp of the registry read. */
   fetched_at?: string | null;
@@ -210,6 +215,7 @@ export function apiAgentToAgent(a: ApiAgent): Agent {
     woreda: a.woreda_name || a.woreda || "",
     region: a.region_name || a.region || "",
     farmerCount: a.farmer_count ?? 0,
+    today: teamRowAttendance(a),
     approvalStatus,
     // The registry publishes to MoA itself; the portal only knows whether the record is published.
     moaPublication: approvalStatus === "Published" ? "Published" : "Not sent",
@@ -461,3 +467,6 @@ export function describeAgentError(err: unknown): string {
       return err.message;
   }
 }
+
+/** A separated agent (left the service): not offered for new work. Any case, as the registries send it. */
+export const isSeparatedAgent = (a: { active_status?: string | null }) => /separated/i.test(a.active_status ?? "");

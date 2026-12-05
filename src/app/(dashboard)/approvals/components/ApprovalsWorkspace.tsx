@@ -10,9 +10,9 @@ import { ApprovedModal } from "./ApprovedModal";
 import { ReviewDecisionModal } from "./ReviewDecisionModal";
 import { useApprovals } from "./useApprovals";
 
-// Woreda review of DA self-initiated profile changes (GET /profile/change-requests?status=Pending): verify →
-// approve sends the change on to the DA Registry; reject and request changes need a reviewer note. Every decision
-// is POST /profile/change-requests/{id}/decide and lands in the audit trail.
+// Approvals queue: DA self-initiated profile changes (GET /profile/change-requests?status=Pending; approve sends the
+// change on to the DA Registry, reject and request changes need a reviewer note) and Kebele assignments waiting in the
+// Frappe workflow (GET /approvals; approve / reject with POST /approvals/action or bulk_action, a remark is kept).
 export function ApprovalsWorkspace() {
   const a = useApprovals();
   const { selected } = a;
@@ -29,6 +29,7 @@ export function ApprovalsWorkspace() {
   return (
     <>
       {a.error && <Banner tone="error" onDismiss={a.dismissError}>{a.error}</Banner>}
+      {a.sourceError && <Banner tone="warning">{a.sourceError}</Banner>}
       {a.outcome && <Banner tone={a.outcome.tone} onDismiss={a.dismissOutcome}>{a.outcome.text}</Banner>}
       {!a.canDecide && <Banner tone="info">You can review this queue, but only the Woreda supervisor or an administrator can decide a request.</Banner>}
 
@@ -51,12 +52,15 @@ export function ApprovalsWorkspace() {
           canDecide={a.canDecide && !a.deciding}
           onApprove={(ids) => void a.decide(ids, "approve", "")}
           onReject={(ids) => a.openReview(ids)}
+          {...(a.canShowDecided ? { showDecided: a.showDecided, onShowDecidedChange: a.setShowDecided } : {})}
         />
 
         {selected ? (
           <ApprovalDetail
             key={selected.id}
             request={selected}
+            trail={a.selectedTrail}
+            trailNote={a.historyLoading ? "Loading the workflow history…" : a.historyError ? `Workflow history not available: ${a.historyError}` : null}
             note={a.notes[selected.id] ?? ""}
             onNoteChange={(value) => a.setNote(selected.id, value)}
             canDecide={a.canDecide && !a.deciding}
@@ -65,7 +69,7 @@ export function ApprovalsWorkspace() {
           />
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? "No profile change requests are waiting for your review." : "Choose a request from the queue to verify its data and audit trail."} />
+            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? (a.showDecided ? "No profile changes or Kebele assignments found." : "No profile changes or Kebele assignments are waiting for your review.") : "Choose a request from the queue to verify its data and audit trail."} />
           </Card>
         )}
       </div>
@@ -77,6 +81,7 @@ export function ApprovalsWorkspace() {
         onReasonChange={a.changeReason}
         onClose={a.closeReview}
         onSubmit={a.submitReview}
+        allowChanges={a.reviewAllowsChanges}
       />
 
       <ApprovedModal result={a.approved} onClose={a.closeApproved} />

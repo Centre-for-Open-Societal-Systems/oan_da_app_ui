@@ -5,7 +5,9 @@ import { Modal } from "@/components/ui/Modal";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { cn } from "@/lib/utils";
 import type { CsvColumn } from "@/lib/download";
-import { downloadTable, type ExportFormat } from "@/lib/export";
+import { downloadTable } from "@/lib/export";
+import { logFailedRequest } from "@/lib/devLog";
+import { downloadAttendanceXlsx } from "@/features/agents";
 import { attendanceExportRows, type AttendanceExportRow } from "./attendanceData";
 import { useAttendanceSource } from "./attendanceSource";
 import { AgentDropdownMenu } from "./AgentDropdownMenu";
@@ -13,8 +15,8 @@ import { AgentDropdownMenu } from "./AgentDropdownMenu";
 interface ExportAttendanceModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** After the file was saved, with the number of rows in it. */
-  onExport: (format: ExportFormat, rows: number) => void;
+  /** After the file was saved, with a line saying what it holds. */
+  onExport: (summary: string) => void;
   /** The dates on screen (YYYY-MM-DD); their attendance is already loaded, so that is what is exported. */
   from: string;
   to: string;
@@ -42,7 +44,8 @@ function ExportAttendanceModalContent({
 }: ExportAttendanceModalProps) {
   const src = useAttendanceSource();
   const { agents } = src;
-  const [format, setFormat] = useState<ExportFormat>("xlsx");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(() =>
     initialSelectedAgentIds && initialSelectedAgentIds.size > 0
@@ -68,8 +71,15 @@ function ExportAttendanceModalContent({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [agentDropdownOpen]);
 
-  // Date, agent and status always; times and hours as ticked. The list API sends no GPS or notes.
-  const exportFile = () => {
+  const allAgentsSelected = selectedAgentIds.size === agents.length;
+  const singleAgent =
+    selectedAgentIds.size === 1
+      ? agents.find((a) => selectedAgentIds.has(a.id))
+      : null;
+
+  // Excel (.xlsx) from the attendance on screen, with times and hours as ticked.
+  const fileBase = `attendance-${from}${to === from ? "" : `-to-${to}`}`;
+  const exportOnScreen = () => {
     const rows = attendanceExportRows(src, selectedAgentIds, from, to);
     const columns: CsvColumn<AttendanceExportRow>[] = [
       { header: "Date", value: (r) => r.date },
@@ -86,15 +96,38 @@ function ExportAttendanceModalContent({
         : []),
       ...(includeHours ? [{ header: "Hours", value: (r: AttendanceExportRow) => r.hours }] : []),
     ];
-    downloadTable(format, `attendance-${from}${to === from ? "" : `-to-${to}`}`, rows, columns, "Team attendance");
-    onExport(format, rows.length);
+    downloadTable("xlsx", fileBase, rows, columns, "Team attendance");
+    return rows.length;
   };
 
-  const allAgentsSelected = selectedAgentIds.size === agents.length;
-  const singleAgent =
-    selectedAgentIds.size === 1
-      ? agents.find((a) => selectedAgentIds.has(a.id))
-      : null;
+  // Excel only. One agent: the server's export of that DA's daily rows (GET /attendance-punches?…&export=xlsx; the API
+  // takes one user); if the server cannot send it, the error is shown (no quiet switch to another file). Several
+  // agents: built from the attendance on screen.
+  const exportFile = async () => {
+    setExportError(null);
+    if (singleAgent?.user) {
+      setExporting(true);
+      try {
+        await downloadAttendanceXlsx({ user: singleAgent.user, fromDate: from, toDate: to, daId: singleAgent.id });
+        onExport(`Exported ${singleAgent.name}'s attendance (Excel).`);
+        onClose();
+        return;
+      } catch (err) {
+        logFailedRequest("Attendance Excel export", err);
+        setExportError(`The server could not export ${singleAgent.name}'s attendance: ${err instanceof Error ? err.message : "please try again."}`);
+        return;
+      } finally {
+        setExporting(false);
+      }
+    }
+    try {
+      const count = exportOnScreen();
+      onExport(`Exported ${count} attendance row${count === 1 ? "" : "s"} (Excel).`);
+      onClose();
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Could not export the attendance.");
+    }
+  };
 
   const agentsLabel = allAgentsSelected
     ? `All agents (${agents.length})`
@@ -167,49 +200,10 @@ function ExportAttendanceModalContent({
 
         {/* Body Content */}
         <div className="px-5 py-4">
-          {/* Format Selector */}
+          {/* Format: Excel only */}
           <div>
-            <label className="block text-[13px] font-semibold text-slate-700 mb-2">
-              Format
-            </label>
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1 text-[13.5px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setFormat("xlsx")}
-                className={cn(
-                  "rounded-lg py-2 transition-all text-center cursor-pointer",
-                  format === "xlsx"
-                    ? "bg-brand-green text-white shadow-xs"
-                    : "text-slate-700 hover:bg-slate-50 font-medium"
-                )}
-              >
-                Excel (.xlsx)
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormat("pdf")}
-                className={cn(
-                  "rounded-lg py-2 transition-all text-center cursor-pointer",
-                  format === "pdf"
-                    ? "bg-brand-green text-white shadow-xs"
-                    : "text-slate-700 hover:bg-slate-50 font-medium"
-                )}
-              >
-                PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormat("csv")}
-                className={cn(
-                  "rounded-lg py-2 transition-all text-center cursor-pointer",
-                  format === "csv"
-                    ? "bg-brand-green text-white shadow-xs"
-                    : "text-slate-700 hover:bg-slate-50 font-medium"
-                )}
-              >
-                CSV
-              </button>
-            </div>
+            <span className="block text-[13px] font-semibold text-slate-700 mb-2">Format</span>
+            <div className="flex h-10 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-[13.5px] font-semibold text-slate-800">Excel (.xlsx)</div>
           </div>
 
           {/* Date range & Agents Row */}
@@ -266,7 +260,9 @@ function ExportAttendanceModalContent({
             </div>
           </div>
 
-          {/* Include Section */}
+          {/* Include: for several agents (the file built here); one agent's export has the server's columns. */}
+          {exportError && <p className="mt-4 rounded-lg bg-danger-wash px-3 py-2 text-[13px] text-danger">{exportError}</p>}
+          {!singleAgent && (
           <div className="mt-4">
             <label className="block text-[13px] font-semibold text-slate-700 mb-2.5">
               Include
@@ -288,6 +284,7 @@ function ExportAttendanceModalContent({
               </label>
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer Actions */}
@@ -301,11 +298,8 @@ function ExportAttendanceModalContent({
           </button>
           <button
             type="button"
-            disabled={loading}
-            onClick={() => {
-              exportFile();
-              onClose();
-            }}
+            disabled={loading || exporting}
+            onClick={() => void exportFile()}
             className="rounded-lg bg-brand-green hover:bg-emerald-700 text-white px-5 py-2 text-[13.5px] font-semibold shadow-2xs transition-colors flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
           >
             <svg
@@ -322,7 +316,7 @@ function ExportAttendanceModalContent({
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            <span>Export</span>
+            <span>{exporting ? "Exporting…" : "Export"}</span>
           </button>
         </div>
       </div>

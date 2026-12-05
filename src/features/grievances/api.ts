@@ -6,14 +6,33 @@ import type { Grievance, GrievanceCase, ThreadMessage } from "./types";
 // Woreda's, an Admin all. Reads fail with 503 when the service is down; a submit is then queued instead.
 // Contract follows oan_da_app_services/postman/Grievance (staging da-backend-development).
 
+// DA Services now returns the Grievance Service's payloads as sent (STG-530): list rows, the case (timeline envelope)
+// and the options use the service's own field names. The readers below accept those and the older DA-shaped ones, and
+// hand the screens the shapes below.
+type Raw = Record<string, unknown>;
+const rawObj = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
+const text = (...values: unknown[]): string | null => {
+  for (const v of values) if (typeof v === "string" && v.trim()) return v;
+  return null;
+};
+const numberOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
 // --- GET /grievances/options (raise form dropdowns) -------------------------
+
+/** A grievance type choice: `value` is submitted (as grievance_type), `label` is shown. */
+export interface GrievanceTypeOption {
+  value: string;
+  label: string;
+  /** The category it belongs to, when the service says. */
+  category?: string;
+}
 
 /** A category choice: `value` is submitted (as service_category), `label` is shown. */
 export interface GrievanceCategoryOption {
   value: string;
   label: string;
   /** Grievance types for this category; the form offers these as the grievance_type. */
-  subcategories: string[];
+  subcategories: GrievanceTypeOption[];
 }
 
 /** A status choice from /options: `status` is the code, `label` is shown. */
@@ -24,11 +43,14 @@ export interface GrievanceStatusOption {
 
 export interface GrievanceOptions {
   categories: GrievanceCategoryOption[];
-  /** Flat grievance-type list (type names); used when the chosen category carries no subcategories. */
-  grievanceTypes: string[];
+  /** Flat grievance-type list; used when the chosen category carries no subcategories (narrowed to it when the
+   * types name their category). */
+  grievanceTypes: GrievanceTypeOption[];
   statuses: GrievanceStatusOption[];
   /** Submitter type names from the service (e.g. "Individual Farmer", "Cooperative"), for the raise form. */
   submitterTypes: string[];
+  /** Fewest characters the service takes for a description, when it says. */
+  minDescriptionLength?: number;
 }
 
 /** Read a list of strings/objects into a name list, trying the given keys in order. */
@@ -48,15 +70,35 @@ function toNameList(list: unknown, keys: string[]): string[] {
     .filter(Boolean);
 }
 
+/** Grievance types as {value, label}: the service's {value, label, code}, or older {type_name} rows and plain names. */
+function toTypeOptions(list: unknown): GrievanceTypeOption[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((t): GrievanceTypeOption | null => {
+      if (typeof t === "string") return t ? { value: t, label: t } : null;
+      const r = rawObj(t);
+      const value = text(r.value, r.type_name, r.label, r.code);
+      if (!value) return null;
+      return { value, label: text(r.label, r.type_name, r.value) ?? value, ...(text(r.service_category) ? { category: text(r.service_category)! } : {}) };
+    })
+    .filter((t): t is GrievanceTypeOption => !!t);
+}
+
 export async function fetchGrievanceOptions(): Promise<GrievanceOptions> {
-  const raw = (await authRequest<{ data: { categories?: unknown; grievance_types?: unknown; statuses?: unknown; submitter_types?: unknown } }>("/da-services/grievances/options")).data;
-  const categories: GrievanceCategoryOption[] = Array.isArray(raw.categories)
-    ? raw.categories.map((c: { value?: string; label?: string; subcategories?: unknown }) => ({
-        value: String(c.value ?? ""),
-        label: String(c.label ?? c.value ?? ""),
-        subcategories: toNameList(c.subcategories, ["type_name", "label", "value"]),
-      }))
-    : [];
+  const raw = rawObj((await authRequest<{ data: unknown }>("/da-services/grievances/options")).data);
+  // Categories: the service's service_categories {category_name, code, sort_order} in sort order, or the older
+  // categories {value, label, subcategories}. The value is the category name: grievance types name their category by
+  // it (service_category), and the create body sends it.
+  const categoryList: unknown[] = Array.isArray(raw.service_categories) ? raw.service_categories : Array.isArray(raw.categories) ? raw.categories : [];
+  const categories: GrievanceCategoryOption[] = categoryList
+    .map((c, i) => {
+      const r = rawObj(c);
+      const value = text(r.category_name, r.value, r.name, r.label) ?? "";
+      return { value, label: text(r.label, r.category_name, r.value, r.name) ?? value, subcategories: toTypeOptions(r.subcategories), order: numberOf(r.sort_order) ?? i };
+    })
+    .filter((c) => c.value)
+    .sort((a, b) => a.order - b.order)
+    .map((c) => ({ value: c.value, label: c.label, subcategories: c.subcategories }));
   const statuses: GrievanceStatusOption[] = Array.isArray(raw.statuses)
     ? raw.statuses
         .map((s: { status?: string; label?: string } | string) =>
@@ -66,9 +108,9 @@ export async function fetchGrievanceOptions(): Promise<GrievanceOptions> {
     : [];
   return {
     categories,
-    // grievance_types are {grievance_type_id, service_category, type_name}; keep the type names.
-    grievanceTypes: toNameList(raw.grievance_types, ["type_name", "label", "value"]),
+    grievanceTypes: toTypeOptions(raw.grievance_types),
     statuses,
+    minDescriptionLength: numberOf(raw.min_description_length) ?? undefined,
     // submitter_types are {code, type_name}; the create body sends the type name.
     submitterTypes: toNameList(raw.submitter_types, ["type_name", "label"]),
   };
@@ -129,6 +171,25 @@ export interface ListGrievancesParams {
   search?: string;
 }
 
+/** One list row as the table reads it, from the service's row ({ticket_number, service_category, grievance_type_name,
+ * submitter_name, creation, administrative_unit / administrative_hierarchy, farmer_id …}) or the older DA row. */
+export function toApiGrievance(row: unknown): ApiGrievance {
+  const r = rawObj(row);
+  const place = rawObj(r.administrative_hierarchy);
+  return {
+    ticket_number: text(r.ticket_number, r.ticket_id) ?? "",
+    ...(text(r.ticket_id) ? { ticket_id: text(r.ticket_id)! } : {}),
+    status: text(r.status) ?? "",
+    category: text(r.category, r.service_category) ?? "",
+    subject: text(r.subject, r.grievance_type_name, r.description, r.grievance_type) ?? "",
+    complainant_name: text(r.complainant_name, r.submitter_name, rawObj(r.submitter).name) ?? undefined,
+    created_at: text(r.created_at, r.creation),
+    updated_at: text(r.updated_at, r.modified),
+    location: text(r.location, r.administrative_unit, place.kebele, place.woreda),
+    farmer_id: text(r.farmer_id, rawObj(r.submitter).farmer_id),
+  };
+}
+
 export async function listGrievances(params: ListGrievancesParams = {}): Promise<{ items: ApiGrievance[]; total: number }> {
   const { page = 1, pageSize = 20, status, category, location, fromDate, toDate, search } = params;
   // Newest first, asked of the API so each page holds the newest tickets. DA Services already lists the Grievance
@@ -137,8 +198,12 @@ export async function listGrievances(params: ListGrievancesParams = {}): Promise
   // Sent only when set, matching the collection's pre-request script.
   const optional: Record<string, string | undefined> = { status, category, location, from_date: fromDate, to_date: toDate, search };
   for (const [key, value] of Object.entries(optional)) if (value) query.set(key, value);
-  const res = await authRequest<{ data: ApiGrievance[]; meta: { total: number } }>(`/da-services/grievances?${query}`);
-  return { items: res.data, total: res.meta?.total ?? res.data.length };
+  // The service's {items, pagination: {total_count}}, or an older plain array with meta.total.
+  const res = await authRequest<{ data: unknown; meta?: { total?: number } }>(`/da-services/grievances?${query}`);
+  const data = rawObj(res.data);
+  const rows: unknown[] = Array.isArray(res.data) ? res.data : Array.isArray(data.items) ? data.items : [];
+  const total = numberOf(rawObj(data.pagination).total_count) ?? res.meta?.total ?? rows.length;
+  return { items: rows.map(toApiGrievance), total };
 }
 
 // --- GET /grievances/{ticket_id} --------------------------------------------
@@ -171,8 +236,40 @@ export interface ApiGrievanceDetail {
   timeline?: ApiGrievanceEvent[];
 }
 
+/** The case as the detail view reads it, from the service's timeline envelope ({description, service_category,
+ * grievance_type_name, submitter {name, submitter_type}, sla {sla_due_date}, timeline …}) or the older DA detail. */
+export function toApiGrievanceDetail(detail: unknown): ApiGrievanceDetail {
+  const r = rawObj(detail);
+  const submitter = rawObj(r.submitter);
+  const sla = rawObj(r.sla);
+  const place = rawObj(r.administrative_hierarchy);
+  const timeline = toEvents(r.timeline);
+  return {
+    ticket_number: text(r.ticket_number, r.ticket_id) ?? "",
+    ...(text(r.ticket_id) ? { ticket_id: text(r.ticket_id)! } : {}),
+    status: text(r.status) ?? "",
+    subject: text(r.subject, r.grievance_type_name, r.grievance_type) ?? "",
+    description: text(r.description) ?? "",
+    category: text(r.category, r.service_category) ?? "",
+    subcategory: text(r.subcategory, r.grievance_type_name, r.grievance_type),
+    complainant_name: text(r.complainant_name, submitter.name, r.submitter_name) ?? "",
+    complainant_role: text(r.complainant_role, submitter.submitter_type, r.submitter_type) ?? "",
+    complainant_id: text(r.complainant_id, submitter.farmer_id, r.farmer_id) ?? "",
+    region: text(r.region, place.region),
+    woreda: text(r.woreda, place.woreda),
+    assigned_to: text(r.assigned_to, r.assigned_officer),
+    resolution: text(r.resolution),
+    resolved_at: text(r.resolved_at),
+    sla_due_date: text(r.sla_due_date, sla.sla_due_date),
+    sla_consumed_percent: numberOf(r.sla_consumed_percent) ?? numberOf(sla.sla_consumed_percent),
+    created_at: text(r.created_at, r.creation) ?? timeline[0]?.timestamp ?? null,
+    updated_at: text(r.updated_at, r.modified),
+    timeline,
+  };
+}
+
 export async function fetchGrievance(ticketId: string): Promise<ApiGrievanceDetail> {
-  return (await authRequest<{ data: ApiGrievanceDetail }>(`/da-services/grievances/${encodeURIComponent(ticketId)}`)).data;
+  return toApiGrievanceDetail((await authRequest<{ data: unknown }>(`/da-services/grievances/${encodeURIComponent(ticketId)}`)).data);
 }
 
 /** One entry of GET /grievances/{ticket_id}/timeline. */
@@ -184,8 +281,25 @@ export interface ApiGrievanceEvent {
   detail: string;
 }
 
+/** Timeline entries from the service's {entry_type, body, author_name / author_role, created_on} or the older
+ * {timestamp, action, actor, detail}. */
+function toEvents(list: unknown): ApiGrievanceEvent[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((e) => {
+    const r = rawObj(e);
+    return {
+      timestamp: text(r.timestamp, r.created_on, r.creation) ?? "",
+      action: text(r.action, r.entry_type) ?? "",
+      actor: text(r.actor, r.author_name, r.author_role) ?? "",
+      detail: text(r.detail, r.body) ?? "",
+    };
+  });
+}
+
+/** GET /grievances/{ticket}/timeline: the service's {ticket_number, timeline: […]} or an older plain list. */
 export async function fetchGrievanceTimeline(ticketId: string): Promise<ApiGrievanceEvent[]> {
-  return (await authRequest<{ data: ApiGrievanceEvent[] }>(`/da-services/grievances/${encodeURIComponent(ticketId)}/timeline`)).data;
+  const data = (await authRequest<{ data: unknown }>(`/da-services/grievances/${encodeURIComponent(ticketId)}/timeline`)).data;
+  return toEvents(Array.isArray(data) ? data : rawObj(data).timeline);
 }
 
 // --- POST /grievances (create) ----------------------------------------------
@@ -227,8 +341,38 @@ export interface SubmitGrievanceResult {
   message?: string | null;
 }
 
-export async function submitGrievance(body: SubmitGrievanceRequest): Promise<SubmitGrievanceResult> {
-  const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body })).data || {};
+/** Sent as the description when the submitter recorded a voice note instead of typing one. */
+/** The Grievance Service's own form sends the same text for a grievance told in a voice recording. */
+export const VOICE_NOTE_DESCRIPTION = "Voice grievance - please listen to the attached audio recording.";
+
+/** Whether `file` is a voice note (MP3, the only audio type the Grievance Service accepts). */
+export const isVoiceNote = (file: File) => /\.mp3$/i.test(file.name) || file.type === "audio/mpeg";
+
+/**
+ * The description to send. With a voice note attached the description is optional on the form, but the Grievance
+ * Service still asks for `min` characters, so a short or empty one is completed with a line pointing to the voice note.
+ */
+export function grievanceDescription(text: string, hasVoiceNote: boolean, min: number): string {
+  const typed = text.trim();
+  if (!hasVoiceNote || typed.length >= min) return typed;
+  return typed ? `${typed}. ${VOICE_NOTE_DESCRIPTION}` : VOICE_NOTE_DESCRIPTION;
+}
+
+/**
+ * POST /grievances: JSON, or multipart with the same fields plus `files` when evidence is attached (JPG, PNG, PDF, MP3
+ * voice notes). The backend needs `client_op_id` with files so a retry does not file a second ticket.
+ */
+export async function submitGrievance(body: SubmitGrievanceRequest, files: readonly File[] = []): Promise<SubmitGrievanceResult> {
+  let payload: SubmitGrievanceRequest | FormData = body;
+  if (files.length) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ ...body, client_op_id: body.client_op_id || newClientOpId() })) {
+      if (value !== undefined && value !== null) form.append(key, String(value));
+    }
+    for (const f of files) form.append("files", f, f.name);
+    payload = form;
+  }
+  const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body: payload })).data || {};
   return {
     ticket_id: data.ticket_id ?? data.ticket_number ?? null,
     ticket_number: data.ticket_number ?? data.ticket_id ?? null,

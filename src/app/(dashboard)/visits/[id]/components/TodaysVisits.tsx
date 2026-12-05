@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
 import { cn } from "@/lib/utils";
-import { canLogOutcome, canStartVisit, isGatheringOnPlanner, isOnPlanner, toTodaysGathering, toTodaysVisit, toVisitRecord, type VisitRecord } from "@/features/visits";
+import { canLogOutcome, canStartVisit, isGatheringOnPlanner, isOnPlanner, isOwnVisit, toTodaysGathering, toTodaysVisit, toVisitRecord, type VisitRecord } from "@/features/visits";
 import { ARRIVAL_STYLES } from "./arrivalStyles";
 import { longDate, todayIso, TODAY } from "./calendar";
 import { CompleteGatheringButton, GatheringTag, type GatheringActions } from "./CompleteGatheringButton";
@@ -15,6 +15,8 @@ import { VisitLocationsButton } from "./VisitLocationsButton";
 
 interface TodaysVisitsProps {
   daId?: string;
+  /** Only this user's visits (a DA's own), by any of their login ids; a visit with no user stays. */
+  onlyUsers?: readonly string[];
   reload: number;
   canAct: (visit: VisitRecord) => boolean;
   /** Start shows only for a signed-in Development Agent. */
@@ -24,8 +26,9 @@ interface TodaysVisitsProps {
   gatherings: GatheringActions;
 }
 
-export function TodaysVisits({ daId, reload, canAct, canStart, onStart, onLogOutcome, gatherings }: TodaysVisitsProps) {
-  const { items, error, loading: visitsLoading } = usePlannerVisits({ date: todayIso, da_id: daId }, reload);
+export function TodaysVisits({ daId, onlyUsers, reload, canAct, canStart, onStart, onLogOutcome, gatherings }: TodaysVisitsProps) {
+  const { items: read, error, loading: visitsLoading } = usePlannerVisits({ date: todayIso, da_id: daId }, reload);
+  const items = onlyUsers ? read.filter((v) => isOwnVisit(v.user, onlyUsers)) : read;
   const { items: gatheringRows, error: gatheringsError, loading: gatheringsLoading } = usePlannerGatherings({ date: todayIso, da_id: daId }, reload);
   const loading = visitsLoading || gatheringsLoading;
   const today = items.filter(isOnPlanner);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
@@ -12,8 +12,9 @@ import { Select } from "@/components/ui/Select";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useScrollOverflow } from "@/components/ui/useScrollOverflow";
+import { SegmentTabs } from "@/components/ui/SegmentTabs";
 import {
-  KB_LANGUAGES,
   KB_STATUSES,
   KB_STATUS_TONE,
   canManageKbCategories,
@@ -120,6 +121,9 @@ export function KnowledgeHub() {
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
   /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
   const [categories, setCategories] = useState<KbCategoryOption[]>([]);
+  // The category tab strip and its Previous / Next arrows (shown only while some tabs are out of view).
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabsScroll = useScrollOverflow(tabsRef, categories.length);
   // Bumped after a category is added, so the tabs read the list again.
   const [categoriesVersion, setCategoriesVersion] = useState(0);
   useEffect(() => {
@@ -186,13 +190,30 @@ export function KnowledgeHub() {
     <>
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
       {actionError && <Banner tone="error" onDismiss={() => setActionError(null)}>{actionError}</Banner>}
+      {/* Articles and YouTube videos are separate lists, each with its own create button. */}
+      <SegmentTabs<"articles" | "videos">
+        label="Content type"
+        className="rounded-xl"
+        active={isYoutube ? "videos" : "articles"}
+        onChange={(k) => setIsYoutube(k === "videos")}
+        tabs={[
+          { key: "articles", label: "Articles", icon: <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" /></svg> },
+          { key: "videos", label: "YouTube Videos", icon: <svg className="h-4 w-5" viewBox="0 0 28 20" fill="none" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#FF0000" /><polygon points="11,5 19,10 11,15" fill="#FFFFFF" /></svg> },
+        ]}
+      />
       <Card className="overflow-hidden p-0 shadow-card">
-        {/* Category tabs: clean horizontal scroll on mobile with no visible scrollbar track */}
+        {/* Category tabs: one scrolling row; Previous / Next arrows show when the categories do not all fit, so every
+            category can be reached with a mouse too. */}
         <div className="border-b border-line">
+          <div className="flex items-stretch border-b border-line bg-white">
+          {tabsScroll.canPrev && (
+            <TabScrollButton dir={-1} onClick={() => tabsScroll.scrollByPage(-1)} />
+          )}
           <div
+            ref={tabsRef}
             role="tablist"
             aria-label="Category"
-            className="flex items-center overflow-x-auto no-scrollbar scroll-smooth border-b border-line bg-white"
+            className="flex min-w-0 flex-1 items-center overflow-x-auto no-scrollbar scroll-smooth"
           >
             {[{ id: "", label: "All" }, ...categories].map((c) => {
               // The tab sends the category_id to the list calls and shows the label.
@@ -215,6 +236,10 @@ export function KnowledgeHub() {
                 </button>
               );
             })}
+          </div>
+          {tabsScroll.canNext && (
+            <TabScrollButton dir={1} onClick={() => tabsScroll.scrollByPage(1)} />
+          )}
           </div>
 
           {/* Responsive search & action toolbar */}
@@ -284,34 +309,6 @@ export function KnowledgeHub() {
                 </Select>
               )}
 
-              {/* YouTube toggle button */}
-              <Button
-                type="button"
-                variant={isYoutube ? "brand" : "brandOutline"}
-                size="sm"
-                className={cn(
-                  "h-9 gap-2 px-3 sm:px-3.5 text-[12.5px] sm:text-[13px] font-semibold shrink-0 transition-colors",
-                  isYoutube
-                    ? "border-transparent bg-[#FF0000] text-white hover:bg-[#CC0000]"
-                    : "border-[#FF0000] text-[#FF0000] hover:bg-red-50",
-                )}
-                aria-pressed={isYoutube}
-                onClick={() => setIsYoutube((v) => !v)}
-              >
-                {isYoutube ? (
-                  <svg className="h-4 w-5 shrink-0" viewBox="0 0 28 20" fill="none" aria-hidden="true">
-                    <rect width="28" height="20" rx="5" fill="#FFFFFF" />
-                    <polygon points="11,5 19,10 11,15" fill="#FF0000" />
-                  </svg>
-                ) : (
-                  <svg className="h-4 w-5 shrink-0" viewBox="0 0 28 20" fill="none" aria-hidden="true">
-                    <rect width="28" height="20" rx="5" fill="#FF0000" />
-                    <polygon points="11,5 19,10 11,15" fill="#FFFFFF" />
-                  </svg>
-                )}
-                <span>YouTube</span>
-              </Button>
-
               {/* Create Category: Communications Officer and Admin */}
               {canAddCategory && (
                 <Button
@@ -320,6 +317,7 @@ export function KnowledgeHub() {
                   size="sm"
                   className="h-9 gap-1.5 px-3 sm:px-3.5 text-[12.5px] sm:text-[13px] shrink-0"
                   onClick={() => setCategoriesOpen(true)}
+                  title="Categories are shared by articles and YouTube videos"
                 >
                   <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" />
@@ -328,7 +326,7 @@ export function KnowledgeHub() {
                 </Button>
               )}
 
-              {/* Create Template */}
+              {/* Create the item of the open tab: an article, or a YouTube video */}
               {canCreate && (
                 <Button
                   type="button"
@@ -340,7 +338,7 @@ export function KnowledgeHub() {
                   <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" />
                   </svg>
-                  Create Template
+                  {isYoutube ? "Add YouTube Video" : "Create Article"}
                 </Button>
               )}
             </div>
@@ -362,7 +360,7 @@ export function KnowledgeHub() {
           visibleVideos.length === 0 ? (
             <EmptyState
               title="No videos yet"
-              hint={query ? "Try another search term." : canCreate ? "Use Create Template to link a YouTube video." : "Videos published for your area will appear here."}
+              hint={query ? "Try another search term." : canCreate ? "Use Add YouTube Video to link the first video." : "Videos published for your area will appear here."}
             />
           ) : viewMode === "grid" ? (
             /* Video Cards Grid */
@@ -491,7 +489,7 @@ export function KnowledgeHub() {
         ) : visibleArticles.length === 0 ? (
           <EmptyState
             title="No articles yet"
-            hint={query || category ? "Try another category or search term." : canCreate ? "Use Create Template to write the first article." : "Articles published for your area will appear here."}
+            hint={query || category ? "Try another category or search term." : canCreate ? "Use Create Article to write the first article." : "Articles published for your area will appear here."}
           />
         ) : viewMode === "grid" ? (
           /* Article Cards Grid with Visual Balance and Uniform Heights */
@@ -503,16 +501,15 @@ export function KnowledgeHub() {
                 className="group flex flex-col rounded-2xl border border-line bg-white p-4 sm:p-5 shadow-xs transition-all duration-200 hover:border-brand-green/40 hover:shadow-md hover:-translate-y-0.5"
               >
                 {/* Top Badges */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <CategoryTag label={categoryLabel(a.category)} />
-                    {canCreate && a.status !== "Published" && (
-                      <Pill tone={KB_STATUS_TONE[a.status]} className="text-[12px] px-2.5 py-0.5">{a.status}</Pill>
-                    )}
                   </div>
-                  <span className="inline-flex items-center rounded-md border border-line-soft bg-surface/70 px-2 py-0.5 text-[11.5px] font-medium text-slate-500">
-                    {a.languages?.includes(KB_LANGUAGES.am) ? "EN · አማ" : "EN"}
-                  </span>
+                  {/* Every status for the officers who publish, Published included, at the right end, so a published
+                      article that has not gone out by SMS yet reads as such next to the "0 SMS sent" below. */}
+                  {canCreate && (
+                    <Pill tone={KB_STATUS_TONE[a.status]} className="shrink-0 text-[12px] px-2.5 py-0.5">{a.status}</Pill>
+                  )}
                 </div>
 
                 {/* Title: exactly 2 lines height (44px) so all cards start summary at the same level */}
@@ -531,7 +528,7 @@ export function KnowledgeHub() {
                   {a.summary || "No summary provided for this article."}
                 </p>
 
-                {/* Footer: Calendar/Date on left, Sends count on right */}
+                {/* Footer: Calendar/Date on left, the SMS sends count on right (grey while none were sent) */}
                 <div className="mt-4 flex items-center justify-between border-t border-line-soft pt-3.5 text-[12.5px] text-muted">
                   <div className="flex items-center gap-1.5 min-w-0 truncate text-slate-500">
                     <svg className="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -545,9 +542,7 @@ export function KnowledgeHub() {
                       <span className="whitespace-nowrap">{kbDate(a.published_on)}</span>
                     </span>
                   </div>
-                  <span className="shrink-0 whitespace-nowrap rounded-full border border-brand-border/60 bg-brand-mint px-2.5 py-0.5 text-[12px] font-semibold text-brand-green">
-                    {a.send_count ?? 0} sends
-                  </span>
+                  <SmsSentBadge count={a.send_count ?? 0} />
                 </div>
               </Link>
             ))}
@@ -561,9 +556,8 @@ export function KnowledgeHub() {
                   <th className="w-16 px-4 py-3 text-center">S.No.</th>
                   <th className="px-4 py-3">Article</th>
                   <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Languages</th>
                   <th className="px-4 py-3">Published on</th>
-                  <th className="px-4 py-3">Sends</th>
+                  <th className="px-4 py-3">SMS sent</th>
                   {canCreate && <th className="px-4 py-3">Status</th>}
                   <th className="px-4 py-3 text-center">Actions</th>
                 </tr>
@@ -593,14 +587,11 @@ export function KnowledgeHub() {
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <CategoryTag label={categoryLabel(a.category)} />
                       </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap text-[13px] text-ink-soft">
-                        {a.languages?.includes(KB_LANGUAGES.am) ? "EN · አማ" : "EN"}
-                      </td>
                       <td className="px-4 py-3.5 whitespace-nowrap text-[13px] text-slate-600">
                         {kbDate(a.published_on)}
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="font-semibold text-brand-green text-[13px]">{a.send_count ?? 0}</span>
+                        <SmsSentBadge count={a.send_count ?? 0} />
                       </td>
                       {canCreate && (
                         <td className="px-4 py-3.5 whitespace-nowrap">
@@ -726,5 +717,40 @@ function VideoCard({ video: v, categoryLabel, showStatus, onEdit, onArchive }: {
         </div>
       </div>
     </article>
+  );
+}
+
+/** How many times the article went out by SMS (send_count): green once sent, grey while it has not been sent. */
+function SmsSentBadge({ count }: { count: number }) {
+  return (
+    <span
+      className={
+        count > 0
+          ? "shrink-0 whitespace-nowrap rounded-full border border-brand-border/60 bg-brand-mint px-2.5 py-0.5 text-[12px] font-semibold text-brand-green"
+          : "shrink-0 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-[12px] font-semibold text-slate-500"
+      }
+    >
+      {count.toLocaleString()} SMS sent
+    </span>
+  );
+}
+
+/** Previous / Next arrow at an end of the category tab strip; scrolls it about one visible width. */
+function TabScrollButton({ dir, onClick }: { dir: -1 | 1; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={dir < 0 ? "Previous categories" : "Next categories"}
+      title={dir < 0 ? "Previous" : "Next"}
+      className={cn(
+        "flex w-10 shrink-0 items-center justify-center bg-white text-slate-500 transition-colors hover:bg-surface hover:text-brand-green focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-green/40",
+        dir < 0 ? "border-r border-line shadow-[4px_0_8px_-6px_rgba(0,0,0,0.18)]" : "border-l border-line shadow-[-4px_0_8px_-6px_rgba(0,0,0,0.18)]",
+      )}
+    >
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={dir < 0 ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
+      </svg>
+    </button>
   );
 }

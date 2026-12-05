@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
 import { formatGrievanceTime } from "../api";
-import { evidenceScanLabel, isEvidenceViewable, listGrievanceEvidence, MAX_EVIDENCE_FILES, openGrievanceEvidence, type GrievanceAttachment } from "../evidence";
+import { evidenceScanLabel, isEvidenceViewable, isVoiceAttachment, listGrievanceEvidence, MAX_EVIDENCE_FILES, openGrievanceEvidence, type GrievanceAttachment } from "../evidence";
 
 const formatFileSize = (bytes: number | null) => (bytes == null ? "" : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
 
@@ -62,7 +62,8 @@ export function GrievanceEvidenceList({ ticketId }: { ticketId: string }) {
   };
 
   const state = loaded && loaded.ticketId === ticketId ? loaded : null;
-  const items = state?.items ?? [];
+  // Voice recordings play under the description (GrievanceVoiceNotes), so they are not listed again here.
+  const items = (state?.items ?? []).filter((a) => !isVoiceAttachment(a));
 
   return (
     <section aria-labelledby="grievance-evidence-title" className="flex flex-col gap-3">
