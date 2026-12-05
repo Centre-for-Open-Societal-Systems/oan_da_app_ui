@@ -10,19 +10,15 @@ pipeline {
         AWS_REGION      = 'ap-south-1'
         AWS_ACCOUNT_ID  = '379220350808'
         IMAGE_REGISTRY  = '379220350808.dkr.ecr.ap-south-1.amazonaws.com'
-        IMAGE_NAME      = 'da-registry-frontend'   // must exist as an ECR repository first
-        // develop is also installed on the oan_dev k3s node (stage "develop → oan_dev (helm)"), from the same
-        // image pushed again under this repository with the tag <package.json version>-develop.<build>.
+        // develop is installed on the services-development (oan_dev) k3s node, i-09ad0ea954f499105
+        // (stage "develop → oan_dev (helm)"), from the image pushed here with the tag <package.json version>-develop.<build>.
+        // The old DA node (65.0.132.192) is no longer used by this pipeline.
         ECR_REPO        = 'eoan/oan-da-app-ui/da-app-ui'
         // oan_dev's private address: APISIX binds its ports 80/443, the oan_dev verify calls it from the VPN agent.
         OAN_DEV_EDGE_IP = '10.0.1.131'
-        IMAGE_REPO      = "${IMAGE_REGISTRY}/${IMAGE_NAME}"
-        // The DA cluster node (different from the grievance node). Jenkins SSHes in and runs helm there.
-        // develop only: staging no longer deploys here, it goes to the QA cluster (stage "staging → QA cluster (helm)").
-        DA_NODE         = '65.0.132.192'
-        HELM_RELEASE    = 'registry-frontend'
-        CHART_DIR       = '/home/ubuntu/da/helm/charts/da-app'
-        // develop -> DA node namespace develop, image tag develop-<build>-<sha>.
+        // Default backend baked into the image. The Helm values set API_BASE_URL per environment at runtime
+        // (helm/environments/<env>/oan-da-app-ui.yaml), which overrides this.
+        API_BASE_URL    = 'https://da-services.development.oanstaging.com'
         // staging builds nothing: it promotes what develop built from the same source tree to the QA cluster
         // (13.127.77.101, https://da-app.qa.oanstaging.com), as oan_grievance_ui.
         QA_VERIFY_URL   = 'https://da-app.qa.oanstaging.com/login'
@@ -34,23 +30,19 @@ pipeline {
             steps {
                 checkout scm
                 script {
-                    // The DA node target (develop only; PR builds run checkout + install/test).
-                    env.TARGET_ENV    = 'develop'
-                    env.K8S_NAMESPACE = 'develop'
-                    env.VERIFY_URL    = 'https://da-registry-development.oanstaging.com/login'
-                    env.API_BASE_URL  = 'http://da-backend-development.oanstaging.com/api'
-
-                    def sha = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
-                    env.IMAGE_TAG_BUILD = "${env.TARGET_ENV}-${env.BUILD_NUMBER}-${sha}"
-                    env.FULL_IMAGE      = "${env.IMAGE_REPO}:${env.IMAGE_TAG_BUILD}"
                     // The Helm chart version, also the image tag in eoan/oan-da-app-ui/da-app-ui (ci/package_chart.py version):
-                    //   develop <package.json version>-develop.<build>, pushed by "Push image (helm)";
+                    //   develop <package.json version>-develop.<build>, built and pushed by "Build image" / "Push image";
                     //   staging <package.json version>-staging.<build>: the develop image of the same source tree, tagged
                     //   again by "Package chart" (promote). Nothing is rebuilt for the QA cluster.
+                    // Other branches (PRs) run checkout + install/test only.
+                    env.HELM_IMAGE = ''
                     if (env.BRANCH_NAME == 'develop' || env.BRANCH_NAME == 'staging') {
                         env.IMMUTABLE_TAG = sh(returnStdout: true, script: 'python3 ci/package_chart.py version').trim()
                     }
-                    echo "Branch ${env.BRANCH_NAME} -> namespace ${env.K8S_NAMESPACE}, image ${env.FULL_IMAGE}"
+                    if (env.BRANCH_NAME == 'develop') {
+                        env.HELM_IMAGE = "${env.IMAGE_REGISTRY}/${env.ECR_REPO}:${env.IMMUTABLE_TAG}"
+                    }
+                    echo "Branch ${env.BRANCH_NAME} -> image ${env.HELM_IMAGE ?: '(none)'}"
                 }
             }
         }
@@ -68,20 +60,21 @@ pipeline {
             }
         }
 
+        // Built with Docker on this Jenkins build agent.
         stage('Build image') {
             when { branch 'develop' }
             steps {
-                // API_BASE_URL is baked into the /v1 proxy at build time (see Dockerfile).
+                // API_BASE_URL is the image's default for the /v1 proxy (see Dockerfile); Helm overrides it per env.
                 sh '''
                     docker build --pull \
                         --build-arg API_BASE_URL="$API_BASE_URL" \
-                        -t "$FULL_IMAGE" \
-                        -t "$IMAGE_REPO:$TARGET_ENV" \
+                        -t "$HELM_IMAGE" \
                         .
                 '''
             }
         }
 
+        // services-development pulls from ECR with its own IAM role, so the agent's copy is removed after the push.
         stage('Push image') {
             when { branch 'develop' }
             steps {
@@ -89,104 +82,23 @@ pipeline {
                     $class: 'AmazonWebServicesCredentialsBinding',
                     credentialsId: 'aws-ecr-creds'
                 ]]) {
-                    sh '''
-                        aws ecr get-login-password --region "$AWS_REGION" \
-                            | docker login --username AWS --password-stdin "$IMAGE_REGISTRY"
-                        docker push "$FULL_IMAGE"
-                        docker push "$IMAGE_REPO:$TARGET_ENV"
-                    '''
-                }
-            }
-        }
-
-        stage('Deploy (helm)') {
-            when { branch 'develop' }
-            steps {
-                withCredentials([sshUserPrivateKey(
-                    credentialsId: 'da-node-ssh-key',
-                    keyFileVariable: 'SSH_KEY',
-                    usernameVariable: 'SSH_USER'
-                )]) {
-                    // Same chart and values Ansible uses; --reuse-values keeps env, ingress host and probes
-                    // of the live release and changes only the image and pull secret.
-                    // --rollback-on-failure + --wait: Helm rolls back itself if the pods do not become ready.
-                    sh '''
-ssh -o StrictHostKeyChecking=no -i "$SSH_KEY" "$SSH_USER@$DA_NODE" \
-    bash -s -- "$HELM_RELEASE" "$CHART_DIR" "$K8S_NAMESPACE" "$IMAGE_REPO" "$IMAGE_TAG_BUILD" <<'ENDSSH'
-set -euo pipefail
-RELEASE="$1"; CHART="$2"; NS="$3"; REPO="$4"; TAG="$5"
-export PATH="$PATH:/usr/local/bin:/snap/bin"
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
-
-# Fail fast on a wrong release/namespace instead of creating a second release
-helm status "$RELEASE" -n "$NS" > /dev/null
-kubectl get secret ecr-regcred -n "$NS" > /dev/null || { echo "secret ecr-regcred missing in $NS (pull-secret CronJob not set up?)"; exit 1; }
-
-echo "Deploying $REPO:$TAG to release $RELEASE ($NS)"
-helm upgrade "$RELEASE" "$CHART" -n "$NS" --reuse-values \
-    --set-string "image.repository=$REPO" \
-    --set-string "image.tag=$TAG" \
-    --set-string "image.pullPolicy=IfNotPresent" \
-    --set "imagePullSecrets[0].name=ecr-regcred" \
-    --rollback-on-failure --wait --timeout 5m
-ENDSSH
-                    '''
-                }
-            }
-        }
-
-        stage('Verify') {
-            when { branch 'develop' }
-            steps {
-                sh '''
-                    for i in $(seq 1 10); do
-                        code=$(curl -skL -o /dev/null -w "%{http_code}" "$VERIFY_URL" || true)
-                        echo "attempt $i: $VERIFY_URL -> $code"
-                        [ "$code" = "200" ] && exit 0
-                        sleep 6
-                    done
-                    echo "da-registry-frontend did not return 200 at $VERIFY_URL"
-                    exit 1
-                '''
-            }
-        }
-
-        // ---- develop -> Helm release `da-app-ui` on the oan_dev k3s node ----
-        // Runs after the DA node deploy above, so a problem here never blocks it. The image built above is
-        // pushed again under eoan/oan-da-app-ui/da-app-ui:<package.json version>-develop.<build>. The chart sets
-        // API_BASE_URL at runtime: the DA services API through APISIX.
-        stage('Push image (helm)') {
-            when { branch 'develop' }
-            steps {
-                withCredentials([[
-                    $class: 'AmazonWebServicesCredentialsBinding',
-                    credentialsId: 'aws-ecr-creds'
-                ]]) {
-                    script {
-                        // <package.json version>-develop.<build>, which is also the chart version
-                        env.IMMUTABLE_TAG = sh(returnStdout: true, script: 'python3 ci/package_chart.py version').trim()
-                    }
                     sh '''#!/usr/bin/env bash
                         set -euo pipefail
-                        IMAGE_URI="${IMAGE_REGISTRY}/${ECR_REPO}"
-
-                        aws ecr get-login-password --region "$AWS_REGION" \
-                            | docker login --username AWS --password-stdin "$IMAGE_REGISTRY"
-
                         # ECR does not create a repository on push.
                         aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$ECR_REPO" >/dev/null 2>&1 \
                             || aws ecr create-repository --region "$AWS_REGION" --repository-name "$ECR_REPO" >/dev/null
 
-                        docker tag "$FULL_IMAGE" "${IMAGE_URI}:${IMMUTABLE_TAG}"
-                        docker push "${IMAGE_URI}:${IMMUTABLE_TAG}"
-                        docker rmi "${IMAGE_URI}:${IMMUTABLE_TAG}" || true
-                        echo "Pushed ${IMAGE_URI}:${IMMUTABLE_TAG}"
+                        aws ecr get-login-password --region "$AWS_REGION" \
+                            | docker login --username AWS --password-stdin "$IMAGE_REGISTRY"
+                        trap 'docker logout "$IMAGE_REGISTRY" > /dev/null; docker rmi "$HELM_IMAGE" > /dev/null 2>&1 || true' EXIT
+                        docker push "$HELM_IMAGE"
+                        echo "Pushed $HELM_IMAGE"
                     '''
                 }
             }
         }
 
-        // Flow (develop): Push image (helm) -> Package chart -> deploy -> Publish chart.
+        // Flow (develop): Build image -> Push image -> Package chart -> deploy (services-development) -> Publish chart.
         // helm/oan-da-app-ui is zipped with this build's image before the deploy; the deploy installs
         // that archive, and the same archive is published to oan-helm afterwards.
         // staging: `promote` instead of `package` (as oan_a2c and oan_da_app_services): the chart develop built from this
@@ -253,7 +165,7 @@ ENDSSH
         }
 
         // ---- staging -> Helm release `da-app-ui` on the QA cluster (qa.oanstaging.com), as oan_grievance_ui ----
-        // The only staging deploy (the DA node 65.0.132.192 is develop only). Installs the promoted
+        // The only staging deploy. Installs the promoted
         // archive with helm/environments/staging; the kubeconfig is the jenkins-qa-deployer ServiceAccount
         // (oan-helm docs/qa-cluster.md), whose oan-cluster-access lists namespace da-app.
         stage('staging → QA cluster (helm)') {
@@ -308,7 +220,7 @@ ENDSSH
                 if (env.BRANCH_NAME == 'staging') {
                     echo "da-app-ui staging (QA cluster) deploy failed. Check the stage logs above; 'helm history da-app-ui -n da-app' on QA shows whether Helm rolled back."
                 } else {
-                    echo "da-registry-frontend ${env.BRANCH_NAME} deploy failed (namespace ${env.K8S_NAMESPACE}). Check the stage logs above; 'helm history ${env.HELM_RELEASE} -n ${env.K8S_NAMESPACE}' shows whether Helm rolled back."
+                    echo "da-app-ui ${env.BRANCH_NAME} build failed. Check the stage logs above; 'helm history da-app-ui -n da-app' on services-development (oan_dev) shows the release state."
                 }
             }
         }
