@@ -28,6 +28,9 @@ interface ApprovalQueueProps {
   canDecide: boolean;
   onApprove: (ids: string[]) => void;
   onReject: (ids: string[]) => void;
+  /** Administrator only: list the decided requests too. Left out, the switch is not shown. */
+  showDecided?: boolean;
+  onShowDecidedChange?: (value: boolean) => void;
 }
 
 // Queue: bulk actions, kind tabs, Woreda filter and the request list.
@@ -49,6 +52,8 @@ export function ApprovalQueue({
   canDecide,
   onApprove,
   onReject,
+  showDecided,
+  onShowDecidedChange,
 }: ApprovalQueueProps) {
   const ids = checkedInView.map((r) => r.id);
   const bulkDisabled = checkedInView.length === 0 || !canDecide;
@@ -102,7 +107,29 @@ export function ApprovalQueue({
         })}
       </div>
 
-      <div className="px-3 py-3">
+      <div className="flex flex-col gap-2.5 px-3 py-3">
+        {onShowDecidedChange && (
+          <div role="radiogroup" aria-label="Which requests" className="flex rounded-lg bg-slate-100 p-1 text-[13px]">
+            {[
+              { value: false, label: "Pending" },
+              { value: true, label: "All (incl. decided)" },
+            ].map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={!!showDecided === o.value}
+                onClick={() => onShowDecidedChange(o.value)}
+                className={cn(
+                  "flex-1 rounded-md px-3 py-1.5 font-medium transition-colors",
+                  !!showDecided === o.value ? "bg-white text-brand-green shadow-xs font-semibold" : "text-ink-soft hover:text-ink",
+                )}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         <Dropdown
           value={woreda}
           onChange={onWoredaChange}

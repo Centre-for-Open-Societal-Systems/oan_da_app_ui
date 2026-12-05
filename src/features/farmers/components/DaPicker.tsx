@@ -1,7 +1,7 @@
 "use client";
 
-import { listAgents, type ApiAgent } from "@/features/agents";
-import { Dropdown } from "@/components/ui/Dropdown";
+import { isSeparatedAgent, listAgents, type ApiAgent } from "@/features/agents";
+import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { FormField } from "@/components/ui/FormField";
 import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 
@@ -18,12 +18,11 @@ const optionOf = (a: ApiAgent) => ({ value: a.da_id, label: a.full_name || a.da_
 export function DaPicker({ value, onChange }: DaPickerProps) {
   const agents = useLazyOptions(
     "agents",
-    async (search) => (await listAgents({ search: search || undefined, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => a.active_status !== "Separated"),
+    async (search) => (await listAgents({ search: search || undefined, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a)),
     (err) => (err instanceof Error ? err.message : "Could not load the development agents."),
   );
-  const options = agents.items.map(optionOf);
   // The picked DA keeps its label while a search shows others.
-  if (value && !options.some((o) => o.value === value.da_id)) options.unshift(optionOf(value));
+  const options = withPicked(agents.items.map(optionOf), value && optionOf(value));
 
   return (
     <FormField label="Development agent" htmlFor="visit-da" required hint={agents.error ?? "The visit is added to this DA's plan."} hintTone={agents.error ? "error" : "muted"}>

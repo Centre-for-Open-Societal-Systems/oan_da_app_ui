@@ -467,3 +467,6 @@ export function describeAgentError(err: unknown): string {
       return err.message;
   }
 }
+
+/** A separated agent (left the service): not offered for new work. Any case, as the registries send it. */
+export const isSeparatedAgent = (a: { active_status?: string | null }) => /separated/i.test(a.active_status ?? "");

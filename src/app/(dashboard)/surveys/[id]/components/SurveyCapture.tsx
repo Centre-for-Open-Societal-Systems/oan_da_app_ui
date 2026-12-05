@@ -7,7 +7,7 @@ import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
-import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
+import { Dropdown, withPicked, type DropdownOption } from "@/components/ui/Dropdown";
 import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -16,7 +16,7 @@ import { BackLink } from "@/components/ui/BackLink";
 import { cn, localDateTime, todayIso } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { apiFarmerId, describeFarmerError, listFarmers, type ApiFarmer } from "@/features/farmers";
-import { listAgents, type ApiAgent } from "@/features/agents";
+import { listAgents, MY_TEAM_MAX_PAGE, type ApiAgent } from "@/features/agents";
 import {
   RESPONSE_TONE,
   describeSurveyError,
@@ -40,9 +40,7 @@ const farmerOption = (f: ApiFarmer, answered: boolean): DropdownOption => ({
   description: [f.functional_record_id, f.kebele_name].filter(Boolean).join(" · "),
   ...(answered ? { trailing: "answered" } : {}),
 });
-/** The picked option stays in the list while a search shows others. */
-const withPicked = (options: DropdownOption[], picked: DropdownOption | null): DropdownOption[] =>
-  picked && !options.some((o) => o.value === picked.value) ? [picked, ...options] : options;
+
 
 // FR-09d response capture: farmer from the DA's Kebele → consent → the questions one at a time (Previous / Next, or jump
 // to any question by its number) → POST /surveys/{id}/responses.
@@ -107,7 +105,9 @@ export function SurveyCapture({ id }: { id: string }) {
   const agentPick = useLazyOptions(
     `survey-agents:${task?.woreda ?? ""}:${assignedDas?.join(",") ?? ""}`,
     async (search) => {
-      const { agents } = await listAgents({ woreda: task?.woreda ?? undefined, search: search || undefined, limit: LAZY_OPTIONS_LIMIT });
+      // A survey for named DAs: read the Woreda's DAs in one full page before keeping the named ones, so none is missed
+      // by a 50-row page; otherwise the usual first page, and typing searches the rest.
+      const { agents } = await listAgents({ woreda: task?.woreda ?? undefined, search: search || undefined, limit: assignedDas ? MY_TEAM_MAX_PAGE : LAZY_OPTIONS_LIMIT });
       return assignedDas ? agents.filter((a) => assignedDas.includes(a.da_id)) : agents;
     },
     (err) => (err instanceof Error && err.message ? err.message : "Could not load the development agents."),

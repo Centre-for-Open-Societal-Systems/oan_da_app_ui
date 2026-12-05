@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fetchGrievance, formatGrievanceTime } from "../api";
-import { EVIDENCE_EXTENSIONS, EVIDENCE_TYPES_LABEL, listGrievanceEvidence, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_FILES } from "../evidence";
+import { EVIDENCE_EXTENSIONS, EVIDENCE_TYPES_LABEL, listGrievanceEvidence, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_FILES, MAX_EVIDENCE_SIZE_LABEL } from "../evidence";
 import { GrievanceStatusPill } from "./GrievancePills";
 
 export const ACCEPT_ATTR = EVIDENCE_EXTENSIONS.map((e) => `.${e}`).join(",") + ",audio/mpeg";
@@ -26,7 +26,7 @@ export function pickEvidence(current: File[], picked: File[], limit = MAX_EVIDEN
   for (const f of picked) {
     if (!EVIDENCE_EXTENSIONS.includes(extensionOf(f.name))) skipped.push(`${f.name}: file type not allowed (${EVIDENCE_TYPES_LABEL} only)`);
     else if (f.size === 0) skipped.push(`${f.name}: the file is empty`);
-    else if (f.size > MAX_EVIDENCE_BYTES) skipped.push(`${f.name}: larger than 10 MB`);
+    else if (f.size > MAX_EVIDENCE_BYTES) skipped.push(`${f.name}: larger than ${MAX_EVIDENCE_SIZE_LABEL}`);
     else if ([...current, ...added].some((p) => p.name === f.name && p.size === f.size)) skipped.push(`${f.name}: already selected`);
     else if (current.length + added.length >= limit) skipped.push(`${f.name}: limit of ${MAX_EVIDENCE_FILES} documents reached`);
     else added.push(f);
@@ -366,7 +366,7 @@ export function UploadEvidenceModal({ ticketId, onClose, onUpload }: UploadEvide
               </svg>
             </span>
             <span className="text-[14px] font-semibold text-ink">{full ? "Document limit reached" : !target ? "Find a grievance to upload documents" : "Click to browse or drag and drop documents"}</span>
-            <span className="text-[12.5px] text-muted">{EVIDENCE_TYPES_LABEL} · Up to {MAX_EVIDENCE_FILES} documents a grievance · 10 MB per document</span>
+            <span className="text-[12.5px] text-muted">{EVIDENCE_TYPES_LABEL} · Up to {MAX_EVIDENCE_FILES} documents a grievance · {MAX_EVIDENCE_SIZE_LABEL} per document</span>
             <input ref={inputRef} type="file" multiple accept={ACCEPT_ATTR} className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
           </div>
           {noFiles && (
@@ -407,7 +407,7 @@ export function UploadEvidenceModal({ ticketId, onClose, onUpload }: UploadEvide
 
         <p className="text-[12.5px] leading-relaxed text-muted">
           {existing > 0 && `This grievance already has ${plural(existing)}. `}
-          {full ? "You have reached the limit of 10 documents." : `You can add ${remaining} more document${remaining === 1 ? "" : "s"}.`} Each document must be 10 MB or smaller.
+          {full ? `You have reached the limit of ${MAX_EVIDENCE_FILES} documents.` : `You can add ${remaining} more document${remaining === 1 ? "" : "s"}.`} Each document must be {MAX_EVIDENCE_SIZE_LABEL} or smaller.
           <br />
           {target ? `Selected documents will be attached to ${target} on submission.` : "Documents will be attached to the grievance when you submit."}
         </p>

@@ -319,3 +319,12 @@ describe("reschedule, cancel and weekly report", () => {
     expect(canCancel({ physicalStatus: "Physical Visit Complete" })).toBe(false);
   });
 });
+
+describe("isOwnVisit", () => {
+  it("matches the visit's user against any login id without case, and keeps a visit with no user", async () => {
+    const { isOwnVisit } = await import("./api");
+    expect(isOwnVisit("Da.User@Example.com", ["u-1", "da.user@example.com"])).toBe(true);
+    expect(isOwnVisit("other@example.com", ["u-1", "da.user@example.com"])).toBe(false);
+    expect(isOwnVisit(null, ["u-1"])).toBe(true);
+  });
+});

@@ -33,9 +33,9 @@ export async function fetchAuthFile(path: string, fallbackName: string, accept =
     throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
   }
   if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    const message = data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string" ? (data as { message: string }).message : `Could not get the file (${res.status}).`;
-    throw new ApiError(message, res.status);
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const text = (key: string) => (data && typeof data === "object" && typeof data[key] === "string" ? (data[key] as string) : undefined);
+    throw new ApiError(text("message") ?? `Could not get the file (${res.status}).`, res.status, undefined, text("code"));
   }
   // A route that does not know the file option answers with its JSON list (or a gateway with an HTML page). Saving that
   // under the file's name gives a file Excel cannot open, so it is refused here.

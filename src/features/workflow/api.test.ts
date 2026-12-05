@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
 
-import { applyWorkflowAction, applyWorkflowBulk, KEBELE_ASSIGNMENT_DOCTYPE, listWorkflowActions } from "./api";
+import { applyWorkflowAction, applyWorkflowBulk, fetchWorkflowDocument, KEBELE_ASSIGNMENT_DOCTYPE, listWorkflowActions } from "./api";
 
 beforeEach(() => authRequest.mockReset());
 
@@ -15,6 +15,21 @@ describe("approvals inbox", () => {
     authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1, limit: 200, start: 0 } });
     await expect(listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE] })).resolves.toEqual({ items: [row], total: 1 });
     expect(authRequest).toHaveBeenCalledWith("/da-services/approvals?reference_doctype=DA+Kebele+Assignment&limit=200&start=0");
+  });
+
+  it("asks for every status only when told to", async () => {
+    authRequest.mockResolvedValue({ data: [], meta: { total: 0 } });
+    await listWorkflowActions({ status: "all", limit: 10 });
+    expect(authRequest).toHaveBeenLastCalledWith("/da-services/approvals?status=all&limit=10&start=0");
+    await listWorkflowActions({ status: "Open", limit: 10 });
+    expect(authRequest).toHaveBeenLastCalledWith("/da-services/approvals?limit=10&start=0");
+  });
+
+  it("reads one document with its actions and history", async () => {
+    const history = [{ type: "Workflow", content: "Pending Supervisor", by: "da1@iam.internal", by_full_name: "Meseret Bekele", at: "2026-12-04 09:40:00" }];
+    authRequest.mockResolvedValueOnce({ data: { ...doc(1), workflow_state: "Pending Supervisor", actions: ["Approve", "Reject"], document: { name: doc(1).reference_name }, history } });
+    await expect(fetchWorkflowDocument(doc(1))).resolves.toMatchObject({ actions: ["Approve", "Reject"], history });
+    expect(authRequest).toHaveBeenCalledWith("/da-services/approvals/DA%20Kebele%20Assignment/DA-KAS-2026-0000001");
   });
 
   it("approves one document with the remark", async () => {

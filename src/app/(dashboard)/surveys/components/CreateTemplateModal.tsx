@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
@@ -27,6 +27,7 @@ import {
   describeSurveyError,
   getSurveyTemplate,
   newOpId,
+  optionsOf,
   patchSurveyTemplate,
   templateErrors,
   templateInputFrom,
@@ -100,8 +101,12 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
   const agentWoreda = draft.woreda ?? "";
   const agents = agentList?.woreda === agentWoreda ? agentList.rows ?? null : null;
   const agentsError = agentList?.woreda === agentWoreda ? agentList.error ?? null : null;
+  // The DA list comes from the DA Registry, so the options cannot be switched off: the form says so instead.
+  const noDasInWoreda = Boolean(agentWoreda) && !agentsError && agents !== null && agents.length === 0;
+  // Read once a Woreda is set (whatever "Assign to" says), so the form can say when the Woreda has no DAs; with
+  // "Selected DAs only" they are also the options.
   useEffect(() => {
-    if (draft.assignmentMode !== "Selected") return;
+    if (draft.assignmentMode !== "Selected" && !agentWoreda) return;
     let current = true;
     listAgents({ woreda: agentWoreda || undefined, limit: 500 })
       .then(({ agents: rows }) => current && setAgentList({ woreda: agentWoreda, rows }))
@@ -125,9 +130,22 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
   const agentOptions = (agents ?? []).filter((a) => a.user).map(agentLabel);
   const selectedAgentLabels = (agents ?? []).filter((a) => a.user && draft.assignedUsers.includes(a.user)).map(agentLabel);
 
+  // The problems are listed at the top of the form: after a failed Publish / Save the form scrolls up to them and
+  // moves focus there, so the user sees them without scrolling (the fields also mark their own problem).
+  const problemsRef = useRef<HTMLDivElement>(null);
+  const [problemsShown, setProblemsShown] = useState(0);
+  useEffect(() => {
+    if (!problemsShown) return;
+    const el = problemsRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.focus({ preventScroll: true });
+  }, [problemsShown]);
+
   const submit = async () => {
     if (errors.length > 0) {
       setShowErrors(true);
+      setProblemsShown((n) => n + 1);
       return;
     }
     setSaving(true);
@@ -146,6 +164,7 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
       }
     } catch (err) {
       setError(describeSurveyError(err));
+      setProblemsShown((n) => n + 1);
     } finally {
       setSaving(false);
     }
@@ -171,11 +190,15 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
       }
     >
       <div className="flex flex-col gap-4 sm:gap-5">
-        {error && <Banner tone="error" title={editing ? "Couldn't save the template" : "Couldn't publish the template"} onDismiss={() => setError(null)}>{error}</Banner>}
-        {showErrors && errors.length > 0 && (
-          <Banner tone="error" title="Fix these before publishing">
-            <ul className="list-disc pl-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
-          </Banner>
+        {(error || (showErrors && errors.length > 0)) && (
+          <div ref={problemsRef} tabIndex={-1} role="alert" className="flex scroll-mt-2 flex-col gap-3 outline-none">
+            {error && <Banner tone="error" title={editing ? "Couldn't save the template" : "Couldn't publish the template"} onDismiss={() => setError(null)}>{error}</Banner>}
+            {showErrors && errors.length > 0 && (
+              <Banner tone="error" title="Fix these before publishing">
+                <ul className="list-disc pl-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+              </Banner>
+            )}
+          </div>
         )}
         {editing && template!.collected > 0 && (
           <Banner tone="info">
@@ -185,7 +208,7 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
 
         {/* Template Basic Info */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="Template name" htmlFor="tpl-name" required hint="At least 3 characters." hintTone={draft.name.trim().length > 0 && draft.name.trim().length < 3 ? "error" : "muted"}>
+          <FormField label="Template name" htmlFor="tpl-name" required hint="At least 3 characters." hintTone={(showErrors || draft.name.trim().length > 0) && draft.name.trim().length < 3 ? "error" : "muted"}>
             <Input id="tpl-name" className="h-10 sm:h-10.5 rounded-xl" value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Meher input satisfaction" />
           </FormField>
           <FormField label="Survey type" htmlFor="tpl-type" required hint={editing ? "Can't be changed after publishing." : undefined}>
@@ -253,11 +276,20 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
               <option value="Woreda">Every DA in the Woreda</option>
               <option value="Selected">Selected DAs only</option>
             </Select>
+            {noDasInWoreda && (
+              <p role="status" className="flex items-center gap-1.5 text-[12.5px] font-medium text-amber-700">
+                <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 8v4M12 16h.01" />
+                </svg>
+                No DAs are available in this Woreda.
+              </p>
+            )}
           </FormField>
         </div>
 
         {draft.assignmentMode === "Selected" && (
-          <FormField label="DAs" htmlFor="tpl-das" required hint={agentsError ?? (agents && agents.length === 0 ? "No DAs found in this Woreda." : "Only DAs of the Woreda can be assigned.")} hintTone={agentsError ? "error" : "muted"}>
+          <FormField label="DAs" htmlFor="tpl-das" required hint={agentsError ?? (noDasInWoreda ? "No DAs are available in this Woreda." : "Only DAs of the Woreda can be assigned.")} hintTone={agentsError ? "error" : "muted"}>
             <MultiSelectDropdown
               id="tpl-das"
               options={agentOptions}
@@ -318,7 +350,7 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
                   )}
                 </div>
 
-                <FormField label="Question (English)" htmlFor={`tpl-q-${q.id}`} required hint={charCount(q.prompt)} hintTone={q.prompt.length > QUESTION_MAX_LENGTH ? "error" : "muted"}>
+                <FormField label="Question (English)" htmlFor={`tpl-q-${q.id}`} required hint={showErrors && !q.prompt.trim() ? "Write the question." : charCount(q.prompt)} hintTone={q.prompt.length > QUESTION_MAX_LENGTH || (showErrors && !q.prompt.trim()) ? "error" : "muted"}>
                   <Input id={`tpl-q-${q.id}`} className="h-10 sm:h-10.5 rounded-xl bg-white" value={q.prompt} maxLength={QUESTION_MAX_LENGTH} onChange={(e) => patchQuestion(q.id, { prompt: e.target.value })} placeholder="What should the DA ask the farmer?" />
                 </FormField>
 
@@ -354,7 +386,10 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
                 </div>
 
                 {withOptions && (
-                  <FormField label="Answers" htmlFor={`tpl-qo-${q.id}-0`} required hint={q.type === "multi" ? "Fill at least two. The farmer can pick more than one." : "Fill at least two. The farmer picks one."}>
+                  <FormField label="Answers" htmlFor={`tpl-qo-${q.id}-0`} required
+                    hint={q.type === "multi" ? "Fill at least two. The farmer can pick more than one." : "Fill at least two. The farmer picks one."}
+                    hintTone={showErrors && optionsOf(q.options).length < 2 ? "error" : "muted"}
+                  >
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {choiceSlots(q.options).map((choice, n, slots) => (
                         <Input

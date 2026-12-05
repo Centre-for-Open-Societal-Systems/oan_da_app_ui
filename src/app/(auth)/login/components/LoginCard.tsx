@@ -39,6 +39,9 @@ export function LoginCard() {
     const field = (name: string) => formRef.current?.elements.namedItem(name) as HTMLInputElement | null;
     const emailField = field("email");
     if (emailField && !emailField.value) emailField.value = email;
+    // The box starts unticked; it is ticked only on a browser where the user chose "Remember me" before.
+    const rememberField = field("remember");
+    if (rememberField) rememberField.checked = true;
     savedBrowserCredential().then((saved) => {
       if (!current || !saved || saved.email.toLowerCase() !== email.toLowerCase()) return;
       const passwordField = field("password");
@@ -135,7 +138,6 @@ export function LoginCard() {
                 <input
                   type="checkbox"
                   name="remember"
-                  defaultChecked
                   className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(22,163,74,0.12)] group-active:scale-95"
                 />
                 <svg

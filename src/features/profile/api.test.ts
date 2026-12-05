@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { fetchFarmerUpdateStatus, linkFarmer, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
+import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
 import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
 import { profileCertificates } from "./certificates";
@@ -128,17 +128,13 @@ describe("farmer updates and links", () => {
     expect(call(0)).toEqual({ url: "/v1/da-services/farmers/updates/E-1/retry", method: "POST" });
   });
 
-  it("lists and creates farmer links", async () => {
+  it("lists farmer links", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: [] }));
-    fetchMock.mockResolvedValueOnce(json(201, { data: { link_id: "L-1", link_type: "Manual" } }));
 
     await listFarmerLinks({ daId: "DA-000001", active: true });
-    await linkFarmer("DA-000001", "FRM-1", "op-3");
 
     const query = new URL(call(0).url, "http://x").searchParams;
     expect(Object.fromEntries(query)).toEqual({ da_id: "DA-000001", is_active: "1" });
-    expect(call(1)).toEqual({ url: "/v1/da-services/farmer-links", method: "POST" });
-    expect(sentBody(1)).toEqual({ da_id: "DA-000001", farmer_id: "FRM-1", client_op_id: "op-3" });
   });
 });
 

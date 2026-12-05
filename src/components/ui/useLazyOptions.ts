@@ -9,10 +9,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export const LAZY_OPTIONS_LIMIT = 50;
 
 /** Wait this long after the last keystroke before searching on the server. */
-const SEARCH_DEBOUNCE_MS = 300;
+export const LAZY_SEARCH_DEBOUNCE_MS = 300;
 
 type Request = { key: string; search: string };
-type Result<T> = Request & { items: T[]; error: string | null };
+/** `request`: the very request it answers, so a failed read is tried again on the next open or keystroke. */
+type Result<T> = Request & { items: T[]; error: string | null; request: Request };
 
 /**
  * Options for a searchable Dropdown that are read from the server only once the menu is opened, never before.
@@ -35,15 +36,17 @@ export function useLazyOptions<T>(key: string, load: (search: string) => Promise
 
   useEffect(() => {
     if (!request || request.key !== key) return;
-    if (result && result.key === request.key && result.search === request.search) return;
+    // A list already read is kept; a failed read is kept only for the request that failed (no retry loop), and the
+    // next open of the menu (a new request) asks again.
+    if (result && result.key === request.key && result.search === request.search && (!result.error || result.request === request)) return;
     let live = true;
     const timer = setTimeout(
       () =>
         loadRef.current(request.search).then(
-          (items) => live && setResult({ ...request, items, error: null }),
-          (err: unknown) => live && setResult({ ...request, items: [], error: describeRef.current(err) }),
+          (items) => live && setResult({ ...request, items, error: null, request }),
+          (err: unknown) => live && setResult({ ...request, items: [], error: describeRef.current(err), request }),
         ),
-      request.search ? SEARCH_DEBOUNCE_MS : 0,
+      request.search ? LAZY_SEARCH_DEBOUNCE_MS : 0,
     );
     return () => {
       live = false;
@@ -53,6 +56,6 @@ export function useLazyOptions<T>(key: string, load: (search: string) => Promise
 
   const current = result && result.key === key ? result : null;
   const asked = request && request.key === key ? request : null;
-  const loading = !!asked && (!current || current.search !== asked.search);
+  const loading = !!asked && (!current || current.search !== asked.search || (!!current.error && current.request !== asked));
   return { items: current?.items ?? [], error: current?.error ?? null, loading, onSearch };
 }

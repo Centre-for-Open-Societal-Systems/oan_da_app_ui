@@ -3,7 +3,8 @@
 import type { PillTone } from "@/components/ui/Pill";
 
 export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
-export type ApprovalRequestStatus = "Awaiting verification" | "Changes requested" | "Approved" | "Rejected" | "Cancelled";
+/** "Decided": a finished workflow action whose outcome the list does not tell (its history does). */
+export type ApprovalRequestStatus = "Awaiting verification" | "Changes requested" | "Approved" | "Rejected" | "Cancelled" | "Decided";
 
 export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   "Awaiting verification": "amber",
@@ -11,6 +12,7 @@ export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   Approved: "green",
   Rejected: "red",
   Cancelled: "slate",
+  Decided: "slate",
 };
 
 export interface ApprovalTrailStep {
@@ -19,6 +21,8 @@ export interface ApprovalTrailStep {
   at: string;
   /** The step the request is currently waiting on. */
   current?: boolean;
+  /** A DA Registry step of a profile change: not part of the workflow history, so kept beside it. */
+  registry?: boolean;
 }
 
 export interface ApprovalRequest {

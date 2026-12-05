@@ -178,6 +178,16 @@ export const visitStatusLabel = (v: Pick<VisitRecord, "physicalStatus" | "status
  * matched against the signed-in user, else the DA-ID when both sides have one. When neither is known (GET /visits sends no
  * `user` yet and /me no DA-ID), the DA may act: the list is already scoped to them and the backend checks the call.
  */
+/**
+ * Whether a visit is the signed-in user's own, by its `user` against their login ids (`mine`: user id, email), without
+ * case. A visit with no user cannot be told apart, so it is kept rather than hidden.
+ */
+export function isOwnVisit(user: string | null | undefined, mine: readonly (string | null | undefined)[]): boolean {
+  if (!user) return true;
+  const u = user.toLowerCase();
+  return mine.some((m) => !!m && m.toLowerCase() === u);
+}
+
 export const canActOnVisit = (v: Pick<VisitRecord, "daId" | "ownerUser">, isDA: boolean, me: { user?: string | null; daId?: string | null }) => {
   if (!isDA) return true;
   if (v.ownerUser && me.user) return v.ownerUser.toLowerCase() === me.user.toLowerCase();

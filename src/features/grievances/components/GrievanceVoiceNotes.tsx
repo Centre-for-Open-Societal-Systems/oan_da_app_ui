@@ -32,7 +32,10 @@ export function GrievanceVoiceNotes({ ticketId }: { ticketId: string }) {
             return { attachment, url: null, note: attachment.scan_status === "Infected" ? "Failed the virus scan and cannot be played." : "Being scanned for viruses. Open the grievance again in a moment." };
           }
           try {
-            const url = URL.createObjectURL(await fetchGrievanceEvidenceFile(ticketId, attachment.attachment_id));
+            const file = await fetchGrievanceEvidenceFile(ticketId, attachment.attachment_id);
+            // Closed while it loaded: no URL is made, so none is left unreleased.
+            if (!live) return { attachment, url: null, note: null };
+            const url = URL.createObjectURL(file);
             urls.push(url);
             return { attachment, url, note: null };
           } catch (err) {

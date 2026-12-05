@@ -12,6 +12,10 @@ import { ApprovalAuditTrail } from "./ApprovalAuditTrail";
 
 interface ApprovalDetailProps {
   request: ApprovalRequest;
+  /** The audit trail to show: the workflow history once read, else the request's own. */
+  trail: ApprovalRequest["trail"];
+  /** Shown under the audit trail title (history loading / not readable). */
+  trailNote?: string | null;
   note: string;
   onNoteChange: (value: string) => void;
   /** False while a decision is being saved or for a role that may only read the queue. */
@@ -21,7 +25,7 @@ interface ApprovalDetailProps {
   onApprove: () => void;
 }
 
-export function ApprovalDetail({ request: selected, note, onNoteChange, canDecide, onReview, onApprove }: ApprovalDetailProps) {
+export function ApprovalDetail({ request: selected, trail, trailNote, note, onNoteChange, canDecide, onReview, onApprove }: ApprovalDetailProps) {
   const open = isOpen(selected) && canDecide;
   // A Kebele assignment (approvals inbox) is only approved or rejected; a profile change can also be sent back.
   const isWorkflow = selected.source === "workflow";
@@ -67,7 +71,7 @@ export function ApprovalDetail({ request: selected, note, onNoteChange, canDecid
         </section>
 
         <div className="flex flex-col gap-5">
-          <ApprovalAuditTrail trail={selected.trail} />
+          <ApprovalAuditTrail trail={trail} note={trailNote} />
 
           <FormField label="Reviewer feedback note" htmlFor="reviewer-note">
             <Textarea

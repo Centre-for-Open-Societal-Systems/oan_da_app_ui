@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { approvalResult, DECISION_API, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
+import { approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
 
 const pending: ChangeRequest = {
   name: "DA-PCR-2026-0000069",
@@ -109,5 +109,51 @@ describe("Kebele assignment in the approvals inbox", () => {
     const r = toAssignmentApproval(action, undefined);
     expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
     expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
+  });
+});
+
+describe("historyTrail", () => {
+  const action = { name: "a1", reference_doctype: "DA Kebele Assignment", reference_name: "DA-KAS-2026-0000001", workflow_state: "Pending Supervisor", status: "Open", owner: "da1@x", owner_full_name: "Meseret Bekele", creation: "2026-12-04 09:40:00" };
+  const detail = (actions: string[]) => ({
+    reference_doctype: action.reference_doctype,
+    reference_name: action.reference_name,
+    workflow_state: "Pending Supervisor",
+    actions,
+    document: {},
+    history: [
+      { type: "Workflow", content: "Pending Supervisor", by: "da1@x", by_full_name: "Meseret Bekele", at: "2026-12-04 09:40:00" },
+      { type: "Comment", content: "Checked on site", by: "sup@x", by_full_name: null, at: "2026-12-04 10:00:00" },
+    ],
+  });
+
+  it("lists the state changes and remarks, then the step waiting on the caller", () => {
+    const steps = historyTrail(toAssignmentApproval(action, undefined), detail(["Approve", "Reject"]))!;
+    expect(steps.map((s) => s.label)).toEqual(["Pending Supervisor", "Remark", "Waiting for your decision"]);
+    expect(steps[0].detail).toBe("by Meseret Bekele");
+    expect(steps[1].detail).toBe("Checked on site — sup@x");
+    expect(steps.filter((s) => s.current).map((s) => s.label)).toEqual(["Waiting for your decision"]);
+  });
+
+  it("ends on the last entry when the caller cannot act, and is null without history", () => {
+    const r = toAssignmentApproval(action, undefined);
+    expect(historyTrail(r, detail([]))!.at(-1)).toMatchObject({ label: "Remark", current: true });
+    expect(historyTrail(r, { ...detail([]), history: [] })).toBeNull();
+  });
+
+  it("keeps a profile change's DA Registry steps after the history", () => {
+    const sent = toApprovalRequest({ ...pending, status: "Applied", decided_at: "2026-12-04 11:00:00", registry_sync_state: "Accepted" } as ChangeRequest);
+    const steps = historyTrail(sent, { ...detail([]), reference_doctype: "DA Profile Change Request" })!;
+    expect(steps.at(-1)).toMatchObject({ label: "Sent to the DA Registry", current: true });
+  });
+});
+
+describe("a decided Kebele assignment (Administrator, All)", () => {
+  it("reads Approved when the assignment is Effective, else Decided", () => {
+    const done = { name: "a1", reference_doctype: "DA Kebele Assignment", reference_name: "DA-KAS-1", workflow_state: "Pending Supervisor", status: "Completed", completed_by: "admin@x", completed_by_role: "OAN Administrator", creation: "2026-12-04 09:40:00", modified: "2026-12-04 10:00:00" };
+    expect(toAssignmentApproval(done, { assignment_status: "Effective" } as never).status).toBe("Approved");
+    const r = toAssignmentApproval(done, undefined);
+    expect(r.status).toBe("Decided");
+    expect(isOpen(r)).toBe(false);
+    expect(r.trail.at(-1)).toMatchObject({ detail: "by admin@x (OAN Administrator)", current: true });
   });
 });

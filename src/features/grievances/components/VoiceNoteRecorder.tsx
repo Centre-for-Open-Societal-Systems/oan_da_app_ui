@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { MAX_VOICE_SECONDS, recordingToMp3, voiceClock } from "../voiceNote";
+import { MAX_EVIDENCE_FILES } from "../evidence";
 
 type Phase = "idle" | "starting" | "recording" | "processing";
 
@@ -74,7 +75,16 @@ export function VoiceNoteRecorder({ value, onChange, disabled, full }: VoiceNote
       return;
     }
     const chunks: Blob[] = [];
-    const recorder = new MediaRecorder(stream);
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream);
+    } catch (err) {
+      // The microphone is already open: switch it off before giving up.
+      stream.getTracks().forEach((t) => t.stop());
+      setError(startError(err));
+      setPhase("idle");
+      return;
+    }
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
@@ -88,8 +98,15 @@ export function VoiceNoteRecorder({ value, onChange, disabled, full }: VoiceNote
         setPhase("idle");
       }
     };
+    try {
+      recorder.start(1000);
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      setError(startError(err));
+      setPhase("idle");
+      return;
+    }
     recorderRef.current = recorder;
-    recorder.start(1000);
     setSeconds(0);
     setPhase("recording");
   };
@@ -134,7 +151,7 @@ export function VoiceNoteRecorder({ value, onChange, disabled, full }: VoiceNote
             </svg>
             Record voice note
           </Button>
-          {full && <p className="mt-1.5 text-[12.5px] text-danger">You can attach up to 10 files per grievance. Remove one before recording.</p>}
+          {full && <p className="mt-1.5 text-[12.5px] text-danger">You can attach up to {MAX_EVIDENCE_FILES} files per grievance. Remove one before recording.</p>}
         </div>
       )}
 

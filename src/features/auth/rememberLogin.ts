@@ -47,22 +47,20 @@ export async function storeBrowserCredential(email: string, password: string, na
   }
 }
 
-/** The email and password the browser saved for this site, without a prompt where it can; null when it has none. */
+/**
+ * The email and password the browser saved for this site; null when it has none or the user dismisses the prompt.
+ * Always through the browser's account chooser (mediation "required"), never silently: on a shared device the next
+ * person must not get the previous user's password filled in.
+ */
 export async function savedBrowserCredential(): Promise<{ email: string; password: string } | null> {
   if (!passwordCredentialClass()) return null;
   try {
-    const cred = (await navigator.credentials.get({ password: true, mediation: "optional" } as CredentialRequestOptions)) as PasswordCredentialLike | null;
+    const cred = (await navigator.credentials.get({ password: true, mediation: "required" } as CredentialRequestOptions)) as PasswordCredentialLike | null;
     return cred?.id && cred.password ? { email: cred.id, password: cred.password } : null;
   } catch {
     return null;
   }
 }
 
-/** "Remember me" off: the browser should no longer hand the saved password back without asking. */
-export function forgetBrowserCredential(): void {
-  try {
-    void navigator.credentials?.preventSilentAccess?.();
-  } catch {
-    // Not supported: nothing to forget.
-  }
-}
+/** "Remember me" off, and on sign-out: the browser must no longer hand the saved password back without asking. */
+export { forgetBrowserCredential } from "@/lib/browserCredential";

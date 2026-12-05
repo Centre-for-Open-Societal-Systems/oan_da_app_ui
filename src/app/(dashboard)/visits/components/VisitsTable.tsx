@@ -18,7 +18,7 @@ import { PersonCell } from "@/components/ui/PersonCell";
 import { VisitStatusPill } from "@/features/visits";
 import { VisitDetailsModal } from "@/features/visits";
 import { RescheduleVisitModal } from "@/features/visits";
-import { CancelVisitModal, canActOnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listLatestVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
+import { CancelVisitModal, canActOnVisit, isOwnVisit, canCancel, canLogOutcome, canReschedule, canStartVisit, listLatestVisits, LogOutcomeModal, StartVisitModal, toVisitRecord, visitStatusLabel } from "@/features/visits";
 import { Banner } from "@/components/ui/Banner";
 import type { ApiVisit, VisitRecord } from "@/features/visits";
 import { VisitsStats } from "./VisitsStats";
@@ -59,10 +59,13 @@ export function VisitsTable() {
   const isDA = useAuthStore((s) => s.role === "DA");
   const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
+  const ownEmail = useAuthStore((s) => s.user?.email ?? null);
   const me = { user: ownUser, daId: ownDaId };
+  // A visit is the DA's own when its user is one of their login ids (without case).
+  const isMine = (user: string | null | undefined) => !!user && isOwnVisit(user, [ownUser, ownEmail]);
   // "View planned": the Visit Planner calendar on the visit's day. For a DA only on another DA's visit, told apart by the
   // visit's user against the signed-in user (their own are on their calendar already); an officer has it on every row.
-  const showViewPlanned = (v: VisitRecord) => !isDA || (!!ownUser && !!v.ownerUser && v.ownerUser !== ownUser);
+  const showViewPlanned = (v: VisitRecord) => !isDA || (!!v.ownerUser && !isMine(v.ownerUser));
   const [date, setDate] = useState(isoToday);
   const [selectedDate, setSelectedDate] = useState(isoToday);
   // Rows and the day they were loaded for; a mismatch means a newer day is loading.
@@ -129,8 +132,9 @@ export function VisitsTable() {
 
   return (
     <>
-    {/* The tiles count the same visits as the table (the picked day, or all dates), so they add up to its total. */}
-    <VisitsStats visits={loading ? [] : loaded.error ? null : loaded.all} loading={loading} capped={!loading && loaded.capped} scope={tilesScope} />
+    {/* The tiles count the table's visits (the picked day, or all dates); for an officer they add up to its total. */}
+    {/* A DA's tiles count their own visits (the table lists every visit of their Kebele); a visit with no user counts too. */}
+    <VisitsStats visits={loading ? [] : loaded.error ? null : isDA ? loaded.all.filter((v) => isOwnVisit(v.user, [ownUser, ownEmail])) : loaded.all} loading={loading} capped={!loading && loaded.capped} scope={tilesScope} />
     <Card className="overflow-hidden p-0 shadow-card">
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)} className="m-4 mb-0">{notice}</Banner>}
 

@@ -2,7 +2,7 @@
 
 import { useRef, useState, type DragEvent } from "react";
 import { cn } from "@/lib/utils";
-import { EVIDENCE_TYPES_LABEL, MAX_EVIDENCE_FILES } from "../evidence";
+import { EVIDENCE_TYPES_LABEL, MAX_EVIDENCE_FILES, MAX_EVIDENCE_SIZE_LABEL } from "../evidence";
 import { ACCEPT_ATTR, FileIcon, formatFileSize, pickEvidence } from "./UploadEvidenceModal";
 
 interface GrievanceAttachmentsProps {
@@ -74,7 +74,7 @@ export function GrievanceAttachments({ files, onChange, disabled, limit = MAX_EV
           </svg>
         </span>
         <span className="text-[14px] font-semibold text-ink">{full ? "Attachment limit reached" : "Attach photos, voice recordings, or documents"}</span>
-        <span className="text-[12.5px] text-muted">Max 10 MB · {EVIDENCE_TYPES_LABEL} · Up to {MAX_EVIDENCE_FILES} files</span>
+        <span className="text-[12.5px] text-muted">Max {MAX_EVIDENCE_SIZE_LABEL} · {EVIDENCE_TYPES_LABEL} · Up to {MAX_EVIDENCE_FILES} files</span>
         {!full && <span className="mt-1 rounded-lg border border-brand-border bg-brand-wash px-4 py-1.5 text-[13px] font-semibold text-brand-green">+ Browse Files</span>}
         <input ref={inputRef} type="file" multiple accept={ACCEPT_ATTR} className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
       </div>

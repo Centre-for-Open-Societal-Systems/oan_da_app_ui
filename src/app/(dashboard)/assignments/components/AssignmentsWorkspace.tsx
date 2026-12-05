@@ -1,13 +1,13 @@
 "use client";
 
 import { todayIso } from "@/lib/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
-import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
+import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 import { PersonCell } from "@/components/ui/PersonCell";
@@ -39,10 +39,10 @@ import {
   type AssociationMode,
   type FarmerAssignmentRecord,
 } from "@/features/assignments";
-import { listMyTeam, type ApiAgent } from "@/features/agents";
+import { isSeparatedAgent, listMyTeam, type ApiAgent } from "@/features/agents";
 import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
-import { useUserNames } from "../../admin/users/components/userNames";
+import { useUserNames } from "@/features/users";
 import { AssignmentActivityCard } from "./AssignmentActivityCard";
 
 
@@ -123,7 +123,9 @@ export function AssignmentsWorkspace() {
   // "Recent assignment activity" is shown to the DA only.
   const showActivity = isDA;
   const router = useRouter();
-  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  // A DA's posting from /me (the Kebele of their hierarchy node).
+  const ownKebeles = useAuthStore((s) => s.profile?.kebeles);
   const me = useAuthStore((s) => s.user);
   const nameOf = useUserNames();
   // A Supervisor with one Woreda in scope (from /me) assigns inside it only, so the form starts on it and keeps it.
@@ -159,7 +161,7 @@ export function AssignmentsWorkspace() {
     return () => {
       current = false;
     };
-  }, [isDA, ownDaId, reload]);
+  }, [isDA, reload]);
 
   const loading = list?.key !== reload;
   const rows = useMemo(
@@ -178,21 +180,36 @@ export function AssignmentsWorkspace() {
   const myFarmers = useMemo(() => {
     const all = farmerList?.data ?? [];
     if (!isDA) return all;
-    const mine = new Set([ownDaId, me?.id, me?.email].filter((v): v is string => !!v).map((v) => v.toLowerCase()));
+    const mine = new Set([profileDaId, me?.id, me?.email].filter((v): v is string => !!v).map((v) => v.toLowerCase()));
     return all.filter((f) => mine.has((f.da_id ?? "").toLowerCase()) || mine.has((f.agent ?? "").toLowerCase()));
-  }, [farmerList, isDA, ownDaId, me]);
+  }, [farmerList, isDA, profileDaId, me]);
+  // The DA's own DA-ID: /me has none today, so it is taken from their own farmer assignments (matched by their User).
+  const ownDaId = useMemo(() => {
+    if (!isDA) return null;
+    return profileDaId ?? myFarmers.find((f) => f.da_id)?.da_id ?? null;
+  }, [isDA, profileDaId, myFarmers]);
+  // A DA sees only their own Kebele postings: by DA-ID when it is known, else those of their own Kebele (from /me);
+  // with neither, none (never every agent's).
+  const isOwnPosting = useCallback(
+    (r: AgentAssignment) => {
+      if (!isDA) return true;
+      if (ownDaId) return r.daId.toUpperCase() === ownDaId.toUpperCase();
+      return !!r.kebeleCode && (ownKebeles ?? []).some((k) => k.code === r.kebeleCode);
+    },
+    [isDA, ownDaId, ownKebeles],
+  );
   const farmerError = farmerLoading ? null : (farmerList?.error ?? null);
 
   const activity = useMemo(
     () =>
       assignmentActivity(
         rows
-          .filter((r) => r.assignmentId && r.kebeleCode && (!isDA || !ownDaId || r.daId.toUpperCase() === ownDaId.toUpperCase()))
+          .filter((r) => r.assignmentId && r.kebeleCode && isOwnPosting(r))
           .map((r) => ({ assignmentId: r.assignmentId!, daId: r.daId, agent: r.agent, kebeleCode: r.kebeleCode!, kebeleName: r.kebele ?? r.kebeleCode!, state: r.assignmentStatus, effectiveDate: r.effectiveIso ?? null })),
         myFarmers.map((f) => ({ id: f.id, daId: f.da_id, agent: f.agent_name || f.da_id, farmer: f.farmer_name || f.farmer_id, assignedAt: f.assigned_at })),
         { selfDaId: isDA ? ownDaId : null, limit: ACTIVITY_LIMIT },
       ),
-    [rows, myFarmers, isDA, ownDaId],
+    [rows, myFarmers, isDA, ownDaId, isOwnPosting],
   );
 
   const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => pruneKebeles({ ...prev, [key]: next }));
@@ -253,17 +270,14 @@ export function AssignmentsWorkspace() {
     const ids = [me?.id, me?.email].filter((v): v is string => !!v).map((v) => v.toLowerCase());
     return [a.user, a.email].some((v) => !!v && ids.includes(v.toLowerCase()));
   };
-  const isSeparated = (a: ApiAgent) => /separated/i.test(a.active_status ?? "");
   const currentKebele = (daId: string) => rows.find((r) => r.daId === daId && r.assignmentStatus === "Effective")?.kebele ?? null;
-  const withPicked = (options: DropdownOption[], picked: DropdownOption | null): DropdownOption[] =>
-    picked && !options.some((o) => o.value === picked.value) ? [picked, ...options] : options;
 
   // Assign Farmer · Agent: the user's team (My Teams, GET /agents/my-team) posted to the picked Kebele, without the user.
   const farmerKebele = draft?.kind === "farmer" ? draft.kebele : "";
   const farmerAgents = useLazyOptions(
     `fa-agent:${farmerKebele}`,
     async (search) =>
-      farmerKebele ? (await listMyTeam({ search: search || undefined, filters: { kebele: [farmerKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparated(a) && !isSelf(a)) : [],
+      farmerKebele ? (await listMyTeam({ search: search || undefined, filters: { kebele: [farmerKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a)) : [],
     (err) => messageOf(err, "Could not load your team."),
   );
   // Assign Farmer · Farmer: My Farmers (GET /farmers) of the picked Kebele, as the My Farmers Kebele filter sends it.
@@ -283,7 +297,7 @@ export function AssignmentsWorkspace() {
     `ak-agent:${kebeleWoreda}`,
     async (search) =>
       kebeleWoreda
-        ? (await listMyTeam({ search: search || undefined, filters: { woreda: [kebeleWoreda, "unassigned"] }, limit: 500 })).agents.filter((a) => !isSeparated(a) && !isSelf(a))
+        ? (await listMyTeam({ search: search || undefined, filters: { woreda: [kebeleWoreda, "unassigned"] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
         : [],
     (err) => messageOf(err, "Could not load your team."),
   );
@@ -316,8 +330,14 @@ export function AssignmentsWorkspace() {
       };
     });
 
+  // The form needs the whole area chain (Region → Kebele): /farmer-assignments takes all four.
+  const farmerAreaMissing = !draft?.region || !draft.zone || !draft.woreda || !draft.kebele;
   const commitFarmer = async () => {
-    if (!draft || !draftAgent || !draft.farmerId || !draft.region || !draft.zone || !draft.woreda || !draft.kebele) return;
+    if (!draft || !draftAgent || !draft.farmerId) return;
+    if (!draft.region || !draft.zone || !draft.woreda || !draft.kebele) {
+      setSaveError("Choose the Region, Zone, Woreda and Kebele first.");
+      return;
+    }
     const farmerName = draft.farmerName ?? draft.farmerId;
     setSaving(true);
     setSaveError(null);
@@ -377,10 +397,18 @@ export function AssignmentsWorkspace() {
         });
       } else {
         const check = decision.geofence_result === "In-boundary" ? "geofence: in-boundary" : decision.geofence_result === "Out-of-bounds" ? "geofence: out-of-bounds" : "geofence: not checked";
+        const effective = decision.state === "Effective";
+        // Only an Effective assignment replaces the earlier one; Proposed / Validated still wait in the approval workflow.
+        const prior = !isReassign
+          ? ""
+          : effective
+            ? `Prior assignment (${draftAgent.kebele}) is now Superseded. `
+            : `Prior assignment (${draftAgent.kebele}) stays in force until this one is approved. `;
+        const stateText = decision.state ? `${decision.state}, ` : "";
         setOutcome({
           tone: "success",
-          title: `${draftAgent.agent} ${isReassign ? "reassigned" : "assigned"} to ${kebeleName} — ${decision.state}, effective ${when} (${check}).`,
-          body: `${decision.name ? `Assignment ${decision.name}. ` : ""}${isReassign ? `Prior assignment (${draftAgent.kebele}) is now Superseded. ` : ""}Farmer association: ${decision.mode.toLowerCase()}. The DA gets an Assignment notification.`,
+          title: `${draftAgent.agent} ${isReassign ? "reassigned" : "assigned"} to ${kebeleName} — ${stateText}effective ${when} (${check}).`,
+          body: `${decision.name ? `Assignment ${decision.name}. ` : ""}${!effective && decision.state ? "It is waiting for approval in the Approvals inbox. " : ""}${prior}Farmer association: ${decision.mode.toLowerCase()}. The DA gets an Assignment notification.`,
         });
       }
       setDraft(null);
@@ -578,7 +606,7 @@ export function AssignmentsWorkspace() {
 
       {draft && draft.kind === "farmer" && (
         <Modal isOpen onClose={() => !saving && setDraft(null)} title="Assign Farmer" subtitle={draftAgent ? `${draftAgent.agent} · ${draft.daId}` : "Select an agent and a farmer"} size="lg"
-          footer={<><Button variant="outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button><Button variant="brand" disabled={saving || !draftAgent || !draft.farmerId} onClick={commitFarmer}>{saving ? "Assigning…" : "Assign farmer"}</Button></>}
+          footer={<><Button variant="outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button><Button variant="brand" disabled={saving || !draftAgent || !draft.farmerId || farmerAreaMissing} onClick={commitFarmer}>{saving ? "Assigning…" : "Assign farmer"}</Button></>}
         >
           {saveError && <Banner tone="error" title="Farmer not assigned" className="mb-4">{saveError}</Banner>}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

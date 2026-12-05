@@ -44,6 +44,10 @@ interface DropdownProps {
   onSearch?: (query: string) => void;
 }
 
+/** For a Dropdown whose options come from a server search: keeps the picked option in the list while a search shows others. */
+export const withPicked = (options: DropdownOption[], picked: DropdownOption | null | undefined): DropdownOption[] =>
+  picked && !options.some((o) => o.value === picked.value) ? [picked, ...options] : options;
+
 const normalise = (o: string | DropdownOption): DropdownOption => (typeof o === "string" ? { value: o, label: o } : o);
 
 const MENU_MAX_HEIGHT = 320;

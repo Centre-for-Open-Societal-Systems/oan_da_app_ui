@@ -101,7 +101,7 @@ function ExportAttendanceModalContent({
   };
 
   // Excel only. One agent: the server's export of that DA's daily rows (GET /attendance-punches?…&export=xlsx; the API
-  // takes one user); if the server cannot send it, the same Excel is built from the attendance on screen. Several
+  // takes one user); if the server cannot send it, the error is shown (no quiet switch to another file). Several
   // agents: built from the attendance on screen.
   const exportFile = async () => {
     setExportError(null);
@@ -114,6 +114,8 @@ function ExportAttendanceModalContent({
         return;
       } catch (err) {
         logFailedRequest("Attendance Excel export", err);
+        setExportError(`The server could not export ${singleAgent.name}'s attendance: ${err instanceof Error ? err.message : "please try again."}`);
+        return;
       } finally {
         setExporting(false);
       }

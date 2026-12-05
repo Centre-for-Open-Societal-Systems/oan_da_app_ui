@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { LAZY_SEARCH_DEBOUNCE_MS } from "@/components/ui/useLazyOptions";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -20,7 +21,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
+import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
   describeAddResult,
@@ -94,8 +95,9 @@ const EMPTY: BeneficiaryFilters = { farmer: new Set(), kebele: new Set(), segmen
 
 /** Farmers per page in the Add form's picker (GET /farmers page_size). */
 const PICKER_PAGE_SIZE = 50;
-/** Wait this long after the last keystroke before searching the Farmer Registry. */
-const PICKER_SEARCH_DEBOUNCE_MS = 300;
+
+/** Rows read per Kebele for the farmer names (GET /farmers page_size, at most 1000). */
+const FARMER_NAMES_PAGE_SIZE = 1000;
 
 type Loaded<T> = { data: T; error: null } | { data: null; error: string };
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
@@ -205,7 +207,7 @@ export function BeneficiariesWorkspace() {
   const addKebele = addArea.kebele?.code ?? "";
   const [pickerSearch, setPickerSearch] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => setPickerSearch(farmerQuery.trim()), PICKER_SEARCH_DEBOUNCE_MS);
+    const timer = setTimeout(() => setPickerSearch(farmerQuery.trim()), LAZY_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [farmerQuery]);
   const [pickerPage, setPickerPage] = useState(1);
@@ -264,9 +266,33 @@ export function BeneficiariesWorkspace() {
   const segmentList = useMemo(() => segments?.data ?? [], [segments]);
   const titleOf = (id: string) => segmentTitle(segmentList, id);
 
-  // Names only for the farmers on this page (looked up by Farmer ID, cached), instead of loading every farmer.
-  const pageFarmerIds = useMemo(() => (links?.data ?? []).map((b) => b.farmer_id), [links]);
-  const farmerNames = useFarmerNames([...pageFarmerIds, ...seenFarmerIds]);
+  // Farmer names: one GET /farmers per Kebele on the page (usually one), never one call per farmer. Kept across pages.
+  const pageKebeles = useMemo(() => [...new Set((links?.data ?? []).map((b) => b.kebele).filter(Boolean))].sort().join("|"), [links]);
+  const [farmerNames, setFarmerNames] = useState<Record<string, string>>({});
+  const [namedKebeles, setNamedKebeles] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const todo = pageKebeles ? pageKebeles.split("|").filter((k) => !namedKebeles.has(k)) : [];
+    if (todo.length === 0) return;
+    let current = true;
+    Promise.allSettled(todo.map((kebele) => listFarmers({ pageSize: FARMER_NAMES_PAGE_SIZE, filterBy: { kebele_code: { eq: kebele } } }))).then((results) => {
+      if (!current) return;
+      const found: Record<string, string> = {};
+      for (const res of results) {
+        if (res.status !== "fulfilled") continue;
+        for (const row of res.value.items) {
+          const name = apiFarmerToFarmer(row).name;
+          if (!name) continue;
+          for (const id of [row.functional_record_id, row.internal_record_id]) if (id) found[id] = name;
+        }
+      }
+      setFarmerNames((prev) => ({ ...prev, ...found }));
+      // A Kebele that failed is asked again with the next page.
+      setNamedKebeles((prev) => new Set([...prev, ...todo.filter((_, i) => results[i].status === "fulfilled")]));
+    });
+    return () => {
+      current = false;
+    };
+  }, [pageKebeles, namedKebeles]);
   const areaNames = useAreaNames((links?.data ?? []).flatMap((b) => [b.kebele, b.woreda]));
   const nameOf = (id: string) => farmerNames[id] || id;
 

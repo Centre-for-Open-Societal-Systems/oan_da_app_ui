@@ -52,12 +52,15 @@ export function ApprovalsWorkspace() {
           canDecide={a.canDecide && !a.deciding}
           onApprove={(ids) => void a.decide(ids, "approve", "")}
           onReject={(ids) => a.openReview(ids)}
+          {...(a.canShowDecided ? { showDecided: a.showDecided, onShowDecidedChange: a.setShowDecided } : {})}
         />
 
         {selected ? (
           <ApprovalDetail
             key={selected.id}
             request={selected}
+            trail={a.selectedTrail}
+            trailNote={a.historyLoading ? "Loading the workflow history…" : a.historyError ? `Workflow history not available: ${a.historyError}` : null}
             note={a.notes[selected.id] ?? ""}
             onNoteChange={(value) => a.setNote(selected.id, value)}
             canDecide={a.canDecide && !a.deciding}
@@ -66,7 +69,7 @@ export function ApprovalsWorkspace() {
           />
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? "No profile changes or Kebele assignments are waiting for your review." : "Choose a request from the queue to verify its data and audit trail."} />
+            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? (a.showDecided ? "No profile changes or Kebele assignments found." : "No profile changes or Kebele assignments are waiting for your review.") : "Choose a request from the queue to verify its data and audit trail."} />
           </Card>
         )}
       </div>

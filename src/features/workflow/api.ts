@@ -4,6 +4,9 @@ import { queryString } from "@/lib/query";
 // The approvals inbox: Frappe Workflow Actions waiting on the caller (backend docs/workflow-actions-integration.md,
 // Postman postman/Workflow). Today the DA Profile Change Request and the DA Kebele Assignment have a Workflow.
 
+/** The DA Profile Change Request doctype, as `reference_doctype`. */
+export const PROFILE_CHANGE_DOCTYPE = "DA Profile Change Request";
+
 /** The DA Kebele Assignment doctype, as `reference_doctype`. */
 export const KEBELE_ASSIGNMENT_DOCTYPE = "DA Kebele Assignment";
 
@@ -49,13 +52,37 @@ export interface WorkflowBulkResult {
   summary: { total: number; succeeded: number; failed: number };
 }
 
+/** One entry of a document's history, oldest first: a state change ("Workflow", content = the new state) or a remark ("Comment"). */
+export interface WorkflowHistoryEntry {
+  type: "Workflow" | "Comment" | string;
+  content: string;
+  by: string | null;
+  by_full_name?: string | null;
+  at: string | null;
+}
+
+/** GET /approvals/{doctype}/{name}: the document an action points at, what the caller may do now, and its history. */
+export interface WorkflowDocumentDetail extends WorkflowDocument {
+  /** The document's current state. */
+  workflow_state: string | null;
+  /** The actions the caller may take now, e.g. ["Approve", "Reject"]; empty when there are none. */
+  actions: string[];
+  /** Every field of the document the caller may read. */
+  document: Record<string, unknown>;
+  history: WorkflowHistoryEntry[];
+}
+
+/** Which actions GET /approvals lists: Open (default), Completed, or all. Completed / all add rows only for an Administrator. */
+export type WorkflowActionStatus = "Open" | "Completed" | "all";
+
 /** The most documents POST /approvals/bulk_action takes at once. */
 export const WORKFLOW_BULK_LIMIT = 50;
 
-/** GET /approvals: the Open Workflow Actions the caller may act on, newest first. */
-export async function listWorkflowActions(p: { referenceDoctype?: string[]; workflowState?: string[]; limit?: number; start?: number } = {}): Promise<{ items: WorkflowAction[]; total: number }> {
+/** GET /approvals: the Workflow Actions the caller may act on (Open by default), newest first. */
+export async function listWorkflowActions(p: { status?: WorkflowActionStatus; referenceDoctype?: string[]; workflowState?: string[]; limit?: number; start?: number } = {}): Promise<{ items: WorkflowAction[]; total: number }> {
   const res = await authRequest<{ data: WorkflowAction[] | null; meta?: { total?: number } }>(
     `/da-services/approvals${queryString({
+      status: p.status && p.status !== "Open" ? p.status : undefined,
       reference_doctype: p.referenceDoctype?.length ? p.referenceDoctype.join(",") : undefined,
       workflow_state: p.workflowState?.length ? p.workflowState.join(",") : undefined,
       limit: p.limit ?? 200,
@@ -64,6 +91,14 @@ export async function listWorkflowActions(p: { referenceDoctype?: string[]; work
   );
   const items = res.data ?? [];
   return { items, total: res.meta?.total ?? items.length };
+}
+
+/** GET /approvals/{doctype}/{name}: one document with the actions the caller may take and its history (oldest first). */
+export async function fetchWorkflowDocument(doc: WorkflowDocument): Promise<WorkflowDocumentDetail> {
+  const res = await authRequest<{ data: WorkflowDocumentDetail }>(
+    `/da-services/approvals/${encodeURIComponent(doc.reference_doctype)}/${encodeURIComponent(doc.reference_name)}`,
+  );
+  return { ...res.data, actions: res.data.actions ?? [], history: res.data.history ?? [], document: res.data.document ?? {} };
 }
 
 /** POST /approvals/action: approve or reject one document; the remark (optional) is added to its comments. */

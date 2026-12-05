@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BackLink } from "@/components/ui/BackLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +27,7 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
   // visit's user against the signed-in user (/me user.id); the Visits table keeps every visit of their Kebele.
   const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
+  const ownEmail = useAuthStore((s) => s.user?.email ?? null);
   // undefined while loading, null when the API has no such visit for this user.
   const [detail, setDetail] = useState<ApiVisitDetail | null>();
   const [reload, setReload] = useState(0);
@@ -51,7 +52,7 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
   const opened = detail ? toVisitRecord(detail) : null;
   // An officer sees the DA of the opened visit (by DA-ID); a DA their own visits (by user).
   const daId = (isDA ? null : detail?.da_id) ?? undefined;
-  const onlyUser = (isDA ? ownUser : null) ?? undefined;
+  const onlyUsers = useMemo(() => (isDA ? [ownUser, ownEmail].filter((v): v is string => !!v) : undefined), [isDA, ownUser, ownEmail]);
 
   const done = (message: string) => {
     setModal(null);
@@ -96,10 +97,10 @@ export function VisitPlanner({ visitId }: { visitId: string }) {
         <div className="flex justify-center py-10 text-brand-green"><Spinner className="h-6 w-6" /></div>
       ) : (
         <>
-          <WeekCalendar daId={daId} onlyUser={onlyUser} reload={reload} gatherings={gatherings} startDate={detail?.scheduled_at ?? undefined} />
+          <WeekCalendar daId={daId} onlyUsers={onlyUsers} reload={reload} gatherings={gatherings} startDate={detail?.scheduled_at ?? undefined} />
           <TodaysVisits
             daId={daId}
-            onlyUser={onlyUser}
+            onlyUsers={onlyUsers}
             reload={reload}
             canAct={canAct}
             canStart={isDA}

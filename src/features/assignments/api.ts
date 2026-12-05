@@ -70,8 +70,8 @@ export interface AssignmentRecord {
   name: string;
   da_id: string;
   kebele: string;
-  /** Proposed / Validated / Flagged / Effective / Superseded. */
-  state: AssignmentStatus;
+  /** Proposed / Validated / Flagged / Effective / Superseded; null when the answer does not say. */
+  state: AssignmentStatus | null;
   mode: AssociationMode;
   effective_date: string | null;
   reason: string | null;
@@ -133,7 +133,8 @@ export async function assignAgent(body: AssignRequest): Promise<AssignmentRecord
     name: d.name ?? d.assignment_id ?? "",
     da_id: d.da_id ?? "",
     kebele: d.kebele ?? body.kebele,
-    state: d.state ?? d.assignment_status ?? "Effective",
+    // Not assumed Effective: a new assignment may still be waiting in the approval workflow.
+    state: d.state ?? d.assignment_status ?? null,
     mode: d.mode ?? "Automatic",
     effective_date: d.effective_date ?? body.effective_date ?? null,
     reason: d.reason ?? body.reason ?? null,

@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { authRequest, getAccessToken } from "@/features/auth";
-import { ApiError, currentCsrfToken } from "@/lib/api";
-import { downloadBlob } from "@/lib/download";
-import { useAuthStore } from "@/store/useAuthStore";
+import { authRequest, downloadAuthFile, fetchAuthFile, openAuthFile } from "@/features/auth";
+import { ApiError } from "@/lib/api";
 
 // Evidence: documents attached to a grievance after it is filed. DA Services passes them on to the Grievance Service,
 // which checks each file's type from its content and virus-scans it. A new file is "Pending" until that scan finishes
@@ -12,6 +10,8 @@ import { useAuthStore } from "@/store/useAuthStore";
 /** The Grievance Service's limits. Only that service enforces them; the form checks them first to save an upload. */
 export const MAX_EVIDENCE_FILES = 10;
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+/** MAX_EVIDENCE_BYTES as people read it, "10 MB". */
+export const MAX_EVIDENCE_SIZE_LABEL = `${MAX_EVIDENCE_BYTES / (1024 * 1024)} MB`;
 /** JPG, PNG, PDF and MP3: the only types the Grievance Service accepts. */
 export const EVIDENCE_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "mp3"];
 export const EVIDENCE_TYPES_LABEL = "PDF, PNG, JPG, MP3 Audio";
@@ -87,30 +87,10 @@ export async function listGrievanceEvidence(ticketId: string): Promise<Grievance
  * GET /grievances/{ticket_id}/attachments/{attachment_id}/view: the file itself (raw bytes, not the JSON envelope).
  * 400 with the service's reason while its scan is not Clean, 404 when it is not on this ticket.
  */
-export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId: string): Promise<Blob> {
-  const path = `/v1${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
-  const headers: Record<string, string> = {};
-  // An IAM session's credentials are its cookies (the /v1 proxy adds the Bearer); other sessions send their token.
-  if (useAuthStore.getState().tokens?.provider !== "iam") {
-    const token = await getAccessToken();
-    if (!token) throw new ApiError("Your session has ended. Please sign in again.", 401);
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const csrf = currentCsrfToken();
-  if (csrf) headers["X-CSRF-Token"] = csrf;
+const evidenceFilePath = (ticketId: string, attachmentId: string) => `${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
 
-  let res: Response;
-  try {
-    res = await fetch(path, { headers });
-  } catch {
-    throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
-  }
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    const text = (key: string) => (data && typeof data[key] === "string" ? (data[key] as string) : undefined);
-    throw new ApiError(text("message") ?? `Could not open the document (${res.status}).`, res.status, undefined, text("code"));
-  }
-  return res.blob();
+export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId: string): Promise<Blob> {
+  return (await fetchAuthFile(evidenceFilePath(ticketId, attachmentId), attachmentId)).blob;
 }
 
 /**
@@ -118,22 +98,14 @@ export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId:
  * saves it when there is no tab or `download` is set.
  */
 export async function openGrievanceEvidence(ticketId: string, attachment: GrievanceAttachment, { tab, download = false }: { tab?: Window | null; download?: boolean } = {}): Promise<void> {
-  let blob: Blob;
-  try {
-    blob = await fetchGrievanceEvidenceFile(ticketId, attachment.attachment_id);
-  } catch (err) {
+  const path = evidenceFilePath(ticketId, attachment.attachment_id);
+  const name = attachment.file_name || attachment.attachment_id;
+  if (download) {
     tab?.close();
-    throw err;
-  }
-  if (download || !tab) {
-    tab?.close();
-    downloadBlob(blob, attachment.file_name || attachment.attachment_id);
+    await downloadAuthFile(path, name, "*/*");
     return;
   }
-  const url = URL.createObjectURL(blob);
-  tab.location.href = url;
-  // The tab has loaded the bytes long before this; freeing the URL earlier would blank a slow PDF viewer.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  await openAuthFile(path, name, tab ?? null);
 }
 
 /** What to show for a scan status, and the pill tone for it. */
