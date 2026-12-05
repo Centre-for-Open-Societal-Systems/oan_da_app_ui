@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BackLink } from "@/components/ui/BackLink";
-import { cn, todayIso } from "@/lib/utils";
+import { cn, localDateTime, todayIso } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { apiFarmerId, describeFarmerError, listFarmers, type ApiFarmer } from "@/features/farmers";
 import { listAgents, type ApiAgent } from "@/features/agents";
@@ -69,6 +69,9 @@ export function SurveyCapture({ id }: { id: string }) {
   const [step, setStep] = useState(0);
   /** Kept across retries of the same response so the server can return the row already stored. */
   const opId = useRef<string | null>(null);
+  /** When this capture began (the farmer was picked) and when it was first submitted: sent as started_at / completed_at. */
+  const startedAt = useRef<string | null>(null);
+  const completedAt = useRef<string | null>(null);
 
   const refresh = useCallback(
     () =>
@@ -157,6 +160,8 @@ export function SurveyCapture({ id }: { id: string }) {
     setSubmitError(null);
     setShowErrors(false);
     opId.current = null;
+    startedAt.current = localDateTime();
+    completedAt.current = null;
   };
 
   const consentParam = parameters.find((p) => p.type === "consent");
@@ -181,6 +186,8 @@ export function SurveyCapture({ id }: { id: string }) {
     setStatus("Submitting");
     setSubmitError(null);
     opId.current ??= newOpId("rsp");
+    // Kept with the op id, so a retry sends the same times.
+    completedAt.current ??= localDateTime();
     const body: SurveyAnswers = {};
     if (given === "granted") {
       for (const p of visibleParams) {
@@ -199,6 +206,8 @@ export function SurveyCapture({ id }: { id: string }) {
         ...(farmer.kebele_name ? { kebele: farmer.kebele_name } : {}),
         sync_state: state,
         client_op_id: opId.current,
+        started_at: startedAt.current && startedAt.current <= completedAt.current ? startedAt.current : completedAt.current,
+        completed_at: completedAt.current,
         ...(!isDA && daId ? { da_id: daId } : {}),
       });
       setStatus(state);

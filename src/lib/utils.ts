@@ -9,6 +9,10 @@ export function cn(...inputs: ClassValue[]) {
 export const todayIso = (now = new Date()) =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
+/** Now in the browser's time zone, "2026-10-15 09:30:00": the site-local datetime the backend takes. */
+export const localDateTime = (now = new Date()) =>
+  `${todayIso(now)} ${[now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":")}`;
+
 /** Starts like a date: "2026-11-15", "2026-11-15 12:00:00", "2026-11-15T09:00:00+03:00". */
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
 
