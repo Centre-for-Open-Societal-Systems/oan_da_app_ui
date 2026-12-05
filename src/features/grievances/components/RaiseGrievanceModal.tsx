@@ -65,12 +65,16 @@ const FARMER_LOOKUP_PAGE_SIZE = 5;
 export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onSubmitted }: Props) {
   const role = useAuthStore((s) => s.role);
   const accountName = useAuthStore((s) => s.user?.name);
+  const accountMobile = useAuthStore((s) => s.user?.mobile?.trim() || "");
   const agent = useAuthStore((s) => s.profile?.agent);
-  // /me sends no DA record (agent is null), so the signed-in user's own name and mobile come from
-  // GET /profile/my_profile (every role has one).
-  const myProfile = useMyProfile(isOpen && !agent);
+  // The signed-in user's own mobile comes from GET /me (user.mobile_number). Only an older backend without it, which
+  // sends no DA record either, makes the form read GET /profile/my_profile for the name and mobile.
+  const myProfile = useMyProfile(isOpen && !agent && !accountMobile);
   const myRecord: DaProfile | null = myProfile?.profile ?? null;
-  const self = useMemo(() => selfSubmitter(agent ?? myRecord, accountName), [agent, myRecord, accountName]);
+  const self = useMemo(() => {
+    const fromRecord = selfSubmitter(agent ?? myRecord, accountName);
+    return { name: fromRecord.name, mobile: accountMobile || fromRecord.mobile };
+  }, [agent, myRecord, accountName, accountMobile]);
 
   const [forWhom, setForWhom] = useState<"farmer" | "me">(farmerId ? "farmer" : "me");
   // Fixed when launched from a farmer profile, otherwise typed in.

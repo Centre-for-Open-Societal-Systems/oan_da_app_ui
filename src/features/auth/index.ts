@@ -4,6 +4,7 @@ export * from "./registeredAccounts";
 export * from "./session";
 export * from "./download";
 export * from "./login";
+export * from "./rememberLogin";
 export * from "./passwordReset";
 export * from "./keycloak";
 export * from "./me";

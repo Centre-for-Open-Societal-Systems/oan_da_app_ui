@@ -1,4 +1,5 @@
-// Shape of a row in the Woreda approval queue; the rows come from GET /profile/change-requests (app/(dashboard)/approvals).
+// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests) and Workflow Actions such as
+// Kebele assignments (GET /approvals), see app/(dashboard)/approvals.
 import type { PillTone } from "@/components/ui/Pill";
 
 export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
@@ -37,6 +38,13 @@ export interface ApprovalRequest {
   status: ApprovalRequestStatus;
   data: { label: string; value: string; verified?: boolean }[];
   trail: ApprovalTrailStep[];
+  /**
+   * Where it is decided: "profile" (POST /profile/change-requests/{id}/decide, which also sends an approved change to
+   * the DA Registry) or "workflow" (POST /approvals/action, approve / reject only). Profile when left out.
+   */
+  source?: "profile" | "workflow";
+  /** The Frappe doctype of a "workflow" row (its reference_doctype). */
+  doctype?: string;
 }
 
 export type ApprovalTab = "all" | "onboarding" | "profile" | "assignment";

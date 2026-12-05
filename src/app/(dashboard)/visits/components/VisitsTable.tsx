@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMyProfile } from "@/features/profile";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Card } from "@/components/ui/Card";
 import { tabClass } from "@/components/ui/PageTabs";
@@ -58,15 +57,12 @@ export function VisitsTable() {
   // GET /visits is scoped by the backend: a DA gets every visit in their Kebeles, officers those in their scope. The
   // table shows all of them, a DA's included; the Visit Planner calendar is the one narrowed to the DA's own visits.
   const isDA = useAuthStore((s) => s.role === "DA");
-  // A DA's own DA-ID: /me sends none, so it is read from GET /profile/my_profile.
-  const storedDaId = useAuthStore((s) => s.profile?.daId ?? null);
-  const myDaId = useMyProfile(isDA && !storedDaId)?.profile?.da_id;
-  const ownDaId = storedDaId ?? myDaId ?? null;
+  const ownDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const ownUser = useAuthStore((s) => s.user?.id ?? null);
   const me = { user: ownUser, daId: ownDaId };
-  // "View planned": the Visit Planner calendar on the visit's day. For a DA only on another DA's visit (their own are on
-  // their calendar already); an officer has it on every row.
-  const showViewPlanned = (v: VisitRecord) => !isDA || (!!ownDaId && !!v.daId && v.daId !== ownDaId);
+  // "View planned": the Visit Planner calendar on the visit's day. For a DA only on another DA's visit, told apart by the
+  // visit's user against the signed-in user (their own are on their calendar already); an officer has it on every row.
+  const showViewPlanned = (v: VisitRecord) => !isDA || (!!ownUser && !!v.ownerUser && v.ownerUser !== ownUser);
   const [date, setDate] = useState(isoToday);
   const [selectedDate, setSelectedDate] = useState(isoToday);
   // Rows and the day they were loaded for; a mismatch means a newer day is loading.

@@ -24,8 +24,9 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Role } from "@/lib/rbac";
 
-/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with da_id). */
-const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor", "Admin"];
+/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with da_id): the backend
+ * takes it only from the Supervisor of the DA's Woreda. */
+const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor"];
 
 type Tab = "overview" | "documents";
 

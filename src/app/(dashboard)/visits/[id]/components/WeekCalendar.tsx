@@ -17,11 +17,15 @@ import { WeekView } from "./WeekView";
 // The API's maximum for one list call.
 const CALENDAR_LIMIT = 500;
 
-/** `startDate`: the day the calendar opens on (the opened visit's), else today. */
-export function WeekCalendar({ daId, reload, gatherings, startDate }: { daId?: string; reload: number; gatherings: GatheringActions; startDate?: string }) {
+/**
+ * `startDate`: the day the calendar opens on (the opened visit's), else today. `onlyUser`: show only the visits of this
+ * user (a DA's own; GET /visits filters by DA-ID only, so they are picked out here by the visit's user).
+ */
+export function WeekCalendar({ daId, onlyUser, reload, gatherings, startDate }: { daId?: string; onlyUser?: string; reload: number; gatherings: GatheringActions; startDate?: string }) {
   const c = useWeekCalendar(startDate);
   const query = { from: c.from, to: c.to, da_id: daId, limit: CALENDAR_LIMIT };
-  const { items, error } = usePlannerVisits(query, reload);
+  const { items: read, error } = usePlannerVisits(query, reload);
+  const items = useMemo(() => (onlyUser ? read.filter((v) => v.user === onlyUser) : read), [read, onlyUser]);
   // Gatherings sit in the same day columns; a failed gatherings call leaves the visits in place.
   const { items: gatheringRows, error: gatheringsError } = usePlannerGatherings(query, reload);
   const byDate = useMemo(() => plannerVisitsByDate(items, gatheringRows), [items, gatheringRows]);

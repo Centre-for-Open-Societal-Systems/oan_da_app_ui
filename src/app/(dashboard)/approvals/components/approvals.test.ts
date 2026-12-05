@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { approvalResult, DECISION_API, isOpen, toApprovalRequest } from "./approvals";
+import { approvalResult, DECISION_API, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
 
 const pending: ChangeRequest = {
   name: "DA-PCR-2026-0000069",
@@ -77,5 +77,37 @@ describe("approvalResult", () => {
     const sent: ChangeRequest = { ...pending, name: "A", status: "Applied", registry_sync_state: "Accepted" };
     const failed: ChangeRequest = { ...pending, name: "B", status: "Approved", registry_sync_state: "Failed", registry_error: "Registry timeout" };
     expect(approvalResult([sent, failed])).toEqual({ sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
+  });
+});
+
+describe("Kebele assignment in the approvals inbox", () => {
+  const action = {
+    name: "8f1c2a7d3e",
+    reference_doctype: "DA Kebele Assignment",
+    reference_name: "DA-KAS-2026-0000007",
+    workflow_state: "Pending Approval",
+    status: "Open",
+    owner: "sup@x",
+    owner_full_name: "Abebe Kebede",
+    creation: "2026-12-05 09:40:00",
+  };
+  const row = {
+    da_id: "DA-000001", agent: "Marta Bekele", region: "ET04", woreda: "ET04-W01", kebele: "ET04-W01-K03", kebele_name: null, farmers: 120,
+    status: "Active" as const, assignment_status: "Effective" as const, assignment_id: "DA-KAS-2026-0000007", effective_date: "2026-12-10",
+    geofence: "Not checked" as const, geofence_reason: null, mode: "Automatic" as const, assigned_by: "Abebe Kebede", flagged: null,
+  };
+
+  it("reads the action with the assignment's details, decided through the workflow", () => {
+    const r = toAssignmentApproval(action, row, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
+    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → Marta Bekele", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment" });
+    expect(r.data).toContainEqual({ label: "Effective date", value: "10 Dec 2026" });
+    expect(r.submittedBy.name).toBe("Abebe Kebede");
+    expect(isOpen(r)).toBe(true);
+  });
+
+  it("shows the assignment id when its row cannot be read", () => {
+    const r = toAssignmentApproval(action, undefined);
+    expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
+    expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
   });
 });

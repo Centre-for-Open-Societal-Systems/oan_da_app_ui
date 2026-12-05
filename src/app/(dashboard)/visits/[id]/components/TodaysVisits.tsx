@@ -15,6 +15,8 @@ import { VisitLocationsButton } from "./VisitLocationsButton";
 
 interface TodaysVisitsProps {
   daId?: string;
+  /** Only this user's visits (a DA's own), picked out by the visit's user. */
+  onlyUser?: string;
   reload: number;
   canAct: (visit: VisitRecord) => boolean;
   /** Start shows only for a signed-in Development Agent. */
@@ -24,8 +26,9 @@ interface TodaysVisitsProps {
   gatherings: GatheringActions;
 }
 
-export function TodaysVisits({ daId, reload, canAct, canStart, onStart, onLogOutcome, gatherings }: TodaysVisitsProps) {
-  const { items, error, loading: visitsLoading } = usePlannerVisits({ date: todayIso, da_id: daId }, reload);
+export function TodaysVisits({ daId, onlyUser, reload, canAct, canStart, onStart, onLogOutcome, gatherings }: TodaysVisitsProps) {
+  const { items: read, error, loading: visitsLoading } = usePlannerVisits({ date: todayIso, da_id: daId }, reload);
+  const items = onlyUser ? read.filter((v) => v.user === onlyUser) : read;
   const { items: gatheringRows, error: gatheringsError, loading: gatheringsLoading } = usePlannerGatherings({ date: todayIso, da_id: daId }, reload);
   const loading = visitsLoading || gatheringsLoading;
   const today = items.filter(isOnPlanner);

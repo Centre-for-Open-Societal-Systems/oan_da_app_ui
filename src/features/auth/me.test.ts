@@ -99,6 +99,11 @@ describe("toMeSession", () => {
     });
   });
 
+  it("keeps the mobile from /me on the user, and leaves it out when /me has none", () => {
+    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", mobile_number: " 0911000000 " } }))!.user).toEqual({ id: "u", name: "U", email: "u@x", mobile: "0911000000" });
+    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", mobile_number: null } }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
+  });
+
   it("rejects a role the portal does not know", () => {
     expect(toMeSession(me({ role: "Auditor" }))).toBeNull();
   });

@@ -7,6 +7,8 @@ import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
+import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -31,6 +33,17 @@ import {
 
 type CaptureStatus = "Submitting" | ResponseStatus | null;
 
+const agentOption = (a: ApiAgent): DropdownOption => ({ value: a.da_id, label: a.full_name || a.da_id, description: a.da_id });
+const farmerOption = (f: ApiFarmer, answered: boolean): DropdownOption => ({
+  value: apiFarmerId(f),
+  label: f.record_name || apiFarmerId(f),
+  description: [f.functional_record_id, f.kebele_name].filter(Boolean).join(" · "),
+  ...(answered ? { trailing: "answered" } : {}),
+});
+/** The picked option stays in the list while a search shows others. */
+const withPicked = (options: DropdownOption[], picked: DropdownOption | null): DropdownOption[] =>
+  picked && !options.some((o) => o.value === picked.value) ? [picked, ...options] : options;
+
 // FR-09d response capture: farmer from the DA's Kebele → consent → the questions one at a time (Previous / Next, or jump
 // to any question by its number) → POST /surveys/{id}/responses.
 // Submitted responses are final; there is no draft. One completed response per farmer per survey, across all DAs.
@@ -40,12 +53,13 @@ export function SurveyCapture({ id }: { id: string }) {
   const [task, setTask] = useState<SurveyTask | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [farmers, setFarmers] = useState<ApiFarmer[] | null>(null);
-  const [farmersError, setFarmersError] = useState<string | null>(null);
-  const [agents, setAgents] = useState<ApiAgent[] | null>(null);
-  const [daId, setDaId] = useState("");
+  // Farmers in the caller's scope (GET /farmers meta), for the progress line.
+  const [farmerTotal, setFarmerTotal] = useState<number | null>(null);
+  const [collector, setCollector] = useState<ApiAgent | null>(null);
+  const daId = collector?.da_id ?? "";
 
-  const [farmerId, setFarmerId] = useState("");
+  const [farmer, setFarmer] = useState<ApiFarmer | null>(null);
+  const farmerId = farmer ? apiFarmerId(farmer) : "";
   const [language, setLanguage] = useState("English");
   const [answers, setAnswers] = useState<SurveyAnswers>({});
   const [status, setStatus] = useState<CaptureStatus>(null);
@@ -69,30 +83,34 @@ export function SurveyCapture({ id }: { id: string }) {
 
   useEffect(() => {
     let current = true;
-    listFarmers({ pageSize: 500 })
-      .then(({ items }) => current && setFarmers(items))
-      .catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
+    listFarmers({ pageSize: 1 })
+      .then(({ total }) => current && setFarmerTotal(total))
+      .catch(() => undefined);
     return () => {
       current = false;
     };
   }, []);
 
-  // A Supervisor / Admin collects on behalf of a DA of the survey's Woreda.
-  useEffect(() => {
-    if (isDA || !task) return;
-    let current = true;
-    listAgents({ woreda: task.woreda ?? undefined, limit: 500 })
-      .then(({ agents: rows }) => current && setAgents(task.assignmentMode === "Selected" && task.assignedDaIds?.length ? rows.filter((a) => task.assignedDaIds!.includes(a.da_id)) : rows))
-      .catch(() => current && setAgents([]));
-    return () => {
-      current = false;
-    };
-  }, [isDA, task]);
+  // The pickers read their options from the server only when opened, a page at a time; typing searches the rest
+  // (GET /farmers search_text, GET /agents search), as on My Farmers.
+  // Capture needs a Kebele, so farmers without one are not offered.
+  const farmerPick = useLazyOptions(
+    "survey-farmers",
+    async (search) => (await listFarmers({ searchText: search, pageSize: LAZY_OPTIONS_LIMIT })).items.filter((f) => f.kebele_name),
+    describeFarmerError,
+  );
+  // A Supervisor / Admin collects on behalf of a DA of the survey's Woreda (only the assigned DAs, when it names them).
+  const assignedDas = task?.assignmentMode === "Selected" && task.assignedDaIds?.length ? task.assignedDaIds : null;
+  const agentPick = useLazyOptions(
+    `survey-agents:${task?.woreda ?? ""}:${assignedDas?.join(",") ?? ""}`,
+    async (search) => {
+      const { agents } = await listAgents({ woreda: task?.woreda ?? undefined, search: search || undefined, limit: LAZY_OPTIONS_LIMIT });
+      return assignedDas ? agents.filter((a) => assignedDas.includes(a.da_id)) : agents;
+    },
+    (err) => (err instanceof Error && err.message ? err.message : "Could not load the development agents."),
+  );
 
   const answered = useMemo(() => new Set(task?.answered ?? []), [task]);
-  // Capture needs a Kebele, so farmers without one are not offered.
-  const capturable = useMemo(() => (farmers ?? []).filter((f) => f.kebele_name), [farmers]);
-  const farmer = capturable.find((f) => apiFarmerId(f) === farmerId);
   const isAnsweredFarmer = (f: ApiFarmer) => answered.has(apiFarmerId(f)) || answered.has(f.internal_record_id);
   const duplicate = Boolean(farmer && isAnsweredFarmer(farmer));
 
@@ -311,7 +329,7 @@ export function SurveyCapture({ id }: { id: string }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Progress</p>
                 <p className="text-[13.5px] font-semibold text-ink">
-                  {farmers ? `${task.collected} of ${capturable.length} farmers` : `${task.collected} collected`}
+                  {farmerTotal !== null ? `${task.collected} of ${farmerTotal.toLocaleString()} farmers` : `${task.collected} collected`}
                   {task.queued > 0 ? ` · ${task.queued} queued on device` : ""}
                 </p>
               </div>
@@ -325,24 +343,42 @@ export function SurveyCapture({ id }: { id: string }) {
           {!isDA && (
             <div className="mt-4">
               <label htmlFor="collector" className="text-[13.5px] sm:text-[14px] font-semibold text-ink">Collecting for DA</label>
-              <Select id="collector" value={daId} disabled={submitting} onChange={(e) => setDaId(e.target.value)} className="mt-1.5 w-full">
-                <option value="">{agents ? (agents.length ? "Select DA…" : "No DA found") : "Loading DAs…"}</option>
-                {agents?.map((a) => <option key={a.da_id} value={a.da_id}>{a.full_name} — {a.da_id}</option>)}
-              </Select>
+              <Dropdown
+                id="collector"
+                searchable
+                className="mt-1.5 w-full"
+                value={daId}
+                disabled={submitting}
+                onChange={(id) => setCollector(agentPick.items.find((a) => a.da_id === id) ?? (collector?.da_id === id ? collector : null))}
+                options={withPicked(agentPick.items.map(agentOption), collector && agentOption(collector))}
+                onSearch={agentPick.onSearch}
+                placeholder="Select DA…"
+                searchPlaceholder="Search by name or DA-ID…"
+                noResultsText={agentPick.loading ? "Loading DAs…" : (agentPick.error ?? "No DA found")}
+              />
             </div>
           )}
 
           <div className="mt-4">
             <label htmlFor="farmer" className="text-[14px] font-semibold text-ink">Farmer</label>
-            <Select id="farmer" value={farmerId} disabled={submitting || readOnly} onChange={(e) => { setFarmerId(e.target.value); setStatus(null); resetCapture(); }} className="mt-1.5 w-full">
-              <option value="">{farmers ? (capturable.length === 0 ? "No farmer in your Kebele" : "Select farmer....") : "Loading farmers…"}</option>
-              {capturable.map((f) => (
-                <option key={apiFarmerId(f)} value={apiFarmerId(f)}>
-                  {f.record_name}{f.functional_record_id ? ` (${f.functional_record_id})` : ""} — {f.kebele_name}{isAnsweredFarmer(f) ? " · answered" : ""}
-                </option>
-              ))}
-            </Select>
-            {farmersError && <p className="mt-1.5 text-[12.5px] font-medium text-danger">{farmersError}</p>}
+            <Dropdown
+              id="farmer"
+              searchable
+              className="mt-1.5 w-full"
+              value={farmerId}
+              disabled={submitting || readOnly}
+              onChange={(id) => {
+                setFarmer(farmerPick.items.find((f) => apiFarmerId(f) === id) ?? (farmerId === id ? farmer : null));
+                setStatus(null);
+                resetCapture();
+              }}
+              options={withPicked(farmerPick.items.map((f) => farmerOption(f, isAnsweredFarmer(f))), farmer && farmerOption(farmer, isAnsweredFarmer(farmer)))}
+              onSearch={farmerPick.onSearch}
+              placeholder="Select farmer…"
+              searchPlaceholder="Search name, Farmer-ID or phone…"
+              noResultsText={farmerPick.loading ? "Loading farmers…" : (farmerPick.error ?? "No farmer found in your area")}
+            />
+            {farmerPick.error && <p className="mt-1.5 text-[12.5px] font-medium text-danger">{farmerPick.error}</p>}
             {duplicate && !done && <p className="mt-1.5 text-[12.5px] font-medium text-danger">A response for this farmer already exists for this survey — one response per farmer.</p>}
           </div>
 
@@ -410,7 +446,7 @@ export function SurveyCapture({ id }: { id: string }) {
                 <Button
                   type="button"
                   variant="brand"
-                  onClick={() => { setFarmerId(""); setStatus(null); resetCapture(); }}
+                  onClick={() => { setFarmer(null); setStatus(null); resetCapture(); }}
                   className="w-full sm:w-auto h-10 px-6 font-semibold"
                 >
                   Next farmer

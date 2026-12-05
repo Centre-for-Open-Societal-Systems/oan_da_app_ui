@@ -1,5 +1,7 @@
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
+import { formatAssignmentDate, type ApiAssignmentRow } from "@/features/assignments";
 import { changeRows, type ChangeRequest, type ChangeRequestDecision } from "@/features/profile";
+import type { WorkflowAction } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 
 export type Decision = "approve" | "changes" | "reject";
@@ -95,6 +97,47 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
     status,
     data,
     trail,
+  };
+}
+
+/**
+ * A Kebele assignment waiting in the approvals inbox (a GET /approvals Workflow Action) in the queue's shape. Its
+ * details come from the matching GET /assignments row (`row`, by assignment id) when the caller can read it.
+ */
+export function toAssignmentApproval(action: WorkflowAction, row: ApiAssignmentRow | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
+  const name = (code: string | null | undefined) => (code ? (areaNames[code] ?? code) : "—");
+  const kebele = row?.kebele ? (row.kebele_name || name(row.kebele)) : "—";
+  const woredaName = name(row?.woreda);
+  const agent = row?.agent || row?.da_id || "—";
+  const by = action.owner_full_name || action.owner || "—";
+  const state = action.workflow_state || "Awaiting approval";
+  return {
+    id: action.reference_name,
+    kind: "Assignment",
+    title: row ? `Kebele assignment — ${kebele} → ${agent}` : `Kebele assignment ${action.reference_name}`,
+    place: kebele,
+    kebele,
+    woreda: `${woredaName} woreda`,
+    woredaCode: row?.woreda ?? undefined,
+    daId: row?.da_id,
+    submittedAt: formatDateTime(action.creation),
+    submittedBy: { name: by, agentId: row?.da_id ?? "—", initials: initialsOf(by) },
+    status: action.status === "Open" ? "Awaiting verification" : "Approved",
+    data: [
+      { label: "Agent", value: agent },
+      { label: "DA-ID", value: row?.da_id ?? "—" },
+      { label: "Kebele", value: kebele },
+      { label: "Woreda", value: woredaName },
+      { label: "Effective date", value: formatAssignmentDate(row?.effective_date ?? null) },
+      { label: "Workflow state", value: state },
+      { label: "Assignment", value: action.reference_name },
+    ],
+    trail: [
+      { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
+      { label: state, detail: "Waiting for your approval", at: "Current", current: true },
+    ],
+    source: "workflow",
+    doctype: action.reference_doctype,
   };
 }
 

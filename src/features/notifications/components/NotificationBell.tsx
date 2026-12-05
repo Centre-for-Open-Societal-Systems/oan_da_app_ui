@@ -2,14 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import {
-  NotificationsPanel,
-  createFallbackNotifications,
-  isFallbackNotification,
-  notificationGroupOf,
-  type AppNotification,
-  type NotificationsTab,
-} from "@/components/layout/NotificationsPanel";
+import { NotificationsPanel, type AppNotification, type NotificationsTab } from "@/components/layout/NotificationsPanel";
 import { useAuthStore } from "@/store/useAuthStore";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../api";
 
@@ -28,21 +21,10 @@ interface ListState {
   failed: boolean;
 }
 
-interface LiveCoverage {
-  today: boolean;
-  yesterday: boolean;
-}
-
-function coverageOf(items: AppNotification[], now = new Date()): LiveCoverage {
-  return {
-    today: items.some((n) => notificationGroupOf(n.at, now) === "Today"),
-    yesterday: items.some((n) => notificationGroupOf(n.at, now) === "Yesterday"),
-  };
-}
-
 const emptySubscribe = () => () => {};
 
-// Header bell: unread badge from the API's meta.unread_count, and the drawer listing the user's notifications.
+// Header bell: unread badge from the API's meta.unread_count, and the drawer listing the user's notifications. Only the
+// API's notifications are shown (no sample rows), so a read state always comes from, and is saved to, the server.
 export function NotificationBell() {
   const router = useRouter();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
@@ -53,17 +35,11 @@ export function NotificationBell() {
   const [reload, setReload] = useState(0);
   const [list, setList] = useState<ListState | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [fallbackItems, setFallbackItems] = useState<AppNotification[]>(() => createFallbackNotifications());
-  const [liveCoverage, setLiveCoverage] = useState<LiveCoverage | null>(null);
-
   const refreshCount = useCallback(() => {
-    listNotifications({ unread: false, limit: PAGE_SIZE })
-      .then((page) => {
-        setLiveCoverage(coverageOf(page.items));
-        setUnreadCount(page.unreadCount);
-      })
+    listNotifications({ unread: true, limit: 1 })
+      .then((page) => setUnreadCount(page.unreadCount))
       .catch(() => {
-        setLiveCoverage(null);
+        // Keeps the last count; the next poll tries again.
       });
   }, []);
 
@@ -84,39 +60,22 @@ export function NotificationBell() {
     listNotifications({ unread: tab === "unread", limit: PAGE_SIZE })
       .then((page) => {
         if (!current) return;
-        if (tab === "all") {
-          setLiveCoverage(coverageOf(page.items));
-        }
         setList({ key, items: page.items, hasMore: page.items.length === PAGE_SIZE, error: null, failed: false });
         setUnreadCount(page.unreadCount);
       })
       .catch(() => {
         if (!current) return;
-        setLiveCoverage(null);
-        setList({ key, items: [], hasMore: false, error: null, failed: true });
+        setList({ key, items: [], hasMore: false, error: "Could not load notifications.", failed: true });
       });
     return () => {
       current = false;
     };
   }, [isOpen, hasSession, tab, key]);
 
-  const now = new Date();
   const ready = !hasSession || list?.key === key;
-  const apiUnavailable = !hasSession || (list?.key === key ? list.failed : liveCoverage === null);
-  const coverage = apiUnavailable ? { today: false, yesterday: false } : (liveCoverage ?? { today: false, yesterday: false });
-
-  const activeFallbackItems = fallbackItems.filter((n) => {
-    const group = notificationGroupOf(n.at, now);
-    if (group === "Today") return !coverage.today;
-    if (group === "Yesterday") return !coverage.yesterday;
-    return false;
-  });
-
-  const fallbackUnreadCount = activeFallbackItems.filter((n) => !n.read).length;
-  const displayedFallback = tab === "unread" ? activeFallbackItems.filter((n) => !n.read) : activeFallbackItems;
-  const liveItems = list?.key === key && !list.failed ? list.items : [];
-  const items = !ready ? [] : [...displayedFallback, ...liveItems];
-  const effectiveUnreadCount = (apiUnavailable ? 0 : unreadCount) + fallbackUnreadCount;
+  const apiUnavailable = !hasSession || (list?.key === key && list.failed);
+  const items = ready && list?.key === key && !list.failed ? list.items : [];
+  const effectiveUnreadCount = hasSession ? unreadCount : 0;
   const badgeCount = mounted ? effectiveUnreadCount : 0;
 
   const open = () => {
@@ -143,13 +102,9 @@ export function NotificationBell() {
   // Shown read straight away; if the call fails, the next count refresh puts the badge right.
   const openNotification = (n: AppNotification) => {
     if (!n.read) {
-      if (isFallbackNotification(n.id)) {
-        setFallbackItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
-      } else {
-        setList((prev) => (prev ? { ...prev, items: prev.items.map((x) => (x.id === n.id ? { ...x, read: true } : x)) } : prev));
-        setUnreadCount((c) => Math.max(0, c - 1));
-        markNotificationRead(n.id).catch(refreshCount);
-      }
+      setList((prev) => (prev ? { ...prev, items: prev.items.map((x) => (x.id === n.id ? { ...x, read: true } : x)) } : prev));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      markNotificationRead(n.id).catch(refreshCount);
     }
     if (n.href) {
       setIsOpen(false);
@@ -157,13 +112,12 @@ export function NotificationBell() {
     }
   };
 
+  // POST /notifications/read-all saves it on the server, so it holds after signing out and in again.
   const markAllRead = () => {
-    setFallbackItems((prev) => prev.map((n) => ({ ...n, read: true })));
-    if (!apiUnavailable) {
-      setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })) } : prev));
-      setUnreadCount(0);
-      markAllNotificationsRead().catch(refreshCount);
-    }
+    if (!hasSession) return;
+    setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })) } : prev));
+    setUnreadCount(0);
+    markAllNotificationsRead().catch(refreshCount);
   };
 
   return (

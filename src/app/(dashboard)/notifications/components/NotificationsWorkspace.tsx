@@ -2,11 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  isFallbackNotification,
-  type AppNotification,
-  type NotificationsTab,
-} from "@/components/layout/NotificationsPanel";
+import type { AppNotification, NotificationsTab } from "@/components/layout/NotificationsPanel";
 import { usePagination } from "@/components/ui/TablePagination";
 import {
   listNotifications,
@@ -23,17 +19,15 @@ import {
 import { NotificationsCard } from "./NotificationsCard";
 import { NotificationsHeaderCard } from "./NotificationsHeaderCard";
 import type { TimeFilter, TypeFilter } from "./NotificationsToolbar";
-import {
-  createPageSampleNotifications,
-  resolveNotificationCategory,
-  timeBucketOf,
-} from "./notificationVisuals";
+import { resolveNotificationCategory, timeBucketOf } from "./notificationVisuals";
 
 const PAGE_SIZE = 50;
 
 interface ListState {
   key: string;
   items: AppNotification[];
+  /** Unread across all the user's notifications, from the API's meta.unread_count. */
+  unreadCount: number;
   failed: boolean;
 }
 
@@ -46,7 +40,6 @@ export function NotificationsWorkspace() {
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [reload, setReload] = useState(0);
   const [list, setList] = useState<ListState | null>(null);
-  const [sampleItems, setSampleItems] = useState<AppNotification[]>(() => createPageSampleNotifications());
   const [selected, setSelected] = useState<AppNotification | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
@@ -59,31 +52,23 @@ export function NotificationsWorkspace() {
     listNotifications({ unread: false, limit: PAGE_SIZE })
       .then((page) => {
         if (!current) return;
-        setList({ key, items: page.items, failed: false });
+        setList({ key, items: page.items, unreadCount: page.unreadCount, failed: false });
       })
       .catch(() => {
         if (!current) return;
-        setList({ key, items: [], failed: true });
+        setList({ key, items: [], unreadCount: 0, failed: true });
       });
     return () => {
       current = false;
     };
   }, [hasSession, key]);
 
+  // Only the API's notifications (no sample rows), so a read state always comes from, and is saved to, the server.
   const now = new Date();
   const ready = !hasSession || list?.key === key;
   const apiUnavailable = !hasSession || (list?.key === key ? list.failed : false);
-  const liveItems = list?.key === key && !list.failed ? list.items : [];
-
-  // Fill Today/Yesterday/Earlier-this-week/Last-week sections whenever live data has none in those buckets.
-  const activeSamples = sampleItems.filter((sample) => {
-    const bucket = timeBucketOf(sample.at, now);
-    if (apiUnavailable || liveItems.length === 0) return true;
-    return !liveItems.some((live) => timeBucketOf(live.at, now) === bucket);
-  });
-
-  const combinedItems = !ready ? [] : [...activeSamples, ...liveItems];
-  const unreadCount = combinedItems.filter((n) => !n.read).length;
+  const combinedItems = ready && list?.key === key && !list.failed ? list.items : [];
+  const unreadCount = list?.key === key && !list.failed ? list.unreadCount : 0;
 
   const filteredItems = combinedItems.filter((n) => {
     if (tab === "unread" && n.read) return false;
@@ -100,12 +85,8 @@ export function NotificationsWorkspace() {
   const { pageRows, paginationProps } = usePagination(filteredItems, 10);
 
   const markReadLocally = (id: string) => {
-    if (isFallbackNotification(id)) {
-      setSampleItems((prev) => prev.map((x) => (x.id === id ? { ...x, read: true } : x)));
-    } else {
-      setList((prev) => (prev ? { ...prev, items: prev.items.map((x) => (x.id === id ? { ...x, read: true } : x)) } : prev));
-      markNotificationRead(id).catch(() => setReload((r) => r + 1));
-    }
+    setList((prev) => (prev ? { ...prev, items: prev.items.map((x) => (x.id === id ? { ...x, read: true } : x)), unreadCount: Math.max(0, prev.unreadCount - 1) } : prev));
+    markNotificationRead(id).catch(() => setReload((r) => r + 1));
   };
 
   const handleSelectNotification = (n: AppNotification) => {
@@ -116,12 +97,11 @@ export function NotificationsWorkspace() {
     setSelected(nextNotification);
   };
 
+  // POST /notifications/read-all saves it on the server, so it holds after signing out and in again.
   const handleMarkAllRead = () => {
-    setSampleItems((prev) => prev.map((n) => ({ ...n, read: true })));
-    if (!apiUnavailable) {
-      setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })) } : prev));
-      markAllNotificationsRead().catch(() => setReload((r) => r + 1));
-    }
+    if (apiUnavailable) return;
+    setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })), unreadCount: 0 } : prev));
+    markAllNotificationsRead().catch(() => setReload((r) => r + 1));
   };
 
   const resetToFirstPage = () => {

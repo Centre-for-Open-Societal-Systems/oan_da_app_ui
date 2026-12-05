@@ -11,6 +11,8 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** The user's mobile from GET /me (DA Registry number, else the account's); absent when it has none. */
+  mobile?: string | null;
 }
 
 /** Bearer tokens from POST /v1/auth/login, rotated by /auth/refresh (see features/auth/session). */
