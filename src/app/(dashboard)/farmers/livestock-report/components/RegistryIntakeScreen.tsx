@@ -1,0 +1,679 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { BackLink } from "@/components/ui/BackLink";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { SegmentTabs } from "@/components/ui/SegmentTabs";
+import { ApiError } from "@/lib/api";
+import { readDraft, removeDraft, writeDraft } from "@/lib/drafts";
+import { cn } from "@/lib/utils";
+import {
+  buildSectionRecords,
+  deriveValues,
+  describeRegistryIntakeError,
+  emptyValues,
+  fieldId,
+  isFieldVisible,
+  loadSubjectRecords,
+  pickerChoices,
+  prefillValues,
+  readSubjectRecords,
+  sectionOfError,
+  submitIntake,
+  useIntakeCatalogs,
+  useIntakeForm,
+  validateIntake,
+  type IntakeErrors,
+  type IntakeField,
+  type IntakeForm,
+  type IntakeProgress,
+  type IntakeRow,
+  type IntakeSection,
+  type IntakeValues,
+  type RegistryRecord,
+  type SubjectRecords,
+} from "@/features/registryIntake";
+import { SectionCard } from "../../[id]/components/SectionCard";
+import { IntakeFieldInput, IntakeGeoPicker } from "./IntakeFields";
+
+/** Who a form is about, when it starts by finding them: which field of the live form names them, and how to read their records. */
+export interface IntakeSubject {
+  /** "Farmer": the word for the subject on the screen. */
+  label: string;
+  /** The form field that holds the subject's id. Its label, placeholder and pattern come from the live form. */
+  field: string;
+  /** The column of the subject's own register row that holds their name, when there is one. */
+  nameField?: string;
+  /**
+   * The subject where they are registered, when that is another registry than the form's (a farmer in the Farmer
+   * Registry): null when they are not there, and the form is not started. Leave out to start a form for any id.
+   */
+  find?: (id: string) => Promise<{ name?: string } | null>;
+  /**
+   * The subject's rows in the registry (register records and submissions). Leave out to read them through the form's
+   * own routes (loadSubjectRecords): its register searched for the id.
+   */
+  load?: (id: string) => Promise<RegistryRecord[]>;
+}
+
+export interface RegistryIntakeScreenProps {
+  /** The form_name of GET /registry_intake_form (livestock). */
+  formName: string;
+  title: string;
+  intro: string;
+  /** Leave out for a form that is not about one subject: it then opens straight away. */
+  subject?: IntakeSubject;
+}
+
+/**
+ * How a draft's registry progress is kept. A draft written by an earlier way of submitting may hold a parent row the
+ * registry no longer accepts: its values are still good, its progress is not, so the form is sent as a new submission.
+ */
+const DRAFT_VERSION = 3;
+
+/**
+ * The progress of a draft that can still be used. A draft of the current way is used as it is. One written when each
+ * part of the form's own register row was saved alone holds a row with only its last part in it: those parts are sent
+ * again (with the whole row, onto the same row), and what already links to that row stays saved. An older one starts
+ * a new submission.
+ */
+function usableProgress(form: IntakeForm, draft: Draft): IntakeProgress | null {
+  if (!draft.progress || draft.version === DRAFT_VERSION) return draft.progress;
+  if (draft.version !== 2) return null;
+  const parts = new Set(form.sections.filter((s) => !s.isList && s.registerId === form.registerId).map((s) => s.id));
+  return { ...draft.progress, saved: draft.progress.saved.filter((id) => !parts.has(id)) };
+}
+
+interface Draft {
+  version?: number;
+  formId: string;
+  /** The subject the draft is for; a draft of another subject is not picked up. */
+  subject?: string;
+  values: IntakeValues;
+  progress: IntakeProgress | null;
+  savedAt: string;
+}
+
+interface Found {
+  id: string;
+  name: string;
+  about: SubjectRecords;
+}
+
+type Notice = { tone: "success" | "info" | "error"; title: string; body?: string };
+
+const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const initials = (name: string) => name.split(" ").filter(Boolean).map((n) => n[0]).slice(0, 2).join("").toUpperCase() || "—";
+
+/** Why a picker has nothing to offer: its rows are the entries of another step, named by one of that step's fields. */
+function emptyPickerHint(form: IntakeForm, field: IntakeField): string | undefined {
+  const source = form.sections.find((s) => s.id === field.autofill?.sourceSectionId);
+  if (!source) return undefined;
+  const named = source.fields.find((f) => f.name === field.autofill?.matchField)?.label;
+  return `Nothing to choose yet. Add an entry under "${source.title}"${named ? ` and fill its ${named}` : ""}: it then shows here.`;
+}
+
+function RowCard({ title, index, onRemove, children }: { title: string; index: number; onRemove?: () => void; children: ReactNode }) {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-2xs transition-all duration-200 hover:border-slate-300 hover:shadow-xs">
+      <div
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={cn("flex cursor-pointer select-none items-center justify-between px-4 py-2.5 transition-colors sm:px-5", isOpen ? "border-b border-line bg-slate-50/80 hover:bg-slate-100/70" : "bg-white hover:bg-slate-50")}
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-6 min-w-6 items-center justify-center rounded-md border border-emerald-200/80 bg-emerald-50 px-1.5 text-[11px] font-bold text-brand-green shadow-2xs">#{index + 1}</span>
+          <h4 className="text-[14px] font-bold tracking-tight text-ink">{title}</h4>
+        </div>
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-200/60 bg-rose-50 px-2.5 py-1 text-[12px] font-semibold text-rose-600 shadow-2xs transition-all hover:bg-rose-100 hover:text-rose-700 active:scale-95"
+            >
+              Remove
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
+            aria-expanded={isOpen}
+            onClick={() => setIsOpen((prev) => !prev)}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-2xs transition-all hover:border-brand-green/60 hover:text-brand-green active:scale-90"
+          >
+            <svg className={cn("h-4 w-4 transition-transform duration-250 ease-in-out", isOpen ? "rotate-180 text-brand-green" : "rotate-0 text-slate-400")} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      {isOpen && <div className="bg-white p-4 sm:p-5">{children}</div>}
+    </div>
+  );
+}
+
+function Modal({ children, wide }: { children: ReactNode; wide?: boolean }) {
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex animate-fade-in items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+      <div className={cn("w-full animate-scale-in overflow-hidden rounded-2xl border border-line bg-white shadow-2xl", wide ? "max-w-2xl" : "max-w-sm")}>{children}</div>
+    </div>,
+    document.body,
+  );
+}
+
+function SubjectBadge({ found }: { found: Found }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-green to-emerald-700 text-[16px] font-bold text-white shadow-xs">{initials(found.name)}</div>
+      <div className="min-w-0">
+        <h3 className="truncate text-[17px] font-bold text-ink sm:text-[18px]">{found.name}</h3>
+        <p className="mt-0.5 truncate text-[13px] text-muted sm:text-[13.5px]">
+          {found.id} · {plural(found.about.records, "record")}
+          {found.about.submissions > 0 && ` · ${plural(found.about.submissions, "earlier submission")}`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A registry intake form drawn from the registry's own definition: GET /registry_intake_form gives the sections, fields
+ * and rules, Master Data gives the dropdown and place lists, and each section is one step. A form about one subject
+ * starts by finding them: their id goes into the form field that names them, the form starts from their newest record,
+ * and the pickers offer their rows already on the registers. Submit saves the sections to the registry one by one
+ * (POST /registry_intake_form) and finalizes the draft. "Save draft" keeps the form in this browser; nothing reaches
+ * the registry until Submit.
+ */
+export function RegistryIntakeScreen(props: RegistryIntakeScreenProps) {
+  const loaded = useIntakeForm(props.formName);
+  if (loaded.status === "loading") {
+    return <Card className="px-5 py-8 text-center text-[14px] text-muted shadow-card">Loading the {props.title} form from the registry…</Card>;
+  }
+  if (loaded.status === "error") {
+    return (
+      <div className="flex flex-col gap-4">
+        <BackLink href="/dashboard" />
+        <Banner tone="error" title={`${props.title} form not available`}>
+          {loaded.message}
+        </Banner>
+        <div>
+          <Button type="button" variant="brand" onClick={loaded.reload} className="px-6 font-semibold">
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return <LoadedForm key={loaded.form.formId} {...props} form={loaded.form} />;
+}
+
+function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScreenProps & { form: IntakeForm }) {
+  // The dropdown lists are read step by step: nothing is asked of Master Data until a step that has dropdowns is shown.
+  const { catalogs, ensure, isReady } = useIntakeCatalogs(form);
+  const draftKey = `registry-intake:${formName}`;
+  // The form field that names the subject: the search box takes its label, placeholder and pattern from the live form.
+  const subjectField = useMemo(() => (subject ? form.sections.flatMap((s) => s.fields.map((field) => ({ section: s, field }))).find((f) => f.field.name === subject.field) : undefined), [form, subject]);
+
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
+  const [editing, setEditing] = useState(!subject);
+  const [values, setValues] = useState<IntakeValues>(() => emptyValues(form));
+  const [progress, setProgress] = useState<IntakeProgress | null>(null);
+  const [step, setStep] = useState(form.sections[0].id);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [errors, setErrors] = useState<IntakeErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [savedAt, setSavedAt] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reference, setReference] = useState<string | null | undefined>(undefined);
+
+  // A form that is not about one subject picks its draft up once, after mount: storage is not there on the server.
+  useEffect(() => {
+    if (subject) return;
+    const t = setTimeout(() => {
+      const draft = readDraft<Draft>(draftKey);
+      if (!draft || draft.formId !== form.formId) return;
+      setValues({ ...emptyValues(form), ...draft.values });
+      setProgress(usableProgress(form, draft));
+      setNotice({ tone: "info", title: "Draft restored", body: `Saved at ${draft.savedAt}.` });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [draftKey, form, subject]);
+
+  const registered = useMemo(() => found?.about.registered ?? {}, [found]);
+  const derived = useMemo(() => deriveValues(form, values, catalogs, registered), [form, values, catalogs, registered]);
+  const index = Math.max(0, form.sections.findIndex((s) => s.id === step));
+  const section = form.sections[index];
+  const stepReady = isReady(section);
+
+  useEffect(() => {
+    if (editing) void ensure([section]);
+  }, [editing, section, ensure]);
+  const isLast = index === form.sections.length - 1;
+  const locked = !!progress?.saved.includes(section.id);
+
+  const goTo = (i: number) => {
+    setStep(form.sections[i].id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const search = async () => {
+    if (!subject || !subjectField || searching) return;
+    setSearchError(null);
+    setFound(null);
+    const { field } = subjectField;
+    const matches = (id: string) => {
+      try {
+        return !field.pattern || new RegExp(field.pattern).test(id);
+      } catch {
+        return true;
+      }
+    };
+    // An id typed in lower case is taken in upper case when only that fits the form's pattern.
+    const typed = query.trim();
+    const id = matches(typed) ? typed : typed.toUpperCase();
+    if (!typed || !matches(id)) {
+      setSearchError(`Enter the ${field.label}${field.placeholder ? `: ${field.placeholder}` : ""}.`);
+      return;
+    }
+    setSearching(true);
+    try {
+      const known = subject.find ? await subject.find(id) : undefined;
+      if (known === null) {
+        setSearchError(`No ${subject.label.toLowerCase()} found with ID "${id}".`);
+        return;
+      }
+      const about = readSubjectRecords(form, await (subject.load ? subject.load(id) : loadSubjectRecords(formName, form, field.name, id)));
+      const draft = readDraft<Draft>(draftKey);
+      const restored = draft && draft.formId === form.formId && draft.subject === id ? draft : null;
+      const start: IntakeValues = restored ? { ...emptyValues(form), ...restored.values } : { ...emptyValues(form), ...prefillValues(form, about.latest) };
+      // The subject's id is the one searched for, whatever the newest record or the draft holds.
+      start[subjectField.section.id] = [{ ...(start[subjectField.section.id]?.[0] ?? {}), [field.name]: id }];
+      const name = subject.nameField && typeof about.latest?.[subject.nameField] === "string" ? String(about.latest[subject.nameField]) : "";
+      setFound({ id, name: known?.name || name || subject.label, about });
+      setValues(start);
+      setProgress(restored ? usableProgress(form, restored) : null);
+      setErrors({});
+      setStep(form.sections[0].id);
+      setNotice(restored ? { tone: "info", title: "Draft restored", body: `Saved at ${restored.savedAt}.` } : null);
+    } catch (err) {
+      setSearchError(err instanceof ApiError && err.status === 404 ? `No ${subject.label.toLowerCase()} found with ID "${id}".` : describeRegistryIntakeError(err));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const patchRow = (sectionId: string, row: number, patch: IntakeRow) => {
+    setValues((prev) => ({ ...prev, [sectionId]: (prev[sectionId] ?? []).map((r, i) => (i === row ? { ...r, ...patch } : r)) }));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== sectionId && !Object.keys(patch).some((name) => id === fieldId(sectionId, row, name)))));
+  };
+
+  const addRow = (sectionId: string) => {
+    setValues((prev) => ({ ...prev, [sectionId]: [...(prev[sectionId] ?? []), {}] }));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== sectionId)));
+  };
+
+  const removeRow = (sectionId: string, row: number) => {
+    setValues((prev) => ({ ...prev, [sectionId]: (prev[sectionId] ?? []).filter((_, i) => i !== row) }));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !id.startsWith(`${sectionId}.`))));
+  };
+
+  const showErrors = (wrong: IntakeErrors) => {
+    setErrors(wrong);
+    const ids = Object.keys(wrong);
+    setNotice({ tone: "error", title: `${plural(ids.length, "field")} need attention`, body: wrong[ids[0]] });
+    const on = sectionOfError(form, ids[0]);
+    if (on) setStep(on);
+    window.setTimeout(() => document.getElementById(ids[0])?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  };
+
+  const saveDraft = (next: IntakeProgress | null = progress): boolean => {
+    const at = now();
+    try {
+      writeDraft<Draft>(draftKey, { version: DRAFT_VERSION, formId: form.formId, subject: found?.id, values, progress: next, savedAt: at });
+      setSavedAt(at);
+      return true;
+    } catch {
+      setNotice({ tone: "error", title: "Draft not saved", body: "This browser is blocking storage. Keep this page open, or submit the form." });
+      return false;
+    }
+  };
+
+  const saveAndNext = () => {
+    const wrong = validateIntake(form, derived, section.id, { catalogs, registered });
+    if (Object.keys(wrong).length) return showErrors(wrong);
+    setErrors({});
+    setNotice(null);
+    if (saveDraft()) goTo(index + 1);
+  };
+
+  const openConfirm = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (checking) return;
+    setChecking(true);
+    try {
+      // Every step that holds something is checked with its lists, also one not opened in this visit (a restored draft).
+      const lists = await ensure(form.sections.filter((s) => (values[s.id] ?? []).length > 0));
+      const wrong = validateIntake(form, deriveValues(form, values, lists, registered), undefined, { catalogs: lists, registered });
+      if (Object.keys(wrong).length) return showErrors(wrong);
+      setConfirming(true);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const confirmSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const done = await submitIntake(formName, form, derived, progress, (next) => {
+        setProgress(next);
+        saveDraft(next);
+      });
+      removeDraft(draftKey);
+      setProgress(done);
+      setReference(done.reference ?? null);
+    } catch (err) {
+      setNotice({ tone: "error", title: `${title} not submitted`, body: `${describeRegistryIntakeError(err)} Submit again to retry: sections already saved are not sent twice.` });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      setConfirming(false);
+      setSubmitting(false);
+    }
+  };
+
+  /**
+   * Back to an empty form: the search for a form about a subject, the first step otherwise. "Change" keeps this
+   * browser's draft, so searching for the same subject again picks it up; starting over throws it away.
+   */
+  const startOver = (keepDraft = false) => {
+    if (!keepDraft) removeDraft(draftKey);
+    setFound(null);
+    setQuery("");
+    setEditing(!subject);
+    setValues(emptyValues(form));
+    setProgress(null);
+    setErrors({});
+    setNotice(null);
+    setReference(undefined);
+    setSavedAt(undefined);
+    setStep(form.sections[0].id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const renderFields = (s: IntakeSection, row: IntakeRow, rowIndex: number) =>
+    s.fields
+      .filter((f) => isFieldVisible(f, row))
+      .map((field) => {
+        const id = fieldId(s.id, rowIndex, field.name);
+        if (field.kind === "geo") return <IntakeGeoPicker key={id} id={id} field={field} row={row} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
+        const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, registered, catalogs) : [];
+        return (
+          <IntakeFieldInput
+            key={id}
+            id={id}
+            section={s}
+            // The subject's id comes from the search: shown, never typed again.
+            field={found && field.name === subject?.field ? { ...field, readOnly: true } : field}
+            row={row}
+            onChange={(value) => patchRow(s.id, rowIndex, { [field.name]: value })}
+            error={errors[id]}
+            catalogs={catalogs}
+            animals={animals}
+            hint={field.kind === "animal" && !animals.length ? emptyPickerHint(form, field) : undefined}
+          />
+        );
+      });
+
+  const rows = derived[section.id] ?? [];
+  const summary = form.sections.map((s) => ({ id: s.id, title: s.title, count: buildSectionRecords(form, s, derived[s.id] ?? []).length }));
+
+  if (subject && !subjectField) {
+    return (
+      <Banner tone="error" title={`${title} form not available`}>
+        The registry form has no {subject.field} field to hold the {subject.label.toLowerCase()}.
+      </Banner>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-4">
+      <BackLink {...(subject && editing ? { onClick: () => setEditing(false) } : { href: "/dashboard" })} />
+
+      {!editing && subject && subjectField && (
+        <>
+          <Card className="px-5 py-5 shadow-card">
+            <h1 className="text-[20px] font-bold tracking-tight text-ink sm:text-[22px]">{title}</h1>
+            <p className="mt-1 text-[13.5px] text-ink-soft">{intro}</p>
+          </Card>
+
+          <SectionCard title={`Find ${subject.label}`} description={`Enter the ${subjectField.field.label} to start the form from their records.`}>
+            <div className="flex flex-col gap-3">
+              <form
+                className="flex flex-col gap-2.5 sm:flex-row sm:items-end"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void search();
+                }}
+              >
+                <div className="flex flex-1 flex-col gap-2">
+                  <label htmlFor="intake-subject" className="text-[14px] font-medium text-ink">
+                    {subjectField.field.label} <span className="text-danger">*</span>
+                  </label>
+                  <Input id="intake-subject" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={subjectField.field.placeholder} autoComplete="off" />
+                </div>
+                <Button type="submit" variant="brand" disabled={searching} className="h-11 px-6 font-semibold">
+                  {searching ? "Searching…" : "Search"}
+                </Button>
+              </form>
+              {searchError && (
+                <Banner tone="error" title={`${subject.label} not available`}>
+                  {searchError}
+                </Banner>
+              )}
+            </div>
+          </SectionCard>
+
+          {found && (
+            <Card className="flex flex-col gap-4 rounded-2xl border-line p-4 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <SubjectBadge found={found} />
+              <Button type="button" variant="brand" className="w-full shrink-0 justify-center px-6 py-2.5 text-[14px] font-semibold sm:w-auto" onClick={() => setEditing(true)}>
+                Continue →
+              </Button>
+            </Card>
+          )}
+        </>
+      )}
+
+      {editing && (
+        <>
+          {found && subject ? (
+            <SectionCard title={subject.label} className="rounded-2xl border-line shadow-card">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <SubjectBadge found={found} />
+                <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+                  <Button type="button" variant="outline" className="flex-1 border-line px-5 py-2 text-[14px] font-medium text-ink hover:bg-slate-50 sm:flex-initial" onClick={() => startOver(true)}>
+                    Change
+                  </Button>
+                  <Button type="button" variant="outline" className="flex-1 border-line px-5 py-2 text-[14px] font-medium text-ink hover:bg-slate-50 sm:flex-initial" onClick={() => startOver()} title="Throw this browser's draft away and begin a new form">
+                    Start over
+                  </Button>
+                </div>
+              </div>
+            </SectionCard>
+          ) : (
+            <Card className="flex flex-col gap-3 px-5 py-5 shadow-card sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h1 className="text-[20px] font-bold tracking-tight text-ink sm:text-[22px]">{title}</h1>
+                <p className="mt-1 text-[13.5px] text-ink-soft">{intro}</p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => startOver()} className="shrink-0 border-line px-5 py-2 text-[14px] font-medium text-ink hover:bg-slate-50">
+                Start over
+              </Button>
+            </Card>
+          )}
+
+          {found?.about.latest && !notice && (
+            <Banner tone="info" title={`Started from the ${subject?.label.toLowerCase()}'s newest record`}>
+              Check what is filled in and change anything that differs for this form.
+            </Banner>
+          )}
+
+          {notice && (
+            <Banner tone={notice.tone} title={notice.title} onDismiss={() => setNotice(null)}>
+              {notice.body}
+            </Banner>
+          )}
+
+          <form onSubmit={(e) => void openConfirm(e)} className="flex flex-col gap-4">
+            <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+              <div className="border-b border-line">
+                <SegmentTabs
+                  label={`${title} steps`}
+                  className="rounded-none border-0 shadow-none"
+                  tabs={form.sections.map((s) => ({ key: s.id, label: s.title, ...(s.isList ? { count: (values[s.id] ?? []).length } : {}) }))}
+                  active={section.id}
+                  onChange={setStep}
+                />
+              </div>
+
+              <div key={section.id} className="flex animate-fade-in flex-col gap-5 p-5">
+                <SectionCard
+                  title={`${index + 1}. ${section.title}`}
+                  description={locked ? "Already saved on the draft: it cannot change now. Use Start over to begin again." : undefined}
+                  className="rounded-xl border border-line shadow-xs"
+                >
+                  <fieldset disabled={locked} className="flex flex-col gap-5 disabled:opacity-80">
+                    {!stepReady ? (
+                      <p className="py-6 text-center text-[13.5px] text-muted">Loading the lists of this step…</p>
+                    ) : section.isList ? (
+                      <div id={section.id} className="flex flex-col gap-4 sm:gap-5">
+                        {rows.length === 0 && (
+                          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center">
+                            <p className="text-[14px] font-semibold text-slate-700">Nothing added yet</p>
+                            <p className="mt-0.5 max-w-sm text-[12.5px] text-muted">Use the button below to add the first entry.</p>
+                          </div>
+                        )}
+                        {rows.map((row, i) => (
+                          <RowCard key={i} title={`${section.title} ${i + 1}`} index={i} onRemove={locked ? undefined : () => removeRow(section.id, i)}>
+                            <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">{renderFields(section, row, i)}</div>
+                          </RowCard>
+                        ))}
+                        {errors[section.id] && <p className="text-[12px] text-danger">{errors[section.id]}</p>}
+                        <div className="pt-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => addRow(section.id)}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl border-emerald-300 bg-emerald-50/40 px-5 py-2.5 text-[13.5px] font-semibold text-emerald-800 shadow-2xs transition-all hover:border-brand-green hover:bg-emerald-50 active:scale-98"
+                          >
+                            <svg className="h-4 w-4 text-brand-green" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                            <span>{section.addTitle ?? `Add ${section.title.toLowerCase()}`}</span>
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">{renderFields(section, rows[0] ?? {}, 0)}</div>
+                    )}
+                  </fieldset>
+                </SectionCard>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
+                <Button type="button" variant="outline" onClick={() => saveDraft()} className="px-5 py-2.5 font-semibold text-ink">
+                  Save Draft
+                </Button>
+                <span className="text-[13px] text-muted">{savedAt ? `Saved in this browser at ${savedAt}` : `Step ${index + 1} of ${form.sections.length}`}</span>
+              </div>
+              <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
+                <Button type="button" variant="outline" onClick={() => goTo(index - 1)} disabled={index === 0} className="flex flex-1 items-center justify-center gap-1.5 px-4 py-2.5 font-semibold text-ink sm:flex-initial sm:px-5">
+                  ← Previous Step
+                </Button>
+                {isLast ? (
+                  <Button type="submit" variant="brand" disabled={!stepReady || checking} className="flex flex-1 items-center justify-center px-5 py-2.5 font-semibold sm:flex-initial sm:px-6">
+                    {checking ? "Checking…" : `Submit ${title} →`}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="brand" onClick={saveAndNext} disabled={!stepReady} className="flex flex-1 items-center justify-center px-5 py-2.5 font-semibold sm:flex-initial sm:px-6">
+                    Save &amp; Next →
+                  </Button>
+                )}
+              </div>
+            </div>
+          </form>
+        </>
+      )}
+
+      {confirming && (
+        <Modal wide>
+          <div className="border-b border-line px-6 py-5">
+            <h3 className="text-[17px] font-bold text-ink sm:text-[18px]">
+              Submit {title}
+              {found ? ` for ${found.name}` : ""}?
+            </h3>
+            <p className="mt-0.5 text-[13px] text-muted">It goes for approval and can no longer be changed here.</p>
+          </div>
+          <div className="p-6">
+            <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white text-[13.5px]">
+              {found && subject && (
+                <div className="flex flex-col sm:flex-row">
+                  <div className="w-full shrink-0 bg-slate-50/40 px-4 py-3 text-muted sm:w-64">{subject.label}</div>
+                  <div className="px-4 py-3 font-semibold text-ink">
+                    {found.name} — {found.id}
+                  </div>
+                </div>
+              )}
+              {summary.map((s) => (
+                <div key={s.id} className="flex flex-col sm:flex-row">
+                  <div className="w-full shrink-0 bg-slate-50/40 px-4 py-3 text-muted sm:w-64">{s.title}</div>
+                  <div className="px-4 py-3 font-semibold text-ink">{s.count ? plural(s.count, "record") : "Nothing to send"}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/70 px-6 py-4">
+            <Button type="button" variant="outline" disabled={submitting} onClick={() => setConfirming(false)} className="px-5 py-2 font-semibold text-ink">
+              Cancel
+            </Button>
+            <Button type="button" variant="brand" disabled={submitting} onClick={() => void confirmSubmit()} className="px-6 py-2 font-semibold">
+              {submitting ? "Submitting…" : "Confirm & submit →"}
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {reference !== undefined && (
+        <Modal>
+          <div className="p-6 text-center">
+            <h3 className="text-[20px] font-bold text-ink">{title} submitted</h3>
+            <p className="mt-2 px-2 text-[13.5px] leading-relaxed text-muted">
+              The form{found ? ` for ${found.name} (${found.id})` : ""} has been sent for approval.{reference ? ` Reference: ${reference}.` : ""}
+            </p>
+            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50/80 px-4 py-1.5 text-[12.5px] font-semibold text-amber-800">
+              <span className="h-2 w-2 rounded-full bg-amber-600" />
+              Pending approval
+            </div>
+            <div className="mt-6 border-t border-line pt-5">
+              <Button type="button" variant="brand" onClick={() => startOver()} className="w-full py-3 text-[14.5px] font-semibold shadow-xs">
+                Done
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

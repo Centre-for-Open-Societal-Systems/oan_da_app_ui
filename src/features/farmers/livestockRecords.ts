@@ -9,7 +9,6 @@ import {
   type LivestockFieldDef,
   type LivestockFieldType,
   type LivestockRow,
-  type LivestockValues,
 } from "./livestockReport";
 import type { Farmer } from "./types";
 
@@ -466,54 +465,4 @@ export function livestockDetailsTabs(item: LivestockHolding, farmerName: string)
     })),
     IMPORTS_TAB,
   ];
-}
-
-/** The animal a row can name: the ear tag, else the secondary identifier (a flock's FLOCK-… goes in the row's ear_tag_id). */
-export interface LivestockAnimalOption {
-  value: string;
-  label: string;
-  species: string;
-  age: string;
-}
-
-const animalOption = (row: ApiLivestockRecord | LivestockRow, speciesLabel: (v: string) => string): LivestockAnimalOption | null => {
-  const value = str(row.ear_tag_id) || str(row.secondary_identifier);
-  if (!value) return null;
-  const species = str(row.species);
-  return { value, label: `${value} · ${speciesLabel(species) || "—"}`, species, age: str(row.age) };
-};
-
-const speciesLabel = (value: string) => livestockSections().find((s) => s.id === LIVESTOCK_ANIMAL_SECTION)?.fields.find((f) => f.key === "species")?.choices?.find((c) => c.value === value)?.label ?? value;
-
-/** Animals the row pickers offer: the ones entered in this form first, then those on the register (alive only), one per id. */
-export function animalOptions(values: LivestockValues, overview: LivestockOverview | null): LivestockAnimalOption[] {
-  const entered = (values[LIVESTOCK_ANIMAL_SECTION] ?? []).map((r) => animalOption(r, speciesLabel));
-  const registered = (overview?.holdings ?? []).filter((h) => h.source === "record").flatMap((h) => (h.rows[LIVESTOCK_ANIMAL_SECTION] ?? []).filter((a) => a.health_status !== "DECEASED").map((a) => animalOption(a, speciesLabel)));
-  const seen = new Set<string>();
-  return [...entered, ...registered].filter((o): o is LivestockAnimalOption => {
-    if (!o || seen.has(o.value)) return false;
-    seen.add(o.value);
-    return true;
-  });
-}
-
-/** What a new report starts from: the identity, people and place of the farmer's newest holding. The DA can change them. */
-export function livestockPrefill(overview: LivestockOverview): { name: string; values: LivestockValues } {
-  const newest = overview.holdings[0]?.holding ?? {};
-  const name = overview.holdings.map((h) => str(h.holding.farmer_name)).find(Boolean) ?? "";
-  const pick = (keys: string[]): LivestockRow => Object.fromEntries(keys.flatMap((k) => (str(newest[k]) ? [[k, str(newest[k])]] : [])));
-  const fayda = str(newest.fayda_id) || str(newest.fayda_fin) || str(newest.fayda_fan_id);
-  // Place names from the holding's columns, else its geo chain: a submission not yet approved has only the chain.
-  const places = Object.fromEntries(["region", "zone", "woreda", "kebele"].flatMap((level) => {
-    const place = placeName(newest, level);
-    return place && place !== "—" ? [[level, place]] : [];
-  }));
-  return {
-    name,
-    values: {
-      livestock_farmer_lookup: [fayda ? { fayda_id: fayda } : {}],
-      livestock_survey_personnel_section_02: [pick(["surveyor_name", "surveyor_mobile_number", "supervisor_name", "supervisor_mobile_number"])],
-      livestock_livestock_location_section_03: [{ ...places, ...pick(["latitude", "longitude"]) }],
-    },
-  };
 }
