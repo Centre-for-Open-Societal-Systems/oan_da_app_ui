@@ -169,7 +169,7 @@ function FarmerProfile({ id }: { id: string }) {
           "Livestock Details": livestock ? <LivestockRecordsPanel overview={livestockValue} error={livestockError} farmer={farmer} /> : <Loading what="livestock" />,
           "Livestock history": livestock ? <LivestockHistorySection submissions={livestockValue?.submissions ?? []} error={!!livestockError} /> : <Loading what="livestock history" />,
           "Visit history": visits ? <VisitHistorySection visits={visitRows} /> : <Loading what="visit history" />,
-          Documents: <DocumentsSection />,
+          Documents: <DocumentsSection farmerCode={code} />,
           Advisory: <AdvisorySection farmerCode={code} />,
         }}
       />

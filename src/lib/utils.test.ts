@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newestFirst, timestampOf } from "./utils";
+import { localDateTime, newestFirst, timestampOf } from "./utils";
 
 describe("newestFirst", () => {
   it("puts the latest timestamp first and rows without one last", () => {
@@ -45,5 +45,11 @@ describe("timestampOf", () => {
     expect(timestampOf("May 28, 2026")).toBeNull();
     expect(timestampOf("")).toBeNull();
     expect(timestampOf(null)).toBeNull();
+  });
+});
+
+describe("localDateTime", () => {
+  it("is the local date and time as the backend takes it", () => {
+    expect(localDateTime(new Date(2026, 10, 5, 9, 7, 3))).toBe("2026-11-05 09:07:03");
   });
 });

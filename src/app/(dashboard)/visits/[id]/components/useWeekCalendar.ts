@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { dateOf, dayOfDate, isoOf, longDate, monthYear, TODAY, weekLabel, weekStartOf } from "./calendar";
+import { dateOf, dayOfDate, dayOfIso, isoOf, longDate, monthYear, TODAY, weekLabel, weekStartOf } from "./calendar";
 
-// View, cursor and selection state for the visits calendar.
-export function useWeekCalendar() {
+// View, cursor and selection state for the visits calendar. `startDate` ("2026-12-09"): the day it opens on, else today.
+export function useWeekCalendar(startDate?: string) {
   const [view, setView] = useState("Week");
   // The day the calendar is showing (its week / the day itself / its month).
-  const [cursor, setCursor] = useState(TODAY);
+  const [cursor, setCursor] = useState(() => (startDate ? dayOfIso(startDate) : null) ?? TODAY);
   // Day and visit the user clicked in the grid.
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [selectedVisit, setSelectedVisit] = useState<string | null>(null);

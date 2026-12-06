@@ -294,11 +294,6 @@ export async function listFarmerLinks(q: { daId?: string; farmerId?: string; lin
   return (await authRequest<{ data: FarmerLink[] }>(`/da-services/farmer-links?${query}`)).data;
 }
 
-/** POST /farmer-links (Supervisor): links one farmer to a DA whose assignment is in Manual mode. */
-export async function linkFarmer(daId: string, farmerId: string, clientOpId: string): Promise<FarmerLink> {
-  return (await authRequest<{ data: FarmerLink }>("/da-services/farmer-links", { method: "POST", body: { da_id: daId, farmer_id: farmerId, client_op_id: clientOpId } })).data;
-}
-
 // ---- Mapping onto the portal's shapes ----
 
 /** "CROP_PRODUCTION" → "Crop production". */

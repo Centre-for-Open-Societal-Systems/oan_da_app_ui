@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { getMasterData } from "@/features/masterData";
 import type { PillTone } from "@/components/ui/Pill";
 import type { Article } from "./data";
 
@@ -37,6 +38,8 @@ export interface KbArticleSummary {
   category: string;
   source: string | null;
   published_on: string | null;
+  /** When the item was created (Frappe `creation`), e.g. a draft saved days before it is published. Sent once the backend adds it. */
+  creation?: string | null;
   status: KbStatus;
   /** Language codes with a version, e.g. ["EN", "አማ"]. */
   languages: string[];
@@ -68,6 +71,8 @@ export interface KbVideo {
   category: string;
   source: string | null;
   published_on: string | null;
+  /** When the item was created (Frappe `creation`). Sent once the backend adds it. */
+  creation?: string | null;
   status: KbStatus;
   audience_scopes?: KbAudienceScope[];
 }
@@ -117,7 +122,8 @@ export interface KbArticleInput {
   summary?: string;
   category: string;
   source?: string;
-  published_on?: string;
+  /** The day it was published; null clears it (an item moved back to draft). */
+  published_on?: string | null;
   status: KbStatus;
   languages: KbArticleLanguage[];
   audience_scopes: KbAudienceScope[];
@@ -153,7 +159,8 @@ export interface KbVideoInput {
   youtube_url: string;
   category: string;
   source?: string;
-  published_on?: string;
+  /** The day it was published; null clears it (an item moved back to draft). */
+  published_on?: string | null;
   status: KbStatus;
   audience_scopes: KbAudienceScope[];
 }
@@ -266,26 +273,14 @@ export interface KbGeo extends KbRegion {
   parent: string;
 }
 
-const geoCache = new Map<string, Promise<KbGeo[]>>();
 /**
  * Areas of one level under `parent` (regions under "ET", zones under a region, woredas under a zone, kebeles under a
  * woreda), from GET /da-services/get_master_data?data_type=geo&field_name=<level>&parent=<code>. Rows {code, name,
  * parent}; the code (e.g. "ET010108") is what audience_scopes takes. Read once per page; a failed read is tried again.
  */
-export function listKbGeo(level: KbGeoLevel, parent: string): Promise<KbGeo[]> {
-  const key = `${level}:${parent}`;
-  let found = geoCache.get(key);
-  if (!found) {
-    const q = new URLSearchParams({ data_type: "geo", field_name: level, parent, current_page: "1", page_size: "500", search: "" });
-    found = authRequest<{ data: { code: string; name: string; parent: string }[] }>(`/da-services/get_master_data?${q}`)
-      .then((res) => (res.data ?? []).map((r) => ({ code: r.code, name: r.name || r.code, parent: r.parent ?? parent })).sort((a, b) => a.name.localeCompare(b.name)))
-      .catch((err) => {
-        geoCache.delete(key);
-        throw err;
-      });
-    geoCache.set(key, found);
-  }
-  return found;
+export async function listKbGeo(level: KbGeoLevel, parent: string): Promise<KbGeo[]> {
+  const rows = await getMasterData<{ code: string; name: string; parent: string }>({ data_type: "geo", field_name: level, parent, current_page: 1, page_size: 500 });
+  return rows.map((r) => ({ code: r.code, name: r.name || r.code, parent: r.parent ?? parent })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export const listKbRegions = (): Promise<KbRegion[]> => listKbGeo("region", "ET");

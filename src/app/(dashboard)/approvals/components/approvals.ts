@@ -1,5 +1,7 @@
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
+import { formatAssignmentDate, type ApiAssignmentRow } from "@/features/assignments";
 import { changeRows, type ChangeRequest, type ChangeRequestDecision } from "@/features/profile";
+import type { WorkflowAction, WorkflowDocumentDetail } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 
 export type Decision = "approve" | "changes" | "reject";
@@ -75,9 +77,10 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
       label: r.registry_sync_state === "Accepted" ? "Sent to the DA Registry" : `DA Registry: ${r.registry_sync_state}`,
       detail: r.registry_error ?? (r.registry_reference ? `Registry reference ${r.registry_reference}` : "The change is now in the registry's own approval queue"),
       at: formatDateTime(r.applied_at ?? r.modified),
+      registry: true,
     });
   }
-  if (r.registry_approval) trail.push({ label: `Registry ${String(r.registry_approval).toLowerCase()}`, detail: "The DA Registry's own decision on the applied change", at: r.registry_approval === "Pending" ? "Current" : formatDateTime(r.modified) });
+  if (r.registry_approval) trail.push({ label: `Registry ${String(r.registry_approval).toLowerCase()}`, detail: "The DA Registry's own decision on the applied change", at: r.registry_approval === "Pending" ? "Current" : formatDateTime(r.modified), registry: true });
   if (r.status === "Pending") trail.push({ label: "Awaiting review", detail: `Woreda supervisor · ${woredaName}`, at: "Current", current: true });
   else trail[trail.length - 1].current = true;
 
@@ -96,6 +99,78 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
     data,
     trail,
   };
+}
+
+/**
+ * A Kebele assignment waiting in the approvals inbox (a GET /approvals Workflow Action) in the queue's shape. Its
+ * details come from the matching GET /assignments row (`row`, by assignment id) when the caller can read it.
+ */
+export function toAssignmentApproval(action: WorkflowAction, row: ApiAssignmentRow | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
+  const name = (code: string | null | undefined) => (code ? (areaNames[code] ?? code) : "—");
+  const kebele = row?.kebele ? (row.kebele_name || name(row.kebele)) : "—";
+  const woredaName = name(row?.woreda);
+  const agent = row?.agent || row?.da_id || "—";
+  const by = action.owner_full_name || action.owner || "—";
+  const state = action.workflow_state || "Awaiting approval";
+  const open = action.status === "Open";
+  // A finished action (Administrator, "All") does not say how it ended; an Effective assignment was approved.
+  const status: ApprovalRequest["status"] = open ? "Awaiting verification" : row?.assignment_status === "Effective" ? "Approved" : "Decided";
+  const decidedBy = action.completed_by ? `by ${action.completed_by}${action.completed_by_role ? ` (${action.completed_by_role})` : ""}` : "Decided";
+  return {
+    id: action.reference_name,
+    kind: "Assignment",
+    title: row ? `Kebele assignment — ${kebele} → ${agent}` : `Kebele assignment ${action.reference_name}`,
+    place: kebele,
+    kebele,
+    woreda: `${woredaName} woreda`,
+    woredaCode: row?.woreda ?? undefined,
+    daId: row?.da_id,
+    submittedAt: formatDateTime(action.creation),
+    submittedBy: { name: by, agentId: row?.da_id ?? "—", initials: initialsOf(by) },
+    status,
+    data: [
+      { label: "Agent", value: agent },
+      { label: "DA-ID", value: row?.da_id ?? "—" },
+      { label: "Kebele", value: kebele },
+      { label: "Woreda", value: woredaName },
+      { label: "Effective date", value: formatAssignmentDate(row?.effective_date ?? null) },
+      { label: "Workflow state", value: state },
+      { label: "Assignment", value: action.reference_name },
+    ],
+    trail: open
+      ? [
+          { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
+          { label: state, detail: "Waiting for your approval", at: "Current", current: true },
+        ]
+      : [
+          { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
+          { label: status === "Approved" ? "Approved" : "Decided", detail: decidedBy, at: formatDateTime(action.modified), current: true },
+        ],
+    source: "workflow",
+    doctype: action.reference_doctype,
+  };
+}
+
+/**
+ * The audit trail from the document's workflow history (GET /approvals/{doctype}/{name}), oldest first: each state
+ * change and each remark with who and when. A profile change keeps its DA Registry steps after it; while the caller
+ * can still act, the trail ends on that step. Null when the history is empty (the request's own trail stays).
+ */
+export function historyTrail(request: ApprovalRequest, detail: WorkflowDocumentDetail): ApprovalTrailStep[] | null {
+  if (detail.history.length === 0) return null;
+  const steps: ApprovalTrailStep[] = detail.history.map((h) => {
+    const who = h.by_full_name || h.by || "—";
+    return h.type === "Workflow"
+      ? { label: h.content || "State changed", detail: `by ${who}`, at: formatDateTime(h.at) }
+      : { label: "Remark", detail: `${h.content} — ${who}`, at: formatDateTime(h.at) };
+  });
+  steps.push(...request.trail.filter((s) => s.registry).map((s) => ({ ...s, current: false })));
+  if (isOpen(request) && detail.actions.length > 0) {
+    steps.push({ label: `Waiting for your decision`, detail: `${detail.workflow_state ?? "Pending"} · ${detail.actions.join(" or ")}`, at: "Current", current: true });
+  } else {
+    steps[steps.length - 1] = { ...steps[steps.length - 1], current: true };
+  }
+  return steps;
 }
 
 /** What an approval achieved: the backend records a registry failure on the request, not as a failed call. */

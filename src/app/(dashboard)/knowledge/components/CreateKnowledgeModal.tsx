@@ -14,6 +14,7 @@ import {
   createKbArticle,
   createKbVideo,
   htmlToText,
+  kbDate,
   listKbCategories,
   useKbCategoryLabels,
   textToHtml,
@@ -26,7 +27,6 @@ import {
   type KbStatus,
   type KbVideo,
 } from "@/features/communication";
-import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AudienceFields, audienceScopes, initialAudience, type AudienceDraft } from "./AudienceFields";
 
@@ -41,7 +41,11 @@ interface LangDraft {
   body: string;
 }
 const emptyLang: LangDraft = { title: "", summary: "", body: "" };
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today on the user's own calendar, "2026-12-05" (not UTC, which is still yesterday early in the morning east of it). */
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 function langDraft(v: KbArticleLanguage | undefined): LangDraft {
   return v ? { title: v.title ?? "", summary: v.summary ?? "", body: htmlToText(v.body ?? "") } : emptyLang;
@@ -76,14 +80,22 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
   const userName = useAuthStore((s) => s.user?.name ?? "");
   const source = item?.source || userName;
 
-  const [kind, setKind] = useState<KnowledgeKind>(editing?.kind ?? initialKind);
+  const kind: KnowledgeKind = editing?.kind ?? initialKind;
   const [category, setCategory] = useState<string>(item?.category ?? "");
   /** The enabled categories from GET /knowledge-base/categories; null while loading. The item stores the category_id. */
   const [categories, setCategories] = useState<KbCategoryOption[] | null>(null);
   const categoryLabel = useKbCategoryLabels();
-  const [publishedOn, setPublishedOn] = useState(item?.published_on?.slice(0, 10) ?? today());
-  // New content is published straight away; an edit keeps the item's status (Archive / Restore change it).
-  const status: KbStatus = item?.status ?? "Published";
+  // Published on is not picked here: it is the day the item is published. A draft has none until then (it may be
+  // created long before it is published); an item already published keeps its date.
+  const savedPublishedOn = item?.published_on?.slice(0, 10) ?? null;
+  // A new item, a draft or a published item is saved as a draft or published (the two footer buttons), so an edit
+  // can take a published item back to draft; an archived item keeps its status (Restore changes it).
+  const canChooseStatus = item?.status !== "Archived";
+  const isPublished = item?.status === "Published";
+  // The publish date picked for a new item or a draft: today or a later day (never an earlier one). GET /knowledge-base
+  // has no scheduling: a published item is visible at once, so a later date is only the date shown on it.
+  const pickPublishDate = !item || item.status === "Draft";
+  const [publishOn, setPublishOn] = useState(today);
   // Audience by role: Supervisor's own Woreda, Executive's own Region, Admin anything (see AudienceFields).
   const role = useAuthStore((s) => s.role);
   const userScope = useAuthStore((s) => s.profile?.scope);
@@ -95,7 +107,9 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
   const [videoUrl, setVideoUrl] = useState(video?.youtube_url ?? "");
   const [description, setDescription] = useState(video?.description ?? "");
 
-  const [saving, setSaving] = useState(false);
+  /** The status being saved while a save runs, else null. */
+  const [savingAs, setSavingAs] = useState<KbStatus | null>(null);
+  const saving = savingAs !== null;
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
 
@@ -121,6 +135,7 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
     if (!ytId) errors.videoUrl = "Paste a YouTube link, e.g. https://youtu.be/…";
   }
   if (!category) errors.category = "Pick a category.";
+  if (pickPublishDate && publishOn && publishOn < today()) errors.publishOn = "Pick today or a later date.";
   const valid = Object.keys(errors).length === 0;
   const show = (key: string) => (touched ? errors[key] : undefined);
 
@@ -128,13 +143,16 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
     if (!saving) onClose();
   };
 
-  const submit = async () => {
+  const submit = async (status: KbStatus) => {
     setTouched(true);
     if (!valid) return;
-    setSaving(true);
+    setSavingAs(status);
     setError(null);
     const audience_scopes = audienceScopes(audience);
-    const common = { category, source: source.trim() || undefined, published_on: publishedOn || undefined, status, audience_scopes };
+    // Publishing sets the picked date, today by default (an item already published keeps its own). A draft has none: a published item saved
+    // as a draft loses its date, so publishing it again dates it that day. An archived item's date is left as it is.
+    const published_on = status === "Published" ? (isPublished && savedPublishedOn) || publishOn || today() : status === "Draft" ? (item?.published_on ? null : undefined) : undefined;
+    const common = { category, source: source.trim() || undefined, ...(published_on !== undefined ? { published_on } : {}), status, audience_scopes };
     try {
       if (kind === "article") {
         // The API needs at least one language version; the form writes the English one.
@@ -152,43 +170,46 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save. Please try again.");
     } finally {
-      setSaving(false);
+      setSavingAs(null);
     }
   };
 
   const shortLen = en.summary.trim().length;
-  const saveLabel = editing ? "Save changes" : "Publish";
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={close}
-      title={editing ? (kind === "video" ? "Edit Video" : "Edit Article") : "Create Template"}
+      title={editing ? (kind === "video" ? "Edit Video" : "Edit Article") : kind === "video" ? "Add YouTube Video" : "Create Article"}
       subtitle={editing ? item?.title : "Published content is visible to Development Agents in the selected areas"}
       size="xl"
       footer={
         <>
           <Button variant="outline" onClick={close} disabled={saving}>Cancel</Button>
-          <Button variant="brand" onClick={submit} disabled={saving || (touched && !valid)} className="gap-2">
-            {saving && <Spinner className="h-4 w-4" />}
-            {saveLabel}
-          </Button>
+          {canChooseStatus ? (
+            <>
+              <Button variant="outline" onClick={() => submit("Draft")} disabled={saving || (touched && !valid)} className="gap-2">
+                {savingAs === "Draft" && <Spinner className="h-4 w-4" />}
+                Save as draft
+              </Button>
+              <Button variant="brand" onClick={() => submit("Published")} disabled={saving || (touched && !valid)} className="gap-2">
+                {savingAs === "Published" && <Spinner className="h-4 w-4" />}
+                Publish
+              </Button>
+            </>
+          ) : (
+            <Button variant="brand" onClick={() => submit(item!.status)} disabled={saving || (touched && !valid)} className="gap-2">
+              {saving && <Spinner className="h-4 w-4" />}
+              Save changes
+            </Button>
+          )}
         </>
       }
     >
       <div className="flex flex-col gap-5">
         {error && <ErrorAlert message={error} />}
 
-        {/* What is being added (fixed when editing) */}
-        {!editing && (
-          <div role="radiogroup" aria-label="Content type" className="grid grid-cols-2 gap-3">
-            <KindOption active={kind === "article"} onClick={() => setKind("article")} title="Article" hint="Text advisory with an SMS-ready summary"
-              icon={<path d="M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" />} />
-            <KindOption active={kind === "video"} onClick={() => setKind("video")} title="YouTube video" hint="Link to a video on YouTube"
-              icon={<><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M10 9l5 3-5 3V9z" /></>} />
-          </div>
-        )}
-
+        {/* What is being added comes from the tab it was opened from (Articles or YouTube Videos) and is fixed. */}
         {kind === "article" ? (
           <Section title="Content">
             <FormField label="Title" htmlFor="kb-title" required hint={show("enTitle")} hintTone="error">
@@ -240,9 +261,19 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
             <FormField label="Source" htmlFor="kb-source" hint={editing ? "Saved with the item." : "Your name, from your sign-in."}>
               <Input id="kb-source" value={source} readOnly aria-readonly="true" tabIndex={-1} className="cursor-not-allowed bg-surface text-ink-soft" />
             </FormField>
-            <FormField label="Published on" htmlFor="kb-date">
-              <Input id="kb-date" type="date" value={publishedOn} onChange={(e) => setPublishedOn(e.target.value)} />
+            {/* Created on: the day the item was first saved (a draft may wait days before it is published). */}
+            <FormField label="Created on" htmlFor="kb-created" hint={item ? (item.creation ? "Saved with the item." : "Not sent by the server yet.") : "Set when you save it."}>
+              <Input id="kb-created" value={item ? kbDate(item.creation) : kbDate(today())} readOnly aria-readonly="true" tabIndex={-1} className="cursor-not-allowed bg-surface text-ink-soft" />
             </FormField>
+            {pickPublishDate ? (
+              <FormField label="Published on" htmlFor="kb-date" hint={show("publishOn") ?? "Today or a later date; saved when you publish."} hintTone={show("publishOn") ? "error" : "muted"}>
+                <Input id="kb-date" type="date" value={publishOn} min={today()} onChange={(e) => setPublishOn(e.target.value)} />
+              </FormField>
+            ) : (
+              <FormField label="Published on" htmlFor="kb-date" hint={isPublished && savedPublishedOn ? "Kept on Publish; Save as draft clears it." : "Saved with the item."}>
+                <Input id="kb-date" value={savedPublishedOn ? kbDate(savedPublishedOn) : "—"} readOnly aria-readonly="true" tabIndex={-1} className="cursor-not-allowed bg-surface text-ink-soft" />
+              </FormField>
+            )}
           </div>
         </Section>
 
@@ -266,17 +297,3 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function KindOption({ active, onClick, title, hint, icon }: { active: boolean; onClick: () => void; title: string; hint: string; icon: ReactNode }) {
-  return (
-    <button type="button" role="radio" aria-checked={active} onClick={onClick}
-      className={cn("flex items-start gap-3 rounded-xl border p-3 text-left transition-colors", active ? "border-brand-green bg-brand-wash" : "border-line bg-white hover:border-brand-green/40")}>
-      <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", active ? "bg-brand-green text-white" : "bg-surface text-ink-soft")}>
-        <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
-      </span>
-      <span className="min-w-0">
-        <span className={cn("block text-[14px] font-semibold", active ? "text-brand-green" : "text-ink")}>{title}</span>
-        <span className="block text-[12.5px] text-muted">{hint}</span>
-      </span>
-    </button>
-  );
-}

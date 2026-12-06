@@ -14,12 +14,19 @@ import { Select } from "@/components/ui/Select";
 import { ACTIVE_TONE, FAYDA_TONE } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
 import { logFailedRequest } from "@/lib/devLog";
-import { EDUCATION_TIER_OPTIONS, describeProfileError, submitChangeRequest } from "@/features/profile";
+import { CODE_ATTRIBUTES, CodeSelect, type CodeAttribute } from "@/features/codes";
+import { describeProfileError, submitChangeRequest } from "@/features/profile";
 import { Input } from "@/components/ui/Input";
 import type { Agent } from "@/features/agents";
 import { BackLink } from "@/components/ui/BackLink";
 import { AgentDocuments } from "./AgentDocuments";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/useAuthStore";
+import type { Role } from "@/lib/rbac";
+
+/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with da_id): the backend
+ * takes it only from the Supervisor of the DA's Woreda. */
+const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor"];
 
 type Tab = "overview" | "documents";
 
@@ -65,6 +72,8 @@ function FieldCard({
 /** The fields a profile change request can change for a DA, as the change request names them. */
 const UPDATE_FIELDS = { mobile: "Phone", education_tier: "Education tier", specialisation: "Specialisation" } as const;
 type UpdateField = keyof typeof UPDATE_FIELDS;
+/** The update fields the registry holds as Master Data codes: the new value is picked from the code list and sent as its code. */
+const UPDATE_CODE_LISTS: Partial<Record<UpdateField, CodeAttribute>> = { education_tier: CODE_ATTRIBUTES.educationLevel, specialisation: CODE_ATTRIBUTES.specialisation };
 interface UpdateDraft {
   field: UpdateField;
   value: string;
@@ -102,6 +111,7 @@ function useKebeleFarmerCount(kebeleCode: string | undefined): number | null | u
 // Appendix C.2 "DA profile 360": tabs Overview / Documents; Request update.
 export function AgentProfile({ agent }: { agent: Agent }) {
   const [tab, setTab] = useState<Tab>("overview");
+  const canRequestUpdate = REQUEST_UPDATE_ROLES.includes(useAuthStore((s) => s.role));
   const linkedFarmers = useKebeleFarmerCount(agent.kebeleCode);
   const has = (v: string | undefined) => !!v && v.trim() !== "" && v !== "—";
   // The header line after the DA-ID; linked farmers: the farmers of the DA's Kebele in the Farmer Registry.
@@ -184,6 +194,7 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               </div>
             </div>
           </div>
+          {canRequestUpdate && (
           <div className="flex shrink-0 items-center w-full sm:w-auto pt-1 sm:pt-0 border-t border-line-soft sm:border-t-0">
             <button
               type="button"
@@ -196,6 +207,7 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               <span>Request update</span>
             </button>
           </div>
+          )}
         </div>
       </Card>
 
@@ -390,11 +402,8 @@ export function AgentProfile({ agent }: { agent: Agent }) {
               </Select>
             </FormField>
             <FormField label="New value" htmlFor="update-value" required>
-              {update.field === "education_tier" ? (
-                <Select id="update-value" value={update.value} onChange={(e) => setUpdate({ ...update, value: e.target.value })}>
-                  <option value="">Select education tier</option>
-                  {EDUCATION_TIER_OPTIONS.map((tier) => <option key={tier}>{tier}</option>)}
-                </Select>
+              {UPDATE_CODE_LISTS[update.field] ? (
+                <CodeSelect id="update-value" attribute={UPDATE_CODE_LISTS[update.field]!} label={UPDATE_FIELDS[update.field]} value={update.value} onChange={(code) => setUpdate({ ...update, value: code })} />
               ) : (
                 <Input id="update-value" value={update.value} onChange={(e) => setUpdate({ ...update, value: e.target.value })} placeholder="Enter the updated value" />
               )}

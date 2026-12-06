@@ -1,8 +1,10 @@
+import type { TodayAttendance } from "./attendance";
+
 // DA Registry domain (FSD Part 1 §3.2, §3.3, §4.1, §5).
 
 export type FaydaStatus = "Verified" | "Pending" | "Mismatch";
 export type ActiveStatus = "Active" | "On-leave" | "Separated" | "Unassigned";
-// The registry's own tiers plus the labels Master Data may hand back; keep the known ones for filters.
+// The APIs send the DA_EDUCATION_LEVEL code (DIPLOMA); a screen shows its Master Data name. The known names stay for the sample data.
 export type EducationTier = "Certificate" | "Diploma" | "Degree" | "Masters" | "MSc" | "PhD" | (string & {});
 export type ApprovalStatus = "Draft" | "Awaiting review" | "Changes requested" | "Approved" | "Published" | "Rejected";
 
@@ -21,6 +23,8 @@ export interface Agent {
   woreda: string;
   region: string;
   farmerCount: number;
+  /** Today's check in / out when the My Team row carries it; undefined otherwise (read per DA). */
+  today?: TodayAttendance;
   approvalStatus: ApprovalStatus;
   /** Separate from approval (§4.1): MoA publication has its own receipt / retry state. */
   moaPublication: "Published" | "Pending" | "Failed" | "Not sent";

@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { authRequest, getAccessToken } from "@/features/auth";
-import { ApiError, currentCsrfToken } from "@/lib/api";
-import { downloadBlob } from "@/lib/download";
-import { useAuthStore } from "@/store/useAuthStore";
+import { authRequest, downloadAuthFile, fetchAuthFile, openAuthFile } from "@/features/auth";
+import { ApiError } from "@/lib/api";
 
 // Evidence: documents attached to a grievance after it is filed. DA Services passes them on to the Grievance Service,
 // which checks each file's type from its content and virus-scans it. A new file is "Pending" until that scan finishes
@@ -12,6 +10,8 @@ import { useAuthStore } from "@/store/useAuthStore";
 /** The Grievance Service's limits. Only that service enforces them; the form checks them first to save an upload. */
 export const MAX_EVIDENCE_FILES = 10;
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+/** MAX_EVIDENCE_BYTES as people read it, "10 MB". */
+export const MAX_EVIDENCE_SIZE_LABEL = `${MAX_EVIDENCE_BYTES / (1024 * 1024)} MB`;
 /** JPG, PNG, PDF and MP3: the only types the Grievance Service accepts. */
 export const EVIDENCE_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "mp3"];
 export const EVIDENCE_TYPES_LABEL = "PDF, PNG, JPG, MP3 Audio";
@@ -32,6 +32,37 @@ export interface GrievanceAttachment {
 /** Whether the document passed its virus scan and can be opened. */
 export const isEvidenceViewable = (attachment: GrievanceAttachment) => attachment.scan_status === "Clean";
 
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() && !Number.isNaN(Number(v)) ? Number(v) : null);
+
+/**
+ * One attachment row as the Grievance Service sends it (DA Services passes it through: the id is `attachment` or
+ * `name`, e.g. "GR-ATT-000452", and the time `uploaded_on` / `creation`), or the older DA shape.
+ */
+export function toGrievanceAttachment(raw: unknown): GrievanceAttachment {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const id = str(r.attachment_id) ?? str(r.attachment) ?? str(r.name) ?? "";
+  return {
+    attachment_id: id,
+    file_name: str(r.file_name) ?? id,
+    mime_type: str(r.mime_type),
+    size_bytes: num(r.size_bytes),
+    document_type: str(r.document_type),
+    scan_status: str(r.scan_status),
+    scanned_at: str(r.scanned_at),
+    uploaded_at: str(r.uploaded_at) ?? str(r.uploaded_on) ?? str(r.creation),
+  };
+}
+
+/** The rows of an attachments answer: a list, or `{items}`. */
+const attachmentRows = (data: unknown): GrievanceAttachment[] => {
+  const rows = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray((data as { items?: unknown }).items) ? (data as { items: unknown[] }).items : [];
+  return rows.map(toGrievanceAttachment).filter((a) => a.attachment_id);
+};
+
+/** Whether the attachment is a voice recording (MP3). */
+export const isVoiceAttachment = (a: GrievanceAttachment) => a.mime_type?.startsWith("audio/") || /.mp3$/i.test(a.file_name);
+
 const attachmentsPath = (ticketId: string) => `/da-services/grievances/${encodeURIComponent(ticketId)}/attachments`;
 
 /**
@@ -42,44 +73,24 @@ export async function uploadGrievanceEvidence(ticketId: string, file: File, docu
   const body = new FormData();
   body.append("files", file, file.name);
   if (documentType) body.append("document_type", documentType);
-  const uploaded = (await authRequest<{ data: GrievanceAttachment[] | null }>(attachmentsPath(ticketId), { method: "POST", body })).data?.[0];
+  const uploaded = attachmentRows((await authRequest<{ data: unknown }>(attachmentsPath(ticketId), { method: "POST", body })).data)[0];
   if (!uploaded) throw new ApiError("The document was not attached. Try again.", 502);
   return uploaded;
 }
 
 /** GET /grievances/{ticket_id}/attachments: every document on the grievance, oldest first, with its scan status. */
 export async function listGrievanceEvidence(ticketId: string): Promise<GrievanceAttachment[]> {
-  return (await authRequest<{ data: GrievanceAttachment[] | null }>(attachmentsPath(ticketId))).data ?? [];
+  return attachmentRows((await authRequest<{ data: unknown }>(attachmentsPath(ticketId))).data);
 }
 
 /**
  * GET /grievances/{ticket_id}/attachments/{attachment_id}/view: the file itself (raw bytes, not the JSON envelope).
  * 400 with the service's reason while its scan is not Clean, 404 when it is not on this ticket.
  */
-export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId: string): Promise<Blob> {
-  const path = `/v1${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
-  const headers: Record<string, string> = {};
-  // An IAM session's credentials are its cookies (the /v1 proxy adds the Bearer); other sessions send their token.
-  if (useAuthStore.getState().tokens?.provider !== "iam") {
-    const token = await getAccessToken();
-    if (!token) throw new ApiError("Your session has ended. Please sign in again.", 401);
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const csrf = currentCsrfToken();
-  if (csrf) headers["X-CSRF-Token"] = csrf;
+const evidenceFilePath = (ticketId: string, attachmentId: string) => `${attachmentsPath(ticketId)}/${encodeURIComponent(attachmentId)}/view`;
 
-  let res: Response;
-  try {
-    res = await fetch(path, { headers });
-  } catch {
-    throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
-  }
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    const text = (key: string) => (data && typeof data[key] === "string" ? (data[key] as string) : undefined);
-    throw new ApiError(text("message") ?? `Could not open the document (${res.status}).`, res.status, undefined, text("code"));
-  }
-  return res.blob();
+export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId: string): Promise<Blob> {
+  return (await fetchAuthFile(evidenceFilePath(ticketId, attachmentId), attachmentId)).blob;
 }
 
 /**
@@ -87,22 +98,14 @@ export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId:
  * saves it when there is no tab or `download` is set.
  */
 export async function openGrievanceEvidence(ticketId: string, attachment: GrievanceAttachment, { tab, download = false }: { tab?: Window | null; download?: boolean } = {}): Promise<void> {
-  let blob: Blob;
-  try {
-    blob = await fetchGrievanceEvidenceFile(ticketId, attachment.attachment_id);
-  } catch (err) {
+  const path = evidenceFilePath(ticketId, attachment.attachment_id);
+  const name = attachment.file_name || attachment.attachment_id;
+  if (download) {
     tab?.close();
-    throw err;
-  }
-  if (download || !tab) {
-    tab?.close();
-    downloadBlob(blob, attachment.file_name || attachment.attachment_id);
+    await downloadAuthFile(path, name, "*/*");
     return;
   }
-  const url = URL.createObjectURL(blob);
-  tab.location.href = url;
-  // The tab has loaded the bytes long before this; freeing the URL earlier would blank a slow PDF viewer.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  await openAuthFile(path, name, tab ?? null);
 }
 
 /** What to show for a scan status, and the pill tone for it. */

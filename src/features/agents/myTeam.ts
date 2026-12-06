@@ -21,19 +21,7 @@ export async function listWholeTeam(
   }
 }
 
-/** Runs `task` over the items with at most `limit` running at once; the results keep the items' order. */
-export async function mapWithLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await task(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
+export { mapWithLimit } from "@/lib/async";
 
 /** The name a hierarchy node shows: its full name, else its portal user, else its record name. */
 export const hierarchyNodeName = (node: HierarchyNode | null | undefined) => (node ? node.full_name || node.user || node.name : null);

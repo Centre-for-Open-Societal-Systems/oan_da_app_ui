@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import { login, mockLogin } from "@/features/auth";
+import { forgetBrowserCredential, login, mockLogin, rememberedEmail, savedBrowserCredential, setRememberedEmail, storeBrowserCredential } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AUTH_INPUT, AUTH_LABEL, AuthCard, PasswordInput } from "../../components/AuthCard";
@@ -28,6 +28,41 @@ export function LoginCard() {
   const signIn = useAuthStore((s) => s.signIn);
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // "Remember me": the form opens with the remembered email, and with the password the browser saved for it (Chrome /
+  // Edge hand it over through the Credential Management API; other browsers autofill the fields themselves).
+  useEffect(() => {
+    const email = rememberedEmail();
+    if (!email) return;
+    let current = true;
+    const field = (name: string) => formRef.current?.elements.namedItem(name) as HTMLInputElement | null;
+    const emailField = field("email");
+    if (emailField && !emailField.value) emailField.value = email;
+    // The box starts unticked; it is ticked only on a browser where the user chose "Remember me" before.
+    const rememberField = field("remember");
+    if (rememberField) rememberField.checked = true;
+    savedBrowserCredential().then((saved) => {
+      if (!current || !saved || saved.email.toLowerCase() !== email.toLowerCase()) return;
+      const passwordField = field("password");
+      if (passwordField && !passwordField.value) passwordField.value = saved.password;
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  // After a successful sign-in: remember the email and offer the password to the browser, or forget both.
+  const rememberLogin = (form: FormData, name?: string) => {
+    const email = String(form.get("email") ?? "").trim();
+    if (form.get("remember")) {
+      setRememberedEmail(email);
+      void storeBrowserCredential(email, String(form.get("password") ?? ""), name);
+    } else {
+      setRememberedEmail(null);
+      forgetBrowserCredential();
+    }
+  };
 
   // A live session skips the form — refreshing /login should not ask a signed-in agent to sign in again.
   useEffect(() => {
@@ -45,11 +80,13 @@ export function LoginCard() {
       // Mock-data roles (Super Admin) sign in locally; everyone else goes to the backend.
       const mock = mockLogin(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
       if (mock) {
+        rememberLogin(form, mock.user.name);
         signIn(mock.user, mock.role, undefined, mock.profile);
         router.push("/dashboard");
         return;
       }
       const { user, role, tokens, profile } = await login(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
+      rememberLogin(form, user.name);
       signIn(user, role, tokens, profile);
       router.push("/dashboard");
     } catch (err) {
@@ -68,7 +105,7 @@ export function LoginCard() {
   return (
     <>
       <AuthCard tab="Agent Sign-In" title="Sign in to your account" subtitle="Enter your credentials to access the agent portal.">
-        <form className="flex flex-col gap-4 short:gap-3" onSubmit={handleLogin}>
+        <form ref={formRef} className="flex flex-col gap-4 short:gap-3" onSubmit={handleLogin}>
           {error && <ErrorAlert message={error} />}
 
           <div className="flex flex-col gap-1.5">
@@ -101,7 +138,6 @@ export function LoginCard() {
                 <input
                   type="checkbox"
                   name="remember"
-                  defaultChecked
                   className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(22,163,74,0.12)] group-active:scale-95"
                 />
                 <svg

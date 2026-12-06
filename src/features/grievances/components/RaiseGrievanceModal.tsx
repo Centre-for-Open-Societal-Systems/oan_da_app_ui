@@ -14,6 +14,8 @@ import { logFailedRequest } from "@/lib/devLog";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   fetchGrievanceOptions,
+  grievanceDescription,
+  isVoiceNote,
   newClientOpId,
   selfSubmitter,
   submitGrievance,
@@ -24,7 +26,9 @@ import {
 import { AreaPicker, type AreaSelection } from "@/features/geo";
 import { useMyProfile, type DaProfile } from "@/features/profile";
 import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
-import { VoiceRecorder } from "./VoiceRecorder";
+import { GrievanceAttachments } from "./GrievanceAttachments";
+import { VoiceNoteRecorder } from "./VoiceNoteRecorder";
+import { MAX_EVIDENCE_FILES } from "../evidence";
 
 interface Props {
   isOpen: boolean;
@@ -61,11 +65,16 @@ const FARMER_LOOKUP_PAGE_SIZE = 5;
 export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onSubmitted }: Props) {
   const role = useAuthStore((s) => s.role);
   const accountName = useAuthStore((s) => s.user?.name);
+  const accountMobile = useAuthStore((s) => s.user?.mobile?.trim() || "");
   const agent = useAuthStore((s) => s.profile?.agent);
-  // /me sends no DA record (agent is null), so a DA's own name and mobile come from GET /profile/my_profile.
-  const myProfile = useMyProfile(isOpen && role === "DA" && !agent);
+  // The signed-in user's own mobile comes from GET /me (user.mobile_number). Only an older backend without it, which
+  // sends no DA record either, makes the form read GET /profile/my_profile for the name and mobile.
+  const myProfile = useMyProfile(isOpen && !agent && !accountMobile);
   const myRecord: DaProfile | null = myProfile?.profile ?? null;
-  const self = useMemo(() => selfSubmitter(agent ?? myRecord, accountName), [agent, myRecord, accountName]);
+  const self = useMemo(() => {
+    const fromRecord = selfSubmitter(agent ?? myRecord, accountName);
+    return { name: fromRecord.name, mobile: accountMobile || fromRecord.mobile };
+  }, [agent, myRecord, accountName, accountMobile]);
 
   const [forWhom, setForWhom] = useState<"farmer" | "me">(farmerId ? "farmer" : "me");
   // Fixed when launched from a farmer profile, otherwise typed in.
@@ -141,6 +150,10 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const [desiredOutcome, setDesiredOutcome] = useState("");
   const [consent, setConsent] = useState(true);
   const [anonymous, setAnonymous] = useState(false);
+  /** Photos, voice notes (MP3) and documents sent with the grievance. */
+  const [attachments, setAttachments] = useState<File[]>([]);
+  /** The voice recording made on the form (MP3); sent as one of the grievance's files. */
+  const [voiceNote, setVoiceNote] = useState<File | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,9 +176,16 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     };
   }, [isOpen]);
 
+  const minDescription = options?.minDescriptionLength ?? MIN_DESCRIPTION;
+  // A voice note can stand in for the typed description.
+  const hasVoiceNote = !!voiceNote || attachments.some(isVoiceNote);
   const grievanceTypes = useMemo(() => {
     const sub = options?.categories.find((c) => c.value === serviceCategory)?.subcategories ?? [];
-    return sub.length > 0 ? sub : options?.grievanceTypes ?? [];
+    if (sub.length > 0) return sub;
+    // A flat list narrowed to the category when its types name one; otherwise every type.
+    const all = options?.grievanceTypes ?? [];
+    const mine = all.filter((t) => t.category === serviceCategory);
+    return mine.length > 0 ? mine : all;
   }, [options, serviceCategory]);
 
   const submitterTypes = options?.submitterTypes?.length ? options.submitterTypes : SUBMITTER_TYPES_FALLBACK;
@@ -177,12 +197,17 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const nameLocked = selfAsDa && !!self.name;
   // A record mobile the Grievance Service would refuse stays editable.
   const mobileLocked = selfAsDa && !!toEthiopianMobile(self.mobile);
+  // On behalf of a farmer: the one Submitter name holds both, "<your name> (<farmer's name>)", filled in
+  // from your record and the Farmer Registry and locked once both are known; the mobile is yours, from your record.
+  const forFarmer = forWhom === "farmer";
+  const onBehalf = forFarmer && self.name && resolvedFarmerName ? `${self.name} (${resolvedFarmerName})` : "";
+  const onBehalfMobile = forFarmer && !!toEthiopianMobile(self.mobile);
   const effectiveType = selfAsDa ? daType : submitterType;
-  const effectiveName = nameLocked ? self.name : submitterName;
-  const effectiveMobile = mobileLocked ? self.mobile : contactMobile;
+  const effectiveName = forFarmer ? onBehalf || submitterName : nameLocked ? self.name : submitterName;
+  const effectiveMobile = mobileLocked || onBehalfMobile ? self.mobile : contactMobile;
   /** What is sent: +251 and the 9 digits; null until it is a valid Ethiopian mobile. */
   const mobileToSend = toEthiopianMobile(effectiveMobile);
-  const mobileNote = mobileLocked
+  const mobileNote = mobileLocked || onBehalfMobile
     ? { hint: "From your DA record." }
     : { hint: "Ethiopian mobile, e.g. 0911234567.", hintTone: contactMobile.trim() && !mobileToSend ? ("error" as const) : ("muted" as const) };
 
@@ -195,7 +220,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     setSubject(""); setDescription(""); setDesiredOutcome("");
     setSubmitterName(""); setContactMobile(""); setFarmerRef(farmerId ?? "");
     setGrievanceType(""); clearArea();
-    setConsent(true); setAnonymous(false);
+    setConsent(true); setAnonymous(false); setAttachments([]); setVoiceNote(null);
     setError(null); setResult(null);
     setClientOpId(newClientOpId());
   };
@@ -206,7 +231,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     try {
       const sent = await submitGrievance({
         subject: subject.trim(),
-        description: description.trim(),
+        description: grievanceDescription(description, hasVoiceNote, minDescription),
         priority,
         raised_for: forWhom === "farmer" ? "Farmer" : "Self",
         farmer_id: forWhom === "farmer" ? farmerRef.trim() : undefined,
@@ -223,7 +248,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
         is_anonymous: anonymous ? 1 : 0,
 
         client_op_id: clientOpId,
-      });
+      }, voiceNote ? [...attachments, voiceNote] : attachments);
       setResult({ kind: "sent", result: sent });
       onSubmitted?.(sent);
     } catch (err) {
@@ -241,7 +266,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const canSubmit =
     (forWhom !== "farmer" || !!farmerRef.trim()) &&
     subject.trim().length >= 3 &&
-    description.trim().length >= MIN_DESCRIPTION &&
+    (hasVoiceNote || description.trim().length >= minDescription) &&
     !!serviceCategory &&
     !!grievanceType &&
     effectiveName.trim().length >= 2 &&
@@ -349,12 +374,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
               <FormField label="Farmer ID" htmlFor="grv-farmer-id" required hint={farmerId ? "From the farmer's profile." : "Required, e.g. FR-675618129549."}>
                 <Input id="grv-farmer-id" value={farmerRef} disabled={!!farmerId} onChange={(e) => setFarmerRef(e.target.value)} placeholder="FR-…" />
               </FormField>
-              <FormField
-                label="Farmer name"
-                htmlFor="grv-farmer-name"
-                hint={farmerNameHint}
-                hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
-              >
+              {/* Read-only: the farmer's name for the typed Farmer ID, from the farmer profile or the Farmer Registry. */}
+              <FormField label="Farmer name" htmlFor="grv-farmer-name" hint={farmerNameHint} hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}>
                 <Input id="grv-farmer-name" value={resolvedFarmerName} disabled readOnly placeholder="—" />
               </FormField>
               <FormField label="Submitter type" htmlFor="grv-subtype" required>
@@ -362,11 +383,17 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                   {(selfAsDa ? [daType] : submitterTypes).map((t) => <option key={t}>{t}</option>)}
                 </Select>
               </FormField>
-              <FormField label="Submitter name" htmlFor="grv-subname" required {...(nameLocked ? { hint: "From your DA record." } : minLengthNote(submitterName, 2))}>
-                <Input id="grv-subname" value={effectiveName} disabled={nameLocked} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Full name" />
+              <FormField
+                label="Submitter name"
+                htmlFor="grv-subname"
+                required
+                hint={onBehalf ? "Your name and the farmer's, from your record and the Farmer Registry." : farmerNameHint}
+                hintTone={!onBehalf && lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
+              >
+                <Input id="grv-subname" value={effectiveName} disabled={!!onBehalf} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Your name (farmer's name)" />
               </FormField>
               <FormField label="Contact mobile" htmlFor="grv-mobile" required {...mobileNote}>
-                <Input id="grv-mobile" value={effectiveMobile} disabled={mobileLocked} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
+                <Input id="grv-mobile" value={effectiveMobile} disabled={onBehalfMobile} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
               </FormField>
             </div>
           ) : (
@@ -406,7 +433,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
             <FormField label="Grievance type" htmlFor="grv-type" required>
               <Select id="grv-type" value={grievanceType} disabled={grievanceTypes.length === 0} onChange={(e) => setGrievanceType(e.target.value)}>
                 <option value="">{grievanceTypes.length === 0 ? "—" : "Select…"}</option>
-                {grievanceTypes.map((t) => <option key={t}>{t}</option>)}
+                {grievanceTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
             </FormField>
             <FormField label="Priority" htmlFor="grv-priority" required>
@@ -419,10 +446,11 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
             <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
           </FormField>
-          <FormField label="Description" htmlFor="grv-desc" required {...minLengthNote(description, MIN_DESCRIPTION)}>
+          <FormField label="Description" htmlFor="grv-desc" required={!hasVoiceNote} {...(hasVoiceNote ? { hint: "Optional: a voice recording is attached." } : minLengthNote(description, minDescription, "Or record a voice note. "))}>
             <Textarea id="grv-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What happened, where, and when" />
           </FormField>
-          <VoiceRecorder />
+          <VoiceNoteRecorder value={voiceNote} onChange={setVoiceNote} disabled={submitting} full={attachments.length >= MAX_EVIDENCE_FILES} />
+          <GrievanceAttachments files={attachments} onChange={setAttachments} disabled={submitting} limit={MAX_EVIDENCE_FILES - (voiceNote ? 1 : 0)} />
           <FormField label="Desired outcome" htmlFor="grv-outcome">
             <Textarea id="grv-outcome" rows={2} value={desiredOutcome} onChange={(e) => setDesiredOutcome(e.target.value)} placeholder="What resolution the submitter is seeking" />
           </FormField>

@@ -162,7 +162,7 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
       {/* The DA both forms are for (officers only); one picker shared by the two tabs. */}
       {v.isOfficer && !done && !(tab === "visit" && visitBlocked) && (
         <div className="mb-4">
-          <DaPicker agents={v.agents} error={v.agentsError} value={v.assignee} onChange={v.setAssignee} />
+          <DaPicker value={v.assignee} onChange={v.setAssignee} />
         </div>
       )}
 

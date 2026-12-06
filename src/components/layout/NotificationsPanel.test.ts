@@ -1,13 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  createFallbackNotifications,
-  formatNotificationTime,
-  getNotificationIcon,
-  groupNotifications,
-  mergeFallbackGroups,
-} from "./NotificationsPanel";
+import { formatNotificationTime, getNotificationIcon, groupNotifications, type AppNotification } from "./NotificationsPanel";
 
 describe("NotificationsPanel helpers", () => {
   it("maps notification kinds and titles to existing image assets under public/images/notifications", () => {
@@ -34,41 +28,19 @@ describe("NotificationsPanel helpers", () => {
     }
   });
 
-  it("creates Today and Yesterday fallback items with 2 unread and formats timestamps", () => {
+  it("groups notifications into Today, Yesterday and Earlier and formats their times", () => {
     const now = new Date(2026, 10, 12, 13, 30, 0);
-    const items = createFallbackNotifications(now);
+    const at = (d: Date) => d.toISOString();
+    const row = (id: string, when: Date): AppNotification => ({ id, kind: "System", title: id, body: null, href: null, read: false, at: at(when) });
+    const items = [
+      row("today", new Date(2026, 10, 12, 11, 30, 0)),
+      row("yesterday", new Date(2026, 10, 11, 16, 10, 0)),
+      row("earlier", new Date(2026, 10, 1, 10, 0, 0)),
+    ];
     const groups = groupNotifications(items, now);
 
-    expect(items.filter((n) => !n.read)).toHaveLength(2);
-    expect(groups.map((g) => g.label)).toEqual(["Today", "Yesterday"]);
-    expect(groups[0].items).toHaveLength(2);
-    expect(groups[1].items).toHaveLength(2);
-
-    expect(formatNotificationTime(groups[0].items[0].at, "Today", now)).toBe("2 hours ago");
-    expect(formatNotificationTime(groups[0].items[1].at, "Today", now)).toBe("4 hours ago");
-    expect(formatNotificationTime(groups[1].items[0].at, "Yesterday", now)).toBe("Yesterday, 4:10 PM");
-    expect(formatNotificationTime(groups[1].items[1].at, "Yesterday", now)).toBe("Yesterday, 9:30 AM");
-  });
-
-  it("fills missing Today/Yesterday groups when live API only has Earlier notifications", () => {
-    const now = new Date(2026, 10, 12, 13, 30, 0);
-    const fallback = createFallbackNotifications(now);
-    const earlierLive = [
-      {
-        id: "live-1",
-        kind: "Broadcast",
-        title: "Older broadcast",
-        body: "Sent last week",
-        href: "/broadcast",
-        read: true,
-        at: new Date(2026, 10, 1, 10, 0, 0).toISOString(),
-      },
-    ];
-
-    const merged = mergeFallbackGroups(earlierLive, fallback, now);
-    const groups = groupNotifications(merged.items, now);
-    expect(merged.addedFallbackItems).toHaveLength(4);
     expect(groups.map((g) => g.label)).toEqual(["Today", "Yesterday", "Earlier"]);
+    expect(formatNotificationTime(items[0].at, "Today", now)).toBe("2 hours ago");
+    expect(formatNotificationTime(items[1].at, "Yesterday", now)).toBe("Yesterday, 4:10 PM");
   });
 });
-

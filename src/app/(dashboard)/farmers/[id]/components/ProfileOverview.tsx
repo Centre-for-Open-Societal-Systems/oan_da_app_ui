@@ -22,7 +22,7 @@ export function ProfileOverview({ farmerCode, livestock, livestockError, plots, 
       </div>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <VisitHistorySection showViewAll visits={visits?.slice(0, OVERVIEW_VISIT_COUNT)} />
-        <DocumentsSection />
+        <DocumentsSection farmerCode={farmerCode} limit={5} />
       </div>
     </div>
   );

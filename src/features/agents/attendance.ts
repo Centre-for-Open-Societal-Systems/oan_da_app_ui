@@ -1,4 +1,4 @@
-import { authRequest } from "@/features/auth";
+import { authRequest, downloadAuthFile } from "@/features/auth";
 
 /** One day of GET /da-services/attendance-punches: the first Punch In and the last Punch Out of that day. */
 export interface ApiAttendanceDay {
@@ -84,6 +84,36 @@ export function attendanceParams(q: AttendanceQuery): URLSearchParams {
 export async function listAttendanceDays(q: AttendanceQuery): Promise<ApiAttendanceDay[]> {
   const res = await authRequest<{ data: ApiAttendanceDay[] | null }>(`/da-services/attendance-punches?${attendanceParams(q)}`);
   return res.data ?? [];
+}
+
+/**
+ * GET /attendance-punches?…&export=xlsx: the server's Excel of every daily row of one user for the range (the list's
+ * filters; no paging). `user` is required, as for the list.
+ */
+export async function downloadAttendanceXlsx(q: Omit<AttendanceQuery, "limit" | "start">): Promise<void> {
+  const params = attendanceParams(q);
+  params.delete("limit");
+  params.set("export", "xlsx");
+  const range = q.fromDate && q.toDate ? `${q.fromDate}-to-${q.toDate}` : "today";
+  await downloadAuthFile(`/da-services/attendance-punches?${params}`, `attendance-${range}.xlsx`);
+}
+
+/** Minutes between two "HH:MM" times, as "8h 5m"; null when either is missing or out comes first. */
+function hoursBetween(checkIn: string | null, checkOut: string | null): string | null {
+  if (!checkIn || !checkOut) return null;
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const diff = minutes(checkOut) - minutes(checkIn);
+  return diff >= 0 ? `${Math.floor(diff / 60)}h ${diff % 60}m` : null;
+}
+
+/**
+ * Today's attendance from a GET /agents/my-team row, which carries check_in / check_out for the site day ("HH:MM:SS",
+ * null without a punch). Undefined when the row has no such fields (an older backend): then it is read per DA.
+ */
+export function teamRowAttendance(row: { check_in?: string | null; check_out?: string | null }): TodayAttendance | undefined {
+  if (!("check_in" in row) && !("check_out" in row)) return undefined;
+  const today = toTodayAttendance({ user: "", punched_date: "", check_in: row.check_in ?? null, check_out: row.check_out ?? null });
+  return { ...today, hours: hoursBetween(today.checkIn, today.checkOut) };
 }
 
 /**

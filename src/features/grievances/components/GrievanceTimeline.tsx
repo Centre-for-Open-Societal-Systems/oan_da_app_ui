@@ -16,7 +16,8 @@ interface Step {
   remark?: string;
 }
 
-function toStep(m: ThreadMessage): Step {
+/** `submissionExtra` is shown under the description (the voice recordings). */
+function toStep(m: ThreadMessage, submissionExtra?: ReactNode): Step {
   switch (m.kind) {
     case "submission":
       return {
@@ -34,6 +35,7 @@ function toStep(m: ThreadMessage): Step {
                 ))}
               </ul>
             )}
+            {submissionExtra}
           </>
         ),
       };
@@ -83,8 +85,8 @@ function toStep(m: ThreadMessage): Step {
  * Numbered audit trail of a grievance, latest first (`messages` come sorted that way). Steps keep their chronological
  * number, so the top one has the highest; it turns into a green tick once the case is resolved or closed.
  */
-export function GrievanceTimeline({ messages, status }: { messages: ThreadMessage[]; status: string }) {
-  const steps = messages.map(toStep);
+export function GrievanceTimeline({ messages, status, submissionExtra }: { messages: ThreadMessage[]; status: string; submissionExtra?: ReactNode }) {
+  const steps = messages.map((m) => toStep(m, submissionExtra));
   const done = isClosedStatus(status);
 
   return (

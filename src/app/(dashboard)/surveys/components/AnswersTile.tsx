@@ -8,8 +8,15 @@ import { Modal } from "@/components/ui/Modal";
 import { Pill } from "@/components/ui/Pill";
 import { Select } from "@/components/ui/Select";
 import { useAreaNames } from "@/features/geo";
+import { timestampOf } from "@/lib/utils";
 import { useResponseLabels } from "./useResponseLabels";
 import { describeSurveyError, downloadSurveyResponses, getSurveyTemplate, listSurveyResponses, type Parameter, type SurveyResponseRecord } from "@/features/surveys";
+
+/** "15 Nov 2026, 09:30" for a stored datetime; "—" when there is none. */
+const dateTimeText = (value: string | null | undefined) => {
+  const ms = timestampOf(value);
+  return ms === null ? "—" : new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
 
 const answerText = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(", ") : value) || "—";
 
@@ -146,6 +153,18 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
           ) : (
             <span className="text-[13px] capitalize text-ink">{r.consent ?? "—"}</span>
           ),
+      },
+      {
+        key: "started_at",
+        header: "Start time",
+        className: "min-w-[150px] whitespace-nowrap",
+        cell: (r) => <span className="text-[13px] text-ink">{dateTimeText(r.started_at)}</span>,
+      },
+      {
+        key: "completed_at",
+        header: "Completed time",
+        className: "min-w-[150px] whitespace-nowrap",
+        cell: (r) => <span className="text-[13px] text-ink">{dateTimeText(r.completed_at)}</span>,
       },
       {
         key: "actions",
@@ -293,6 +312,14 @@ export function AnswersTile({ surveyId, questions: given, name, onClose, default
               <span className="text-muted">·</span>
               <div>
                 Sync Status: <span className="font-semibold text-ink">{viewing.sync_state}</span>
+              </div>
+              <span className="text-muted">·</span>
+              <div>
+                Started: <span className="font-semibold text-ink">{dateTimeText(viewing.started_at)}</span>
+              </div>
+              <span className="text-muted">·</span>
+              <div>
+                Completed: <span className="font-semibold text-ink">{dateTimeText(viewing.completed_at)}</span>
               </div>
               {viewing.woreda && (
                 <>

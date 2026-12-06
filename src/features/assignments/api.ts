@@ -1,4 +1,6 @@
 import { authRequest } from "@/features/auth";
+import { getMasterData } from "@/features/masterData";
+import { queryString } from "@/lib/query";
 import type { AgentAssignment, AgentAssignStatus, AssignmentStatus, AssociationMode, Geofence } from "./data";
 
 /** One row of GET /v1/da-services/assignments (and the core of /assignments/me). */
@@ -68,8 +70,8 @@ export interface AssignmentRecord {
   name: string;
   da_id: string;
   kebele: string;
-  /** Proposed / Validated / Flagged / Effective / Superseded. */
-  state: AssignmentStatus;
+  /** Proposed / Validated / Flagged / Effective / Superseded; null when the answer does not say. */
+  state: AssignmentStatus | null;
   mode: AssociationMode;
   effective_date: string | null;
   reason: string | null;
@@ -79,35 +81,18 @@ export interface AssignmentRecord {
   geofence_reason: string | null;
 }
 
-export interface MyAssignment extends ApiAssignmentRow {
-  history: AssignmentRecord[];
-}
-
-const query = (params: Record<string, string | number | undefined>) => {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
-  const s = q.toString();
-  return s ? `?${s}` : "";
-};
-
 /**
  * GET /assignments: DAs of a Woreda with their Kebele posting. A Supervisor's own Woreda is used when `woreda`
  * is left out; an Admin without one gets every DA.
  */
 export async function listAssignments(p: { woreda?: string; q?: string; limit?: number; start?: number } = {}): Promise<{ rows: ApiAssignmentRow[]; total: number; summary: AssignmentSummary }> {
-  const res = await authRequest<{ data: ApiAssignmentRow[]; meta: { total: number; summary: AssignmentSummary } }>(`/da-services/assignments${query({ limit: 500, ...p })}`);
+  const res = await authRequest<{ data: ApiAssignmentRow[]; meta: { total: number; summary: AssignmentSummary } }>(`/da-services/assignments${queryString({ limit: 500, ...p })}`);
   return { rows: res.data, total: res.meta.total, summary: res.meta.summary };
 }
 
 /** GET /assignments/coverage: one tile per Kebele of the Woreda (a Supervisor's own when left out). */
 export async function fetchCoverage(woreda?: string): Promise<CoverageResponse> {
-  const res = await authRequest<{ data: CoverageResponse }>(`/da-services/assignments/coverage${query({ woreda })}`);
-  return res.data;
-}
-
-/** GET /assignments/me: the signed-in DA's current Kebele and their assignment history. */
-export async function fetchMyAssignment(): Promise<MyAssignment> {
-  const res = await authRequest<{ data: MyAssignment }>("/da-services/assignments/me");
+  const res = await authRequest<{ data: CoverageResponse }>(`/da-services/assignments/coverage${queryString({ woreda })}`);
   return res.data;
 }
 
@@ -116,31 +101,97 @@ export async function fetchMyAssignment(): Promise<MyAssignment> {
  * (page 2 repeats page 1), so one call gets the whole list.
  */
 export async function listGeo({ fieldName, parent }: { fieldName: GeoField; parent: string }): Promise<GeoArea[]> {
-  const res = await authRequest<{ data: GeoArea[] }>(`/da-services/get_master_data${query({ data_type: "geo", field_name: fieldName, parent })}`);
-  return res.data;
+  return [...(await getMasterData<GeoArea>({ data_type: "geo", field_name: fieldName, parent }))];
 }
 
+/** POST /assignments body (postman/DA-Registry "2.3b Assign a DA to a Kebele"). */
 export interface AssignRequest {
-  da_id: string;
-  /** Kebele code. */
+  /** The DA's portal User; required (the DA-ID is read from its username). */
+  user: string;
+  /** Kebele code; required. */
   kebele: string;
-  /** ISO date. */
+  /** Optional; checked to exist, then re-derived from the Kebele on save. */
+  region?: string;
+  zone?: string;
+  woreda?: string;
+  /** ISO date; defaults to today. */
   effective_date: string;
   reason: string;
-  mode: AssociationMode;
-  /** The DA's position for the geofence check; without it the result is "Not checked". */
-  da_location?: { lat: number; lng: number };
-  /** Same id on a retry returns the decision already made instead of a second one. */
+  /** Unique: a repeat is refused, so a retry does not record a second assignment. */
   client_op_id: string;
 }
 
 /**
- * POST /assignments: assign or reassign a DA to a Kebele. In-boundary or unchecked → Effective (the prior
- * posting is Superseded); out-of-bounds → Flagged, not in force until a supervisor resolves it.
+ * POST /assignments: assign or reassign a DA to a Kebele; the DA's earlier posting becomes Superseded. The answer is
+ * one row in the GET /assignments shape (assignment_id, assignment_status, geofence, mode, effective_date); it is read
+ * as an AssignmentRecord here (the older record shape is read too).
  */
 export async function assignAgent(body: AssignRequest): Promise<AssignmentRecord> {
-  const res = await authRequest<{ data: AssignmentRecord }>("/da-services/assignments", { method: "POST", body });
+  const res = await authRequest<{ data: Partial<AssignmentRecord> & Partial<ApiAssignmentRow> }>("/da-services/assignments", { method: "POST", body });
+  const d = res.data ?? {};
+  return {
+    name: d.name ?? d.assignment_id ?? "",
+    da_id: d.da_id ?? "",
+    kebele: d.kebele ?? body.kebele,
+    // Not assumed Effective: a new assignment may still be waiting in the approval workflow.
+    state: d.state ?? d.assignment_status ?? null,
+    mode: d.mode ?? "Automatic",
+    effective_date: d.effective_date ?? body.effective_date ?? null,
+    reason: d.reason ?? body.reason ?? null,
+    assigned_by: d.assigned_by ?? null,
+    woreda: d.woreda ?? null,
+    geofence_result: d.geofence_result ?? d.geofence ?? "Not checked",
+    geofence_reason: d.geofence_reason ?? d.flagged?.reason ?? null,
+  };
+}
+
+export interface FarmerAssignmentRequest {
+  region: string;
+  zone: string;
+  woreda: string;
+  /** Kebele code; the agent must be posted there (an Effective Kebele assignment). */
+  kebele: string;
+  /**
+   * The agent as their portal User. Preferred: the backend finds an agent by `da_id` only through an exact match on
+   * User.username, which a DA-ID in another case (or a DA without a login) misses ("No agent has DA-ID …").
+   */
+  agent?: string;
+  /** The agent's DA-ID; used when `agent` is not known. */
+  da_id?: string;
+  /** Farmer Registry internal_record_id (the UUID GET /farmers gives as internal_record_id). */
+  farmer_id: string;
+  farmer_name?: string;
+}
+
+/** One row of POST / GET /farmer-assignments. */
+export interface FarmerAssignmentRecord extends Omit<FarmerAssignmentRequest, "agent" | "da_id"> {
+  da_id: string;
+  id: string;
+  agent: string;
+  agent_name: string | null;
+  assigned_by: string;
+  assigned_at: string;
+}
+
+/**
+ * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike POST /farmer-links it
+ * works whatever the agent's association mode; 409 when the farmer is already assigned to that agent.
+ */
+export async function assignFarmer(body: FarmerAssignmentRequest): Promise<FarmerAssignmentRecord> {
+  const res = await authRequest<{ data: FarmerAssignmentRecord }>("/da-services/farmer-assignments", { method: "POST", body });
   return res.data;
+}
+
+/**
+ * GET /farmer-assignments: the farmer assignments the caller may read, newest first. A DA passes their own DA-ID to
+ * get the farmers assigned to them.
+ */
+export async function listFarmerAssignments(p: { daId?: string; kebele?: string; limit?: number; start?: number } = {}): Promise<{ rows: FarmerAssignmentRecord[]; total: number }> {
+  const res = await authRequest<{ data: { assignments?: FarmerAssignmentRecord[]; total?: number } | null }>(
+    `/da-services/farmer-assignments${queryString({ da_id: p.daId, kebele: p.kebele, limit: p.limit ?? 500, start: p.start ?? 0 })}`,
+  );
+  const rows = res.data?.assignments ?? [];
+  return { rows, total: res.data?.total ?? rows.length };
 }
 
 /** "2026-10-20" → "20 Oct 2026"; "—" for none. */
@@ -153,6 +204,7 @@ export const formatAssignmentDate = (iso: string | null) =>
  */
 export function toAgentAssignment(r: ApiAssignmentRow, woredaNames: Record<string, string> = {}): AgentAssignment {
   return {
+    assignmentId: r.assignment_id ?? undefined,
     daId: r.da_id,
     agent: r.agent,
     woreda: (r.woreda && woredaNames[r.woreda]) || r.woreda || "—",
@@ -163,6 +215,7 @@ export function toAgentAssignment(r: ApiAssignmentRow, woredaNames: Record<strin
     status: r.status,
     assignmentStatus: r.assignment_status,
     effectiveDate: formatAssignmentDate(r.effective_date),
+    effectiveIso: r.effective_date,
     geofence: r.geofence,
     geofenceReason: r.flagged?.reason ?? r.geofence_reason ?? undefined,
     mode: r.mode,

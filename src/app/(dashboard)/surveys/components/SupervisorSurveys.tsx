@@ -301,7 +301,7 @@ function SurveyResultsView({ initialSurvey }: { initialSurvey?: string }) {
 }
 
 // Officer Surveys (Supervisor, Admin, Executive): Templates (published catalog) or Results (aggregates, responses, export).
-export function SupervisorSurveys({ initialView = "results", initialSurvey }: { initialView?: View; initialSurvey?: string }) {
+export function SupervisorSurveys({ initialView = "templates", initialSurvey }: { initialView?: View; initialSurvey?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const role = useAuthStore((s) => s.role);

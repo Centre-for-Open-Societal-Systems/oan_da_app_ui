@@ -1,5 +1,7 @@
 import { authRequest } from "@/features/auth";
+import { queryString } from "@/lib/query";
 import { ApiError } from "@/lib/api";
+import { teamRowAttendance } from "./attendance";
 import type { ActiveStatus, Agent, ApprovalStatus, FaydaStatus, TeamMember } from "./types";
 
 // DA Registry reads through DA Services (docs/da-registry-integration.md in DA-services-backend). In the
@@ -32,7 +34,11 @@ export interface ApiAgent {
   position?: string | null;
   /** ISO date. */
   joined_at?: string | null;
+  /** Farmers of the agent's DA Hierarchy node (refreshed daily). */
   farmer_count?: number | null;
+  /** My Team rows: today's first Punch In / last Punch Out, "HH:MM:SS", null without a punch. */
+  check_in?: string | null;
+  check_out?: string | null;
   photo_url?: string | null;
   /** ISO timestamp of the registry read. */
   fetched_at?: string | null;
@@ -67,9 +73,6 @@ export interface ListAgentsParams {
   start?: number;
 }
 
-const query = (params: Record<string, string | number | undefined>) =>
-  new URLSearchParams(Object.entries(params).flatMap(([k, v]) => (v === undefined || v === "" ? [] : [[k, String(v)]]))).toString();
-
 /** The filters as query parameters: each one's values comma-separated, empty ones left out. */
 const filterParams = (filters: AgentFilters = {}): Record<string, string | undefined> =>
   Object.fromEntries(AGENT_FILTER_FIELDS.map((f) => [f, filters[f]?.length ? filters[f].join(",") : undefined]));
@@ -79,7 +82,7 @@ export async function listAgents({ search, region, woreda, kebele, activeStatus,
   const single = { region, woreda, kebele, active_status: activeStatus, education_tier: educationTier };
   const many = filterParams(filters);
   const params = Object.fromEntries(AGENT_FILTER_FIELDS.map((f) => [f, many[f] ?? (single as Record<string, string | undefined>)[f]]));
-  const res = await authRequest<{ data: { agents: ApiAgent[]; total: number; facets?: AgentFacets } }>(`/da-services/agents?${query({ search, ...params, limit, start })}`);
+  const res = await authRequest<{ data: { agents: ApiAgent[]; total: number; facets?: AgentFacets } }>(`/da-services/agents${queryString({ search, ...params, limit, start })}`);
   return { agents: res.data.agents ?? [], total: res.data.total ?? 0, facets: res.data.facets ?? {} };
 }
 
@@ -140,7 +143,7 @@ export interface MyTeam {
  */
 export async function listMyTeam({ search, filters, limit = 50, start = 0 }: ListMyTeamParams = {}): Promise<MyTeam> {
   const res = await authRequest<{ data: { team?: TeamKind; root?: HierarchyNode | null; areas?: string[]; reports_to?: HierarchyNode | null; agents?: ApiAgent[]; total?: number; facets?: AgentFacets } }>(
-    `/da-services/agents/my-team?${query({ search, ...filterParams(filters), limit, start })}`,
+    `/da-services/agents/my-team${queryString({ search, ...filterParams(filters), limit, start })}`,
   );
   const d = res.data;
   return { team: d.team ?? "none", root: d.root ?? null, areas: d.areas ?? [], reportsTo: d.reports_to ?? null, agents: d.agents ?? [], total: d.total ?? 0, facets: d.facets ?? {} };
@@ -212,6 +215,7 @@ export function apiAgentToAgent(a: ApiAgent): Agent {
     woreda: a.woreda_name || a.woreda || "",
     region: a.region_name || a.region || "",
     farmerCount: a.farmer_count ?? 0,
+    today: teamRowAttendance(a),
     approvalStatus,
     // The registry publishes to MoA itself; the portal only knows whether the record is published.
     moaPublication: approvalStatus === "Published" ? "Published" : "Not sent",
@@ -253,7 +257,7 @@ export interface ListExpertsParams {
  */
 export async function listExperts({ specialisation, q, limit = 200, start = 0 }: ListExpertsParams = {}): Promise<{ items: ApiExpert[]; total: number; bySpecialisation: Record<string, number> }> {
   const res = await authRequest<{ data: ApiExpert[]; meta?: { total?: number; by_specialisation?: Record<string, number> } }>(
-    `/da-services/experts?${query({ specialisation, q, limit, start })}`,
+    `/da-services/experts${queryString({ specialisation, q, limit, start })}`,
   );
   return { items: res.data ?? [], total: res.meta?.total ?? res.data?.length ?? 0, bySpecialisation: res.meta?.by_specialisation ?? {} };
 }
@@ -362,7 +366,7 @@ export function importRowErrors(err: unknown): ImportRowError[] {
 
 /** GET /da-services/agent-imports: imports made from DA Services, newest first. */
 export async function listAgentImports(limit = 20, start = 0): Promise<AgentImport[]> {
-  return (await authRequest<{ data: AgentImport[] }>(`/da-services/agent-imports?${query({ limit, start })}`)).data ?? [];
+  return (await authRequest<{ data: AgentImport[] }>(`/da-services/agent-imports${queryString({ limit, start })}`)).data ?? [];
 }
 
 /**
@@ -379,7 +383,7 @@ export type ImportException = Record<string, unknown>;
 
 /** GET /da-services/agent-imports/exceptions: rows the registry could not import, newest first. */
 export async function listImportExceptions(page = 1, pageSize = 50): Promise<{ items: ImportException[]; total: number }> {
-  const res = await authRequest<{ data: ImportException[]; meta?: { total?: number } }>(`/da-services/agent-imports/exceptions?${query({ page, page_size: pageSize })}`);
+  const res = await authRequest<{ data: ImportException[]; meta?: { total?: number } }>(`/da-services/agent-imports/exceptions${queryString({ page, page_size: pageSize })}`);
   return { items: res.data ?? [], total: res.meta?.total ?? res.data?.length ?? 0 };
 }
 
@@ -463,3 +467,6 @@ export function describeAgentError(err: unknown): string {
       return err.message;
   }
 }
+
+/** A separated agent (left the service): not offered for new work. Any case, as the registries send it. */
+export const isSeparatedAgent = (a: { active_status?: string | null }) => /separated/i.test(a.active_status ?? "");

@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
+import { LAZY_SEARCH_DEBOUNCE_MS } from "@/components/ui/useLazyOptions";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -20,7 +21,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, type Farmer } from "@/features/farmers";
+import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
   describeAddResult,
@@ -63,7 +64,7 @@ const formatDate = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
-/** A Farmer Beneficiary row joined with the farmer's name and area names from GET /farmers. */
+/** A Farmer Beneficiary row joined with the farmer's name (Farmer Registry lookup) and its area names (geo Master Data). */
 interface Row {
   id: string;
   farmerId: string;
@@ -91,6 +92,12 @@ interface BeneficiaryFilters extends FilterSelection {
 }
 const EMPTY: BeneficiaryFilters = { farmer: new Set(), kebele: new Set(), segment: new Set() };
 
+
+/** Farmers per page in the Add form's picker (GET /farmers page_size). */
+const PICKER_PAGE_SIZE = 50;
+
+/** Rows read per Kebele for the farmer names (GET /farmers page_size, at most 1000). */
+const FARMER_NAMES_PAGE_SIZE = 1000;
 
 type Loaded<T> = { data: T; error: null } | { data: null; error: string };
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
@@ -138,7 +145,8 @@ export function BeneficiariesWorkspace() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [addFarmers, setAddFarmers] = useState<Set<string>>(() => new Set());
+  // Picked farmers by id, with their record: a pick stays when the search changes and the farmer leaves the list.
+  const [addFarmers, setAddFarmers] = useState<Map<string, Farmer>>(() => new Map());
   const [farmerQuery, setFarmerQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [addSegment, setAddSegment] = useState("");
@@ -159,8 +167,8 @@ export function BeneficiariesWorkspace() {
   // Server paging of GET /farmer-beneficiaries (limit / start).
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[PAGE_SIZES.length - 1]);
-  // The caller's farmers (GET /farmers): their names for the table.
-  const [farmers, setFarmers] = useState<Farmer[] | null>(null);
+  // Farmer IDs seen on the pages loaded so far: the options of the Farmer filter.
+  const [seenFarmerIds, setSeenFarmerIds] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     let current = true;
@@ -172,30 +180,21 @@ export function BeneficiariesWorkspace() {
     };
   }, [reload]);
 
-  useEffect(() => {
-    let current = true;
-    listFarmers({ pageSize: 500 })
-      .then(({ items }) => current && setFarmers(items.map(apiFarmerToFarmer)))
-      // The table then shows Farmer IDs in place of names.
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, []);
-
   // One page of Model Farmers from the API. A filter with exactly one value goes to the API (farmer_id,
   // beneficiary_segment, kebele are exact-match there); more than one value, and the search, narrow the page on screen.
   const one = (set: Set<string>) => (set.size === 1 ? [...set][0] : undefined);
-  const farmerName = one(filters.farmer);
-  const farmerRef = farmerName ? (farmers ?? []).find((f) => f.name === farmerName) : undefined;
-  const farmerId = farmerName ? farmerRef?.regId || farmerRef?.id || undefined : undefined;
+  const farmerId = one(filters.farmer);
   const segmentId = one(filters.segment);
   const kebeleCode = one(filters.kebele);
   const linksKey = JSON.stringify([farmerId, segmentId, kebeleCode, page, pageSize, reload]);
   useEffect(() => {
     let current = true;
     listFarmerBeneficiaries({ farmer_id: farmerId, beneficiary_segment: segmentId, kebele: kebeleCode, limit: pageSize, start: (page - 1) * pageSize })
-      .then(({ items, total }) => current && setLinks({ key: linksKey, data: items, total, error: null }))
+      .then(({ items, total }) => {
+        if (!current) return;
+        setLinks({ key: linksKey, data: items, total, error: null });
+        setSeenFarmerIds((prev) => (items.every((b) => prev.has(b.farmer_id)) ? prev : new Set([...prev, ...items.map((b) => b.farmer_id)])));
+      })
       .catch((err: unknown) => current && setLinks({ key: linksKey, data: null, total: 0, error: errorText(err, "Could not load the Model Farmers.") }));
     return () => {
       current = false;
@@ -203,27 +202,53 @@ export function BeneficiariesWorkspace() {
   }, [linksKey, farmerId, segmentId, kebeleCode, page, pageSize]);
   const linksLoading = links?.key !== linksKey;
 
-  // Farmers of the Kebele picked in the Add form (GET /farmers filtered by kebele_code), keyed by that Kebele.
+  // Farmers of the Kebele picked in the Add form, as on My Farmers: GET /farmers filtered by kebele_code, the search box
+  // sent as search_text, one page at a time ("Load more" asks for the next one).
   const addKebele = addArea.kebele?.code ?? "";
-  const [kebeleFarmers, setKebeleFarmers] = useState<{ kebele: string; items: Farmer[] | null; error: string | null } | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setPickerSearch(farmerQuery.trim()), LAZY_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [farmerQuery]);
+  const [pickerPage, setPickerPage] = useState(1);
+  // Bumped by "Try again" after a failed page.
+  const [pickerRetry, setPickerRetry] = useState(0);
+  const pickerKey = `${addKebele}|${pickerSearch}`;
+  const [kebeleFarmers, setKebeleFarmers] = useState<{ key: string; page: number; items: Farmer[]; total: number; totalPages: number; error: string | null } | null>(null);
   useEffect(() => {
     if (!addOpen || !addKebele) return;
     let current = true;
-    listFarmers({ pageSize: 500, filterBy: { kebele_code: { eq: addKebele } } })
-      .then(({ items }) => current && setKebeleFarmers({ kebele: addKebele, items: items.map(apiFarmerToFarmer), error: null }))
-      .catch((err: unknown) => current && setKebeleFarmers({ kebele: addKebele, items: [], error: describeFarmerError(err) }));
+    listFarmers({ searchText: pickerSearch, page: pickerPage, pageSize: PICKER_PAGE_SIZE, filterBy: { kebele_code: { eq: addKebele } } })
+      .then(({ items, total, totalPages }) => {
+        if (!current) return;
+        const farmers = items.map(apiFarmerToFarmer);
+        setKebeleFarmers((prev) => {
+          const earlier = pickerPage > 1 && prev?.key === pickerKey ? prev.items : [];
+          const ids = new Set(earlier.map((f) => f.id));
+          return { key: pickerKey, page: pickerPage, items: [...earlier, ...farmers.filter((f) => !ids.has(f.id))], total, totalPages, error: null };
+        });
+      })
+      .catch((err: unknown) => current && setKebeleFarmers((prev) => ({ key: pickerKey, page: pickerPage, items: pickerPage > 1 && prev?.key === pickerKey ? prev.items : [], total: prev?.total ?? 0, totalPages: prev?.totalPages ?? 0, error: describeFarmerError(err) })));
     return () => {
       current = false;
     };
-  }, [addOpen, addKebele]);
-  const pickerList = kebeleFarmers && kebeleFarmers.kebele === addKebele ? kebeleFarmers : null;
+  }, [addOpen, addKebele, pickerSearch, pickerPage, pickerKey, pickerRetry]);
+  // A new Kebele or search starts again from page 1.
+  const [pickerPageKey, setPickerPageKey] = useState(pickerKey);
+  if (pickerPageKey !== pickerKey) {
+    setPickerPageKey(pickerKey);
+    setPickerPage(1);
+  }
+  const pickerList = kebeleFarmers && kebeleFarmers.key === pickerKey ? kebeleFarmers : null;
   const pickerFarmers = addKebele ? pickerList?.items ?? null : null;
+  const pickerLoading = !!addKebele && (!pickerList || pickerList.page !== pickerPage || farmerQuery.trim() !== pickerSearch);
+  const pickerHasMore = !!pickerList && pickerList.page < pickerList.totalPages;
 
   // A new area empties the farmers picked under the previous one.
   const pickAddArea = (area: AreaSelection) => {
     setAddArea(area);
     if ((area.kebele?.code ?? "") !== addKebele) {
-      setAddFarmers(new Set());
+      setAddFarmers(new Map());
       setPickerOpen(false);
     }
   };
@@ -241,30 +266,53 @@ export function BeneficiariesWorkspace() {
   const segmentList = useMemo(() => segments?.data ?? [], [segments]);
   const titleOf = (id: string) => segmentTitle(segmentList, id);
 
+  // Farmer names: one GET /farmers per Kebele on the page (usually one), never one call per farmer. Kept across pages.
+  const pageKebeles = useMemo(() => [...new Set((links?.data ?? []).map((b) => b.kebele).filter(Boolean))].sort().join("|"), [links]);
+  const [farmerNames, setFarmerNames] = useState<Record<string, string>>({});
+  const [namedKebeles, setNamedKebeles] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const todo = pageKebeles ? pageKebeles.split("|").filter((k) => !namedKebeles.has(k)) : [];
+    if (todo.length === 0) return;
+    let current = true;
+    Promise.allSettled(todo.map((kebele) => listFarmers({ pageSize: FARMER_NAMES_PAGE_SIZE, filterBy: { kebele_code: { eq: kebele } } }))).then((results) => {
+      if (!current) return;
+      const found: Record<string, string> = {};
+      for (const res of results) {
+        if (res.status !== "fulfilled") continue;
+        for (const row of res.value.items) {
+          const name = apiFarmerToFarmer(row).name;
+          if (!name) continue;
+          for (const id of [row.functional_record_id, row.internal_record_id]) if (id) found[id] = name;
+        }
+      }
+      setFarmerNames((prev) => ({ ...prev, ...found }));
+      // A Kebele that failed is asked again with the next page.
+      setNamedKebeles((prev) => new Set([...prev, ...todo.filter((_, i) => results[i].status === "fulfilled")]));
+    });
+    return () => {
+      current = false;
+    };
+  }, [pageKebeles, namedKebeles]);
+  const areaNames = useAreaNames((links?.data ?? []).flatMap((b) => [b.kebele, b.woreda]));
+  const nameOf = (id: string) => farmerNames[id] || id;
+
   const rows = useMemo<Row[]>(() => {
-    const byId = new Map<string, Farmer>();
-    for (const f of farmers ?? []) {
-      byId.set(f.id, f);
-      if (f.regId) byId.set(f.regId, f);
-    }
     return (links?.data ?? []).map((b) => {
-      const f = byId.get(b.farmer_id);
       return {
         id: b.name,
-        farmerId: f?.id ?? b.farmer_id,
-        name: f?.name ?? b.farmer_id,
-        avatar: f?.avatar,
-        kebele: f && f.kebele !== "—" ? f.kebele : b.kebele,
+        farmerId: b.farmer_id,
+        name: farmerNames[b.farmer_id] || b.farmer_id,
+        kebele: areaNames[b.kebele] ?? b.kebele,
         kebeleCode: b.kebele,
         woredaCode: b.woreda,
-        woreda: f?.woreda || b.woreda,
+        woreda: areaNames[b.woreda] ?? b.woreda,
         segment: b.beneficiary_segment,
         linkedAt: formatDate(b.creation),
         assignedBy: userNames.get(b.user.toLowerCase()) ?? readableUser(b.user),
         assignedById: b.user,
       };
     });
-  }, [links, farmers, userNames]);
+  }, [links, farmerNames, areaNames, userNames]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
   const applyFilters = (next: BeneficiaryFilters | ((prev: BeneficiaryFilters) => BeneficiaryFilters)) => {
@@ -277,14 +325,13 @@ export function BeneficiariesWorkspace() {
     applyFilters((prev) => ({ ...prev, segment: prev.segment.size === 1 && prev.segment.has(id) ? new Set() : new Set([id]) }));
   const singleSegment = filters.segment.size === 1 ? [...filters.segment][0] : null;
 
-  // Filter options for the table's columns, with values from the APIs rather than only those in the rows: every farmer
-  // of GET /farmers, and every Kebele from the geo Master Data (get_master_data, field_name=kebele) of the user's Woreda
+  // Filter options for the table's columns: the farmers seen on the pages loaded so far (by Farmer ID, named from the
+  // Farmer Registry), and every Kebele from the geo Master Data (get_master_data, field_name=kebele) of the user's Woreda
   // (DA, Supervisor) or Zone (Executive); never the table's values.
-  const farmerOptions = optionsOf(rows.map((b) => b.name), [...new Set([...(farmers ?? []).map((f) => f.name), ...rows.map((b) => b.name)])].sort((a, b) => a.localeCompare(b)));
+  const farmerOptions = optionsOf(rows.map((b) => b.farmerId), [...seenFarmerIds].sort((a, b) => nameOf(a).localeCompare(nameOf(b))), nameOf);
   const scopeKebeles = useScopeKebeles();
   const apiKebeles = scopeKebeles ?? [];
-  const rowKebeleNames = useAreaNames(rows.map((b) => b.kebeleCode));
-  const kebeleNames: Record<string, string> = { ...rowKebeleNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
+  const kebeleNames: Record<string, string> = { ...areaNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
   const kebeleOptions = areaFilterOptions(
     rows.map((b) => b.kebeleCode),
     [...new Set(apiKebeles.map((k) => k.code))],
@@ -298,36 +345,36 @@ export function BeneficiariesWorkspace() {
     { key: "segment", label: "Package", allLabel: "All packages", placeholder: "All Packages", options: segmentOptions },
   ];
 
+  // The search also finds farmers by name in the Farmer Registry (search_text), like the My Farmers search.
+  const farmerMatches = useFarmerIdsMatching(query);
   const visible = rows.filter((b) => {
     const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
-    return has(filters.farmer, b.name) && has(filters.kebele, b.kebeleCode) && has(filters.segment, b.segment) && matchesQuery(query, b.name, b.kebele, b.woreda, b.assignedBy, titleOf(b.segment));
+    const searched = matchesQuery(query, b.name, b.farmerId, b.kebele, b.woreda, b.assignedBy, titleOf(b.segment)) || !!farmerMatches?.has(b.farmerId.toLowerCase());
+    return has(filters.farmer, b.farmerId) && has(filters.kebele, b.kebeleCode) && has(filters.segment, b.segment) && searched;
   });
 
-  const pickerMatches = (pickerFarmers ?? []).filter((f) => matchesQuery(farmerQuery, f.name, f.regId, f.kebele, f.woreda, f.phone));
+  const pickerMatches = pickerFarmers ?? [];
   const allMatchesPicked = pickerMatches.length > 0 && pickerMatches.every((f) => addFarmers.has(f.id));
 
-  const togglePick = (id: string) =>
+  const togglePick = (farmer: Farmer) =>
     setAddFarmers((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const next = new Map(prev);
+      if (next.has(farmer.id)) next.delete(farmer.id);
+      else next.set(farmer.id, farmer);
       return next;
     });
 
   const togglePickAll = () =>
     setAddFarmers((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       for (const f of pickerMatches) {
         if (allMatchesPicked) next.delete(f.id);
-        else next.add(f.id);
+        else next.set(f.id, f);
       }
       return next;
     });
 
-  const selectedFarmersList = useMemo(() => {
-    if (!pickerFarmers || addFarmers.size === 0) return [];
-    return pickerFarmers.filter((f) => addFarmers.has(f.id));
-  }, [pickerFarmers, addFarmers]);
+  const selectedFarmersList = useMemo(() => [...addFarmers.values()], [addFarmers]);
 
   const activePackageObj = useMemo(() => {
     return segmentList.find((s) => s.name === addSegment) ?? null;
@@ -340,8 +387,9 @@ export function BeneficiariesWorkspace() {
   const activePkgStyle = activePkgLook ? SEGMENT_STYLE[activePkgLook.tone] : null;
 
   const openAdd = () => {
-    setAddFarmers(new Set());
+    setAddFarmers(new Map());
     setFarmerQuery("");
+    setPickerSearch("");
     setPickerOpen(false);
     setAddSegment((prev) => prev || singleSegment || segmentList[0]?.name || "");
     setAddArea(EMPTY_AREA);
@@ -672,12 +720,12 @@ export function BeneficiariesWorkspace() {
                               tabIndex={0}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                togglePick(f.id);
+                                togglePick(f);
                               }}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" || e.key === " ") {
                                   e.stopPropagation();
-                                  togglePick(f.id);
+                                  togglePick(f);
                                 }
                               }}
                               className="text-slate-400 hover:text-slate-600 cursor-pointer"
@@ -706,12 +754,12 @@ export function BeneficiariesWorkspace() {
                       tabIndex={0}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setAddFarmers(new Set());
+                        setAddFarmers(new Map());
                       }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.stopPropagation();
-                          setAddFarmers(new Set());
+                          setAddFarmers(new Map());
                         }
                       }}
                       className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-slate-100 hover:text-ink transition-colors cursor-pointer"
@@ -736,21 +784,21 @@ export function BeneficiariesWorkspace() {
                     <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold select-none">
                       <Checkbox checked={allMatchesPicked} onChange={togglePickAll} disabled={pickerMatches.length === 0} aria-label="Select all farmers" />
                       <span className={cn(allMatchesPicked ? "text-brand-green font-semibold" : "text-ink")}>
-                        {farmerQuery.trim() ? "Select all matching" : "Select all farmers"}
+                        {farmerQuery.trim() ? "Select all shown matches" : pickerHasMore ? "Select all shown" : "Select all farmers"}
                       </span>
                     </label>
                     <div className="flex items-center gap-2">
                       {addFarmers.size > 0 && (
                         <button
                           type="button"
-                          onClick={() => setAddFarmers(new Set())}
+                          onClick={() => setAddFarmers(new Map())}
                           className="text-xs font-semibold text-brand-green hover:underline cursor-pointer"
                         >
                           Clear all
                         </button>
                       )}
                       <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", allMatchesPicked ? "bg-emerald-100 text-brand-green" : "bg-line-soft text-slate-600")}>
-                        {pickerMatches.length} {pickerMatches.length === 1 ? "farmer" : "farmers"}
+                        {pickerList && pickerList.total > pickerMatches.length ? `${pickerMatches.length} of ${pickerList.total.toLocaleString()}` : pickerMatches.length} {(pickerList?.total ?? pickerMatches.length) === 1 ? "farmer" : "farmers"}
                       </span>
                     </div>
                   </div>
@@ -767,8 +815,8 @@ export function BeneficiariesWorkspace() {
                         type="text"
                         value={farmerQuery}
                         onChange={(e) => setFarmerQuery(e.target.value)}
-                        placeholder="Search by name, ID, phone, kebele…"
-                        aria-label="Search farmers by name, Farmer ID, kebele or phone"
+                        placeholder="Search name, Farmer-ID or phone…"
+                        aria-label="Search farmers by name, Farmer ID or phone"
                         className="h-9 w-full rounded-lg border border-zinc-200 bg-surface pl-9 pr-8 text-sm text-ink placeholder:text-muted focus:border-brand-green focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-green"
                       />
                       {farmerQuery && (
@@ -788,17 +836,21 @@ export function BeneficiariesWorkspace() {
 
                   {/* Farmers list */}
                   <ul className="max-h-[240px] min-h-0 overflow-y-auto overscroll-contain green-scrollbar divide-y divide-line-soft">
-                    {pickerMatches.length === 0 ? (
+                    {pickerMatches.length === 0 || (pickerLoading && pickerPage === 1) ? (
                       <li className="px-4 py-8 text-center text-sm text-muted">
                         <div className="flex flex-col items-center justify-center gap-1">
                           <svg className="h-8 w-8 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
                             <circle cx="11" cy="11" r="7" />
                             <path d="M20 20l-3.5-3.5" />
                           </svg>
-                          <p className="font-medium text-slate-600">No farmers found</p>
-                          <p className="text-xs text-muted">
-                            {pickerList?.error ?? (!pickerFarmers ? "Loading farmers…" : pickerFarmers.length === 0 ? "No farmers in this Kebele" : `No matches for “${farmerQuery.trim()}”`)}
-                          </p>
+                          {pickerLoading && pickerPage === 1 ? (
+                            <p className="flex items-center gap-2 font-medium text-slate-600"><Spinner className="h-4 w-4" /> Loading farmers…</p>
+                          ) : (
+                            <>
+                              <p className="font-medium text-slate-600">No farmers found</p>
+                              <p className="text-xs text-muted">{pickerList?.error ?? (pickerSearch ? `No matches for “${pickerSearch}”` : "No farmers in this Kebele")}</p>
+                            </>
+                          )}
                         </div>
                       </li>
                     ) : (
@@ -807,7 +859,7 @@ export function BeneficiariesWorkspace() {
                         return (
                           <li key={f.id}>
                             <label className={cn("flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors select-none", isChecked ? "bg-emerald-50/40 hover:bg-emerald-50/70" : "hover:bg-slate-50")}>
-                              <Checkbox checked={isChecked} onChange={() => togglePick(f.id)} aria-label={f.name} />
+                              <Checkbox checked={isChecked} onChange={() => togglePick(f)} aria-label={f.name} />
                               <FarmerAvatar name={f.name} avatar={f.avatar} />
                               <div className="flex min-w-0 flex-1 flex-col">
                                 <span className={cn("truncate text-sm font-medium", isChecked ? "text-brand-green font-semibold" : "text-ink")}>
@@ -828,6 +880,19 @@ export function BeneficiariesWorkspace() {
                           </li>
                         );
                       })
+                    )}
+                    {pickerMatches.length > 0 && (pickerHasMore || pickerList?.error) && (
+                      <li className="px-3.5 py-2 text-center">
+                        {pickerList?.error && <p className="mb-1 text-xs text-red-600">{pickerList.error}</p>}
+                        <button
+                          type="button"
+                          onClick={() => (pickerList?.error ? setPickerRetry((n) => n + 1) : setPickerPage((n) => n + 1))}
+                          disabled={pickerLoading}
+                          className="inline-flex items-center gap-2 text-xs font-semibold text-brand-green hover:underline disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                        >
+                          {pickerLoading ? <><Spinner className="h-3.5 w-3.5" /> Loading…</> : pickerList?.error ? "Try again" : "Load more farmers"}
+                        </button>
+                      </li>
                     )}
                   </ul>
 

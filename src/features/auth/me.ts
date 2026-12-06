@@ -9,7 +9,8 @@ import { authRequest } from "./session";
  */
 export interface MeResponse {
   data: {
-    user: { id: string; name: string; email: string };
+    /** mobile_number: the DA Registry number on the user's DA Hierarchy node, else the account's; null without one. */
+    user: { id: string; name: string; email: string; mobile_number?: string | null };
     /** Portal role code, the same codes as lib/rbac (DA, Supervisor, Executive, Admin, CommsOfficer). */
     role: string;
     /** Backend role names, e.g. "Development Agent". */
@@ -55,10 +56,11 @@ export function toMeSession({ data }: MeResponse): MeSession | null {
   const location: ProfileLocation = { country: data.country ?? null, region: data.region ?? null, zone: data.zone ?? null, woreda: data.woreda ?? null, kebele: data.kebele ?? null };
   const codes = (area: AreaRef | null) => (area ? [area.id] : []);
   return {
-    user: { id: data.user.id, name: data.user.name, email: data.user.email },
+    user: { id: data.user.id, name: data.user.name, email: data.user.email, ...(data.user.mobile_number?.trim() ? { mobile: data.user.mobile_number.trim() } : {}) },
     role: data.role,
     profile: {
-      roleLabel: ROLE_LABELS[data.role],
+      // The header shows the user's post from the DA Hierarchy as it is ("Woreda Supervisor"); the role name without one.
+      roleLabel: data.designation?.trim() || ROLE_LABELS[data.role],
       scopeLabel: scopeLabelFor(data.role, location),
       // The user's own Region, Zone and Woreda; empty lists for a level the node does not set.
       scope: { regions: codes(location.region), zones: codes(location.zone), woredas: codes(location.woreda) },

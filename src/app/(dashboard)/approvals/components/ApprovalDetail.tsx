@@ -12,6 +12,10 @@ import { ApprovalAuditTrail } from "./ApprovalAuditTrail";
 
 interface ApprovalDetailProps {
   request: ApprovalRequest;
+  /** The audit trail to show: the workflow history once read, else the request's own. */
+  trail: ApprovalRequest["trail"];
+  /** Shown under the audit trail title (history loading / not readable). */
+  trailNote?: string | null;
   note: string;
   onNoteChange: (value: string) => void;
   /** False while a decision is being saved or for a role that may only read the queue. */
@@ -21,14 +25,16 @@ interface ApprovalDetailProps {
   onApprove: () => void;
 }
 
-export function ApprovalDetail({ request: selected, note, onNoteChange, canDecide, onReview, onApprove }: ApprovalDetailProps) {
+export function ApprovalDetail({ request: selected, trail, trailNote, note, onNoteChange, canDecide, onReview, onApprove }: ApprovalDetailProps) {
   const open = isOpen(selected) && canDecide;
+  // A Kebele assignment (approvals inbox) is only approved or rejected; a profile change can also be sent back.
+  const isWorkflow = selected.source === "workflow";
   return (
     <Card className="flex animate-fade-in flex-col p-0 shadow-card">
       <div className="border-b border-line px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-[13px] uppercase tracking-wide text-slate-600">DA {selected.kind}</span>
+            <span className="text-[13px] uppercase tracking-wide text-slate-600">{isWorkflow ? "Kebele assignment" : `DA ${selected.kind}`}</span>
             <Pill tone={APPROVAL_REQUEST_TONE[selected.status]}>{selected.status}</Pill>
           </div>
           <span className="text-[12px] text-slate-600">ID: {selected.id}</span>
@@ -65,7 +71,7 @@ export function ApprovalDetail({ request: selected, note, onNoteChange, canDecid
         </section>
 
         <div className="flex flex-col gap-5">
-          <ApprovalAuditTrail trail={selected.trail} />
+          <ApprovalAuditTrail trail={trail} note={trailNote} />
 
           <FormField label="Reviewer feedback note" htmlFor="reviewer-note">
             <Textarea
@@ -74,7 +80,7 @@ export function ApprovalDetail({ request: selected, note, onNoteChange, canDecid
               value={note}
               disabled={!open}
               onChange={(e) => onNoteChange(e.target.value)}
-              placeholder="Add a note for the agent..."
+              placeholder={isWorkflow ? "Add a remark (kept on the assignment)..." : "Add a note for the agent..."}
               className="bg-surface disabled:opacity-60"
             />
           </FormField>
@@ -86,12 +92,13 @@ export function ApprovalDetail({ request: selected, note, onNoteChange, canDecid
           <svg className="h-4 w-4 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
           </svg>
-          Approve sends the change to the DA Registry for its own two-stage approval
+          {isWorkflow ? "Approve moves the Kebele assignment on in its workflow; Reject needs a reason" : "Approve sends the change to the DA Registry for its own two-stage approval"}
         </p>
         <div className="flex flex-wrap gap-3">
           <Button variant="dangerOutline" disabled={!open} onClick={onReview}>
             Reject
           </Button>
+          {!isWorkflow && (
           <button
             type="button"
             disabled={!open}
@@ -100,6 +107,7 @@ export function ApprovalDetail({ request: selected, note, onNoteChange, canDecid
           >
             Request changes
           </button>
+          )}
           <Button variant="brand" disabled={!open} onClick={onApprove}>
             Approve
           </Button>

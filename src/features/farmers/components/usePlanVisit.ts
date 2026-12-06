@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Farmer } from "../types";
 import { useAuthStore } from "@/store/useAuthStore";
-import { agentEmail, listAgents, type ApiAgent } from "@/features/agents";
+import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
 import type { VisitItemDetails } from "./VisitItemFields";
 import { apiFarmerToFarmer, describeFarmerError, listFarmers } from "../farmersApi";
@@ -115,18 +115,7 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
   const user = useAuthStore((s) => s.user?.id);
   const isOfficer = useAuthStore((s) => s.role) !== "DA";
   const [assignee, setAssignee] = useState<ApiAgent | null>(null);
-  const [agents, setAgents] = useState<ApiAgent[] | null>(null);
-  const [agentsError, setAgentsError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!isOfficer) return;
-    let current = true;
-    listAgents({ limit: 500 })
-      .then(({ agents: list }) => current && setAgents(list.filter((a) => a.active_status !== "Separated")))
-      .catch((err: unknown) => current && setAgentsError(err instanceof Error ? err.message : "Could not load the development agents."));
-    return () => {
-      current = false;
-    };
-  }, [isOfficer]);
+  // The DA list is read by DaPicker itself, only when its field is opened.
 
   // Sends these farmers' own bodies (one batch call, or a single one for one farmer) and folds the outcome into the
   // batch result. An Advisory visit's questions go with it to the backend, which the farmer's Advisory tab reads.
@@ -285,5 +274,5 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
     await send(rows, owner);
   };
 
-  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, locations, setLocation, overrides, setOverride, commonDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, agents, agentsError, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, result, finish, submitting, error };
+  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, locations, setLocation, overrides, setOverride, commonDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, result, finish, submitting, error };
 }
