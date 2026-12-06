@@ -3,6 +3,7 @@ export * from "./data";
 export * from "./knowledgeApi";
 export * from "./useKbCategoryLabels";
 export * from "./sanitizeHtml";
+export * from "./sms";
 export * from "./advisors";
 export * from "./advisorsApi";
 export * from "./components/SendToFarmersModal";

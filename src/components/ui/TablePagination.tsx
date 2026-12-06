@@ -31,6 +31,13 @@ export function usePagination<T>(rows: T[], initialPageSize = PAGE_SIZES[0]) {
   };
 }
 
+/** The rows the page shows, 1-based: page 2 of 25 rows at 10 a page is 11–20; an empty list is 0–0. */
+export function shownRange(page: number, pageSize: number, total: number): { from: number; to: number } {
+  if (total <= 0) return { from: 0, to: 0 };
+  const from = Math.min((page - 1) * pageSize + 1, total);
+  return { from, to: Math.min(page * pageSize, total) };
+}
+
 /** 1 2 3 … 10 at the start, 1 … 4 5 6 … 10 in the middle, 1 … 8 9 10 at the end. */
 function pageItems(page: number, totalPages: number): (number | "gap")[] {
   if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -204,7 +211,8 @@ export function TotalBadge({ total, itemLabel = "records", className }: { total:
   );
 }
 
-// Table footer: "Showing [10] of N items" on the left, Previous · 1 2 3 … 10 · Next on the right.
+// Table footer: "Showing 1–10 of N items · [10] per page" on the left, Previous · 1 2 3 … 10 · Next on the right. The
+// range is the rows on this page, so a short list reads "Showing 1–6 of 6", never "10 of 6" (DA-520).
 export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, showTotal = true, onPageChange, onPageSizeChange }: TablePaginationProps) {
   const totalPages = Math.max(1, serverPages ?? Math.ceil(total / pageSize));
 
@@ -214,13 +222,21 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
   return (
         <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 sm:px-6 sm:py-3.5 min-[480px]:flex-row min-[480px]:items-center min-[480px]:justify-between">
           <div className="flex items-center justify-center min-[480px]:justify-start gap-2 text-[12.5px] sm:text-[13.5px] text-slate-600 whitespace-nowrap">
-            <span>Showing</span>
+            {showTotal && (
+              <span>
+                Showing {(() => {
+                  const { from, to } = shownRange(Math.min(page, totalPages), pageSize, total);
+                  return `${from.toLocaleString()}–${to.toLocaleString()} of ${total.toLocaleString()} ${itemLabel}`;
+                })()}
+                <span className="mx-1.5 text-subtle" aria-hidden="true">·</span>
+              </span>
+            )}
             <PageSizeDropdown
               value={pageSize}
               options={PAGE_SIZES}
               onChange={onPageSizeChange}
             />
-            <span>{showTotal ? `of ${total.toLocaleString()} ${itemLabel}` : "per page"}</span>
+            <span>per page</span>
           </div>
 
             <nav className="flex items-center justify-center min-[480px]:justify-end gap-1.5 sm:gap-2 shrink-0" aria-label="Pagination">

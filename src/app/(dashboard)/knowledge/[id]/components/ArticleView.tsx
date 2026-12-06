@@ -124,7 +124,7 @@ export function ArticleView({ id }: { id: string }) {
             <h2 className="border-b border-line px-4 py-3 sm:px-5 sm:py-3.5 text-[15px] font-semibold text-ink">Dissemination</h2>
             <div className="p-4 sm:p-5">
               <dl className="grid grid-cols-2 gap-2 text-[13px]">
-                <dt className="text-muted">Total sends</dt><dd className="text-right font-medium text-ink">{article.send_count ?? 0}</dd>
+                <dt className="text-muted" title="Times this article was sent to farmers by SMS">SMS sent</dt><dd className="text-right font-medium text-ink">{article.send_count ?? 0}</dd>
                 <dt className="text-muted">Languages</dt><dd className="text-right font-medium text-ink">{hasAmharic ? "English · Amharic" : "English"}</dd>
                 <dt className="text-muted">Audience</dt><dd className="text-right font-medium text-ink">{article.audience_scopes?.length ? article.audience_scopes.map((s) => s.woreda || s.zone || s.region).filter(Boolean).join(", ") : "All regions"}</dd>
               </dl>

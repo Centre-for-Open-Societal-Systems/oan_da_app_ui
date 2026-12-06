@@ -3,11 +3,17 @@
 import type { PillTone } from "@/components/ui/Pill";
 
 export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
-/** "Decided": a finished workflow action whose outcome the list does not tell (its history does). */
-export type ApprovalRequestStatus = "Awaiting verification" | "Changes requested" | "Approved" | "Rejected" | "Cancelled" | "Decided";
+/**
+ * "Awaiting verification": waiting for the signed-in user's decision. "With Supervisor" / "With Administrator": waiting
+ * at the other approval level. "Decided": a finished workflow action whose outcome the list does not tell (its
+ * history does).
+ */
+export type ApprovalRequestStatus = "Awaiting verification" | "With Supervisor" | "With Administrator" | "Changes requested" | "Approved" | "Rejected" | "Cancelled" | "Decided";
 
 export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   "Awaiting verification": "amber",
+  "With Supervisor": "slate",
+  "With Administrator": "blue",
   "Changes requested": "purple",
   Approved: "green",
   Rejected: "red",
@@ -49,6 +55,8 @@ export interface ApprovalRequest {
   source?: "profile" | "workflow";
   /** The Frappe doctype of a "workflow" row (its reference_doctype). */
   doctype?: string;
+  /** The decisions the signed-in user may give now (profile changes: from the backend's allowed_decisions). */
+  allowedDecisions?: string[];
 }
 
 export type ApprovalTab = "all" | "onboarding" | "profile" | "assignment";

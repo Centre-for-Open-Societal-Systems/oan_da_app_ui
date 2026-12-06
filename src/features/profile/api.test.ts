@@ -87,9 +87,9 @@ describe("profile change requests", () => {
   it("lists by status and reads meta.total", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: [{ request_id: "CR-1" }], meta: { total: 4 } }));
 
-    await expect(listChangeRequests({ status: "Pending" })).resolves.toEqual({ items: [{ request_id: "CR-1" }], total: 4 });
+    await expect(listChangeRequests({ status: ["Pending Supervisor", "Pending Administrator"] })).resolves.toEqual({ items: [{ request_id: "CR-1" }], total: 4 });
 
-    expect(new URL(call(0).url, "http://x").searchParams.get("status")).toBe("Pending");
+    expect(new URL(call(0).url, "http://x").searchParams.get("status")).toBe("Pending Supervisor,Pending Administrator");
   });
 
   it("cancels and decides on the request path", async () => {

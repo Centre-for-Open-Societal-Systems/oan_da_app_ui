@@ -19,7 +19,25 @@ export interface ProfileChanges {
   specialisation?: string;
 }
 
-export type ChangeRequestStatus = "Pending" | "Approved" | "Applied" | "Rejected" | "Changes requested" | "Cancelled";
+/**
+ * A change request's state. Two approvals in DA Services: a Supervisor of the DA's Woreda (level 1), then an OAN
+ * Administrator (level 2), whose approval sends the change to the DA Registry.
+ */
+export const CHANGE_REQUEST_STATUSES = [
+  "Pending Supervisor",
+  "Pending Administrator",
+  "Sent to registry",
+  "Applied",
+  "Registry failed",
+  "Rejected",
+  "Changes requested",
+  "Cancelled",
+  "Closed",
+] as const;
+export type ChangeRequestStatus = (typeof CHANGE_REQUEST_STATUSES)[number];
+/** The states still waiting for an approval. */
+export const PENDING_CHANGE_STATUSES: readonly ChangeRequestStatus[] = ["Pending Supervisor", "Pending Administrator"];
+export const isPendingChange = (status: string | null | undefined) => PENDING_CHANGE_STATUSES.includes(status as ChangeRequestStatus);
 export type ChangeRequestDecision = "Approve" | "Reject" | "Request changes";
 
 /** A DA Profile Change Request row (backend services/profile.py FIELDS). `changes` maps a field to its from/to. */
@@ -30,7 +48,26 @@ export interface ChangeRequest {
   /** "Contact" or "Qualifications". */
   section?: string;
   status: ChangeRequestStatus | string;
+  /** The state as the DA is told it, e.g. "Waiting for the Supervisor". */
+  status_label?: string | null;
+  /** The DA's name, from the registry. */
+  da_name?: string | null;
   requested_by?: string;
+  requested_by_name?: string | null;
+  woreda_name?: string | null;
+  /** Level 1 (Woreda Supervisor) and level 2 (OAN Administrator): who, when, note. */
+  l1_by?: string | null;
+  l1_by_name?: string | null;
+  l1_at?: string | null;
+  l1_note?: string | null;
+  l2_by?: string | null;
+  l2_by_name?: string | null;
+  l2_at?: string | null;
+  l2_note?: string | null;
+  /** What the signed-in user may do now (the backend's own rules). */
+  can_decide?: boolean;
+  allowed_decisions?: ChangeRequestDecision[];
+  can_cancel?: boolean;
   reason?: string | null;
   /** A coded field carries codes in from/to and their names in from_label/to_label. */
   changes?: Record<string, { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null } | unknown>;
@@ -190,9 +227,11 @@ export async function submitChangeRequest(changes: ProfileChanges, reason: strin
   return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
 }
 
-export async function listChangeRequests({ status, daId, limit = 50, start = 0 }: { status?: ChangeRequestStatus; daId?: string; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
+/** GET /profile/change-requests: `status` takes one state or several. */
+export async function listChangeRequests({ status, daId, limit = 50, start = 0 }: { status?: ChangeRequestStatus | readonly ChangeRequestStatus[]; daId?: string; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
-  if (status) query.set("status", status);
+  const statuses = typeof status === "string" ? [status] : (status ?? []);
+  if (statuses.length) query.set("status", statuses.join(","));
   if (daId) query.set("da_id", daId);
   const res = await authRequest<{ data: ChangeRequest[]; meta?: { total?: number } }>(`/da-services/profile/change-requests?${query}`);
   return { items: res.data, total: res.meta?.total ?? res.data.length };
@@ -207,7 +246,10 @@ export async function cancelChangeRequest(id: string): Promise<ChangeRequest> {
   return (await authRequest<{ data: ChangeRequest }>(requestPath(id, "/cancel"), { method: "POST" })).data;
 }
 
-/** POST …/decide: Supervisor or Admin. Approve sends the change on to the DA Registry. */
+/**
+ * POST …/decide: level 1 (Supervisor of the DA's Woreda: Approve, Reject, Request changes) or level 2 (OAN
+ * Administrator: Approve, Reject), by the request's state. The level-2 approval sends the change to the DA Registry.
+ */
 export async function decideChangeRequest(id: string, decision: ChangeRequestDecision, note: string): Promise<ChangeRequest> {
   return (await authRequest<{ data: ChangeRequest }>(requestPath(id, "/decide"), { method: "POST", body: { decision, note } })).data;
 }

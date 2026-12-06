@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DropdownOption } from "@/components/ui/Dropdown";
 import { APPROVAL_TABS, type ApprovalTab } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
-import { decideChangeRequest, describeProfileError, fetchAgent, listChangeRequests, type ChangeRequest } from "@/features/profile";
+import { decideChangeRequest, describeProfileError, fetchAgent, listChangeRequests, PENDING_CHANGE_STATUSES, type ChangeRequest } from "@/features/profile";
 import { listAssignments, type ApiAssignmentRow } from "@/features/assignments";
 import {
   applyWorkflowAction,
@@ -16,7 +16,7 @@ import {
 } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { approvalResult, DECISION_API, describeDecisionError, historyTrail, isOpen, MIN_NOTE, outcomeFor, toApprovalRequest, toAssignmentApproval, type ApprovalResult, type Decision, type Outcome } from "./approvals";
+import { allowsChanges, approvalResult, DECISION_API, describeDecisionError, historyTrail, isOpen, MIN_NOTE, outcomeFor, toApprovalRequest, toAssignmentApproval, type ApprovalResult, type Decision, type Outcome } from "./approvals";
 
 /** Why the Kebele assignment approvals could not be read. */
 const describeInboxError = (err: unknown) =>
@@ -27,8 +27,10 @@ const describeInboxError = (err: unknown) =>
       : `Kebele assignment approvals could not be loaded: ${describeDecisionError(err)}`;
 
 // Queue, selection and review-dialog state for the approvals workspace. Two sources:
-// - DA profile changes: GET /profile/change-requests?status=Pending, decided with POST /profile/change-requests/{id}/decide
-//   (which also sends an approved change to the DA Registry; /approvals/action would only move its state).
+// - DA profile changes: GET /profile/change-requests?status=Pending Supervisor,Pending Administrator, decided with
+//   POST /profile/change-requests/{id}/decide: level 1 by a Supervisor of the DA's Woreda, level 2 by an OAN
+//   Administrator, whose approval sends the change to the DA Registry (/approvals/action would only move its state).
+//   Each row says whether the signed-in user may decide it now (can_decide).
 // - Kebele assignments: the Workflow Actions of GET /approvals, decided with POST /approvals/action (or bulk_action),
 //   their details from GET /assignments.
 // After a decision the row shows its new status until reload.
@@ -82,7 +84,7 @@ export function useApprovals() {
       const rows = open.length ? await listAssignments({ limit: 500 }).then((r) => r.rows, () => [] as ApiAssignmentRow[]) : [];
       return { actions: open, rows };
     };
-    Promise.allSettled([listChangeRequests({ ...(withDecided ? {} : { status: "Pending" as const }), limit: 200 }), readInbox()]).then(([profile, workflow]) => {
+    Promise.allSettled([listChangeRequests({ ...(withDecided ? {} : { status: PENDING_CHANGE_STATUSES }), limit: 200 }), readInbox()]).then(([profile, workflow]) => {
       if (cancelled) return;
       if (profile.status === "rejected" && workflow.status === "rejected") {
         setLoadError(describeProfileError(profile.reason));
@@ -92,7 +94,12 @@ export function useApprovals() {
       setInbox(workflow.status === "fulfilled" ? workflow.value : { actions: [], rows: [] });
       setInboxDecided({});
       // An Executive only reads the queue and has no Workflow Action access: their 403 on the inbox is not an error to show.
-      const inboxHidden = workflow.status === "rejected" && role === "Executive" && workflow.reason instanceof ApiError && workflow.reason.status === 403;
+      // A server without the approvals routes (404): POST /assignments makes a Kebele assignment Effective at once, so
+      // none waits for approval and there is nothing to report.
+      const inboxHidden =
+        workflow.status === "rejected" &&
+        workflow.reason instanceof ApiError &&
+        (workflow.reason.status === 404 || (role === "Executive" && workflow.reason.status === 403));
       setSourceError(profile.status === "rejected" ? `Profile changes could not be loaded: ${describeProfileError(profile.reason)}` : workflow.status === "rejected" && !inboxHidden ? describeInboxError(workflow.reason) : null);
       setLoadError(null);
     });
@@ -117,8 +124,9 @@ export function useApprovals() {
   const list = requests.filter((r) => (!kinds || kinds.includes(r.kind)) && (!woreda || r.woredaCode === woreda));
   const selected = requests.find((r) => r.id === selectedId) ?? list[0] ?? null;
 
-  // The DA's name for the selected profile request comes from the registry (GET /agents/{da_id}), once per DA.
-  const selectedDaId = selected?.source === "workflow" ? undefined : selected?.daId;
+  // The DA's name for the selected profile request: the row's da_name, else the registry (GET /agents/{da_id}), once per DA.
+  const selectedRow = selected?.source === "workflow" ? undefined : (rows ?? []).find((r) => r.name === selected?.id);
+  const selectedDaId = selected?.source === "workflow" || selectedRow?.da_name ? undefined : selected?.daId;
   const knownName = selectedDaId ? agentNames[selectedDaId] : undefined;
   useEffect(() => {
     if (!selectedDaId || knownName !== undefined) return;
@@ -235,7 +243,7 @@ export function useApprovals() {
   };
 
   /** The review dialog offers "Request changes" only when every request under review has it (profile changes). */
-  const reviewAllowsChanges = !!reviewIds && reviewIds.every((id) => requests.find((r) => r.id === id)?.source !== "workflow");
+  const reviewAllowsChanges = !!reviewIds && allowsChanges(reviewIds.map((id) => requests.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r));
 
   const openReview = (ids: string[], prefill = "") => {
     setReviewIds(ids);

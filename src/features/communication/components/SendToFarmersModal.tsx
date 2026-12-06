@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { SmsPreview } from "./SmsPreview";
+import { smsCounter } from "../sms";
 import { audienceOf, audienceSize, type Article, type Channel } from "../data";
 import { AreaPicker, type AreaSelection } from "@/features/geo";
 
@@ -56,7 +57,7 @@ export function SendToFarmersModal({ article, isOpen, onClose }: { article: Arti
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_260px]">
           <div className="flex flex-col gap-4">
-            <FormField label="Message" htmlFor="snippet" required hint={`${text.length} characters · ${Math.max(1, Math.ceil(text.length / 160))} SMS segment${text.length > 160 ? "s" : ""}`}>
+            <FormField label="Message" htmlFor="snippet" required hint={smsCounter(text)}>
               <Textarea id="snippet" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
             </FormField>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

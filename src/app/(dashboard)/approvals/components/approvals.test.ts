@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
+import { allowsChanges, approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
 
 const pending: ChangeRequest = {
   name: "DA-PCR-2026-0000069",
   da_id: "DA-6164518738",
   section: "Contact",
-  status: "Pending",
+  status: "Pending Supervisor",
+  can_decide: true,
+  allowed_decisions: ["Approve", "Reject", "Request changes"],
   requested_by: "7a70036bdb810271173b277b3fb98fe4@iam.internal",
   reason: "Updated from My profile",
   changes: { mobile: { from: "0921562251", to: "0911000000" } },
@@ -32,8 +34,24 @@ describe("toApprovalRequest", () => {
       { label: "Previous value", value: "0921562251" },
       { label: "New value", value: "0911000000" },
     ]);
-    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Awaiting review"]);
+    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Waiting for the Supervisor"]);
     expect(r.trail[1].current).toBe(true);
+  });
+
+  it("reads who a request waits for when the signed-in user may not decide it", () => {
+    expect(toApprovalRequest({ ...pending, can_decide: false }).status).toBe("With Supervisor");
+    const atAdmin = toApprovalRequest({ ...pending, status: "Pending Administrator", can_decide: false, l1_by: "sup@x", l1_by_name: "Abebe Kebede", l1_at: "2026-11-04T09:00:00", l1_note: "Checked" });
+    expect(atAdmin.status).toBe("With Administrator");
+    expect(isOpen(atAdmin)).toBe(false);
+    expect(atAdmin.trail.map((s) => s.label)).toEqual(["Submitted", "Supervisor: Approved", "Waiting for the Administrator"]);
+    expect(atAdmin.trail[1].detail).toBe("by Abebe Kebede · Checked");
+  });
+
+  it("offers Request changes only where every request allows it (not at the Administrator level)", () => {
+    const l1 = toApprovalRequest(pending);
+    const l2 = toApprovalRequest({ ...pending, status: "Pending Administrator", allowed_decisions: ["Approve", "Reject"] });
+    expect(allowsChanges([l1])).toBe(true);
+    expect(allowsChanges([l1, l2])).toBe(false);
   });
 
   it("falls back to codes and the DA-ID until names are known", () => {
@@ -46,6 +64,7 @@ describe("toApprovalRequest", () => {
     const r = toApprovalRequest({
       ...pending,
       status: "Applied",
+      can_decide: false,
       approver: "sup@moa.gov.et",
       decided_at: "2026-11-03T19:00:00",
       registry_sync_state: "Accepted",
@@ -73,10 +92,11 @@ describe("DECISION_API", () => {
 });
 
 describe("approvalResult", () => {
-  it("separates what reached the registry from what did not", () => {
-    const sent: ChangeRequest = { ...pending, name: "A", status: "Applied", registry_sync_state: "Accepted" };
-    const failed: ChangeRequest = { ...pending, name: "B", status: "Approved", registry_sync_state: "Failed", registry_error: "Registry timeout" };
-    expect(approvalResult([sent, failed])).toEqual({ sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
+  it("separates the first approvals, what reached the registry and what it did not apply", () => {
+    const forwarded: ChangeRequest = { ...pending, name: "F", status: "Pending Administrator" };
+    const sent: ChangeRequest = { ...pending, name: "A", status: "Sent to registry", registry_sync_state: "Accepted" };
+    const failed: ChangeRequest = { ...pending, name: "B", status: "Registry failed", registry_sync_state: "Failed", registry_error: "Registry timeout" };
+    expect(approvalResult([forwarded, sent, failed])).toEqual({ forwarded: 1, sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
   });
 });
 

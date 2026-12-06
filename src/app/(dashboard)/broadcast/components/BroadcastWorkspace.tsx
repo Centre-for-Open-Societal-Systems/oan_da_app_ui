@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { SmsPreview } from "@/features/communication";
+import { MAX_BROADCAST_MESSAGE, SmsPreview, smsCounter } from "@/features/communication";
 import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } from "@/features/communication";
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
 import { useAreaNames } from "@/features/geo";
@@ -68,6 +68,15 @@ export function BroadcastWorkspace() {
   const [inApp, setInApp] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // After a send, bring its result into view: the Send button is far below the banner on a long form.
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = resultRef.current;
+    if (!el || (!notice && !error)) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    el.focus({ preventScroll: true });
+  }, [notice, error]);
   const [sending, setSending] = useState(false);
   const [evidence, setEvidence] = useState<File[]>([]);
 
@@ -119,12 +128,20 @@ export function BroadcastWorkspace() {
     }
   };
 
-  const canSend = canDispatch && Boolean(area) && !sending && inApp && title.trim().length >= 3 && message.trim().length >= 5;
+  // Message: 5 characters at least, MAX_BROADCAST_MESSAGE at most (three SMS segments; DA-532).
+  const messageLength = [...message.trim()].length;
+  const messageTooLong = [...message].length > MAX_BROADCAST_MESSAGE;
+  const canSend = canDispatch && Boolean(area) && !sending && inApp && title.trim().length >= 3 && messageLength >= 5 && !messageTooLong;
 
   return (
     <>
-      {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
-      {error && <Banner tone="error" onDismiss={() => setError(null)}>{error}</Banner>}
+      {/* The result of a send shows here, at the top; the page scrolls to it and moves focus onto it (DA-531). */}
+      {(notice || error) && (
+        <div ref={resultRef} tabIndex={-1} role={error ? "alert" : "status"} className="flex scroll-mt-4 flex-col gap-3 outline-none">
+          {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
+          {error && <Banner tone="error" onDismiss={() => setError(null)}>{error}</Banner>}
+        </div>
+      )}
       {signal && <Banner tone="info" title={`Crafting a response to signal ${signal.id}`}>{signal.title} — received {signal.receivedAt}.</Banner>}
 
       <Card className="p-4 sm:p-6 shadow-card">
@@ -190,8 +207,14 @@ export function BroadcastWorkspace() {
               <Input id="bc-title" value={title} maxLength={140} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fertiliser distribution starts Monday" />
             </FormField>
 
-            <FormField label="Message" htmlFor="bc-message" required hint={`At least 5 characters · ${message.length} characters · ${Math.max(1, Math.ceil(message.length / 160))} SMS segment${message.length > 160 ? "s" : ""} · Amharic + English supported`} hintTone={message.trim().length > 0 && message.trim().length < 5 ? "error" : "muted"}>
-              <Textarea id="bc-message" rows={5} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write the message farmers or DAs will receive…" />
+            <FormField
+              label="Message"
+              htmlFor="bc-message"
+              required
+              hint={messageTooLong ? `Shorten the message to ${MAX_BROADCAST_MESSAGE} characters or fewer · ${smsCounter(message, MAX_BROADCAST_MESSAGE)}` : `5 to ${MAX_BROADCAST_MESSAGE} characters · ${smsCounter(message, MAX_BROADCAST_MESSAGE)} · Amharic + English supported`}
+              hintTone={messageTooLong || (messageLength > 0 && messageLength < 5) ? "error" : "muted"}
+            >
+              <Textarea id="bc-message" rows={5} value={message} maxLength={MAX_BROADCAST_MESSAGE} onChange={(e) => setMessage(e.target.value)} placeholder="Write the message farmers or DAs will receive…" />
             </FormField>
 
             {/* Mobile / Tablet inline preview right after message */}

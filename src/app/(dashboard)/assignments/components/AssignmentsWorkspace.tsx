@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers, resolveFarmerInternalId, useFarmerFunctionalIds } from "@/features/farmers";
 import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
@@ -40,7 +40,9 @@ import {
   type FarmerAssignmentRecord,
 } from "@/features/assignments";
 import { isSeparatedAgent, listMyTeam, type ApiAgent } from "@/features/agents";
-import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
+import { LAZY_OPTIONS_LIMIT, LAZY_SEARCH_DEBOUNCE_MS, useLazyOptions } from "@/components/ui/useLazyOptions";
+import { SegmentTabs } from "@/components/ui/SegmentTabs";
+import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
 import { useUserNames } from "@/features/users";
 import { AssignmentActivityCard } from "./AssignmentActivityCard";
@@ -52,6 +54,10 @@ const NO_KEBELE = "—";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent", "DA-ID", "Woreda", "Kebele", "Farmers", "Status"]);
 const DA_SEARCH_PLACEHOLDER = searchPlaceholder(["Farmer-ID", "Farmer name", "Assigned by"]);
+const FARMER_ASSIGNMENTS_PLACEHOLDER = searchPlaceholder(["Farmer name", "Farmer-ID", "Agent", "DA-ID"]);
+
+/** The officer's two lists: agents posted to Kebeles, and farmers assigned to agents. */
+type AssignmentView = "kebele" | "farmer";
 
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
@@ -132,6 +138,8 @@ export function AssignmentsWorkspace() {
   const scopeWoredas = useAuthStore((s) => s.profile?.scope?.woredas);
   const ownWoreda = role === "Supervisor" && scopeWoredas?.length === 1 ? scopeWoredas[0] : "";
   const [reload, setReload] = useState(0);
+  // Supervisor, Admin, Executive: Kebele assignments or farmer assignments (display only; the DA acts on their own).
+  const [view, setView] = useState<AssignmentView>("kebele");
   const [list, setList] = useState<Loaded<{ rows: AgentAssignment[]; summary: AssignmentSummary | null }> & { key: number } | null>(null);
   /** Farmer assignments: a DA's table, and the activity for DA and Supervisor. */
   const [farmerList, setFarmerList] = useState<Loaded<FarmerAssignmentRecord[]> & { key: number } | null>(null);
@@ -153,15 +161,16 @@ export function AssignmentsWorkspace() {
       .then(({ rows, summary }) => current && setList({ key: reload, data: { rows: rows.map((r) => toAgentAssignment(r)), summary: summary ?? null }, error: null }))
       .catch((err: unknown) => current && setList({ key: reload, data: null, error: messageOf(err, "Could not load assignments.") }));
     if (isDA) {
-      // The DA's own rows are picked below without case (the stored DA-ID's case varies), so no da_id filter is sent.
-      listFarmerAssignments()
+      // The DA's own farmers: the server filters by the agent's portal User (the signed-in user), so the list is not
+      // cut by the page limit of a whole Kebele; the rows are also checked below without case.
+      listFarmerAssignments(me?.id ? { agent: me.id } : {})
         .then(({ rows }) => current && setFarmerList({ key: reload, data: rows, error: null }))
         .catch((err: unknown) => current && setFarmerList({ key: reload, data: null, error: messageOf(err, "Could not load the farmer assignments.") }));
     }
     return () => {
       current = false;
     };
-  }, [isDA, reload]);
+  }, [isDA, reload, me?.id]);
 
   const loading = list?.key !== reload;
   const rows = useMemo(
@@ -199,6 +208,47 @@ export function AssignmentsWorkspace() {
     [isDA, ownDaId, ownKebeles],
   );
   const farmerError = farmerLoading ? null : (farmerList?.error ?? null);
+
+  // Officers · Farmer assignments: GET /farmer-assignments in the caller's scope, one page at a time; the search box is
+  // sent as `search` (farmer name / ID, agent name or DA-ID).
+  const showFarmerList = !isDA && view === "farmer";
+  const [farmerSearch, setFarmerSearch] = useState("");
+  const [farmerPage, setFarmerPage] = useState(1);
+  const [farmerPageSize, setFarmerPageSize] = useState(PAGE_SIZES[0]);
+  useEffect(() => {
+    if (!showFarmerList) return;
+    const timer = setTimeout(() => setFarmerSearch(query.trim()), LAZY_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query, showFarmerList]);
+  // A new search starts on page 1.
+  const [pagedSearch, setPagedSearch] = useState(farmerSearch);
+  if (pagedSearch !== farmerSearch) {
+    setPagedSearch(farmerSearch);
+    setFarmerPage(1);
+  }
+  const allFarmersKey = `${farmerSearch}|${farmerPage}|${farmerPageSize}|${reload}`;
+  const [allFarmers, setAllFarmers] = useState<{ key: string; rows: FarmerAssignmentRecord[]; total: number; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!showFarmerList) return;
+    let current = true;
+    // The rows store the farmer's internal UUID: a typed Farmer-ID ("FR-…") is searched as that farmer's UUID.
+    const searchFor = /^FR-/i.test(farmerSearch) ? resolveFarmerInternalId(farmerSearch).catch(() => farmerSearch) : Promise.resolve(farmerSearch);
+    searchFor
+      .then((search) => listFarmerAssignments({ search: search || undefined, limit: farmerPageSize, start: (farmerPage - 1) * farmerPageSize }))
+      .then(({ rows, total }) => current && setAllFarmers({ key: allFarmersKey, rows, total, error: null }))
+      .catch((err: unknown) => current && setAllFarmers({ key: allFarmersKey, rows: [], total: 0, error: messageOf(err, "Could not load the farmer assignments.") }));
+    return () => {
+      current = false;
+    };
+  }, [showFarmerList, allFarmersKey, farmerSearch, farmerPage, farmerPageSize]);
+  const allFarmersLoading = allFarmers?.key !== allFarmersKey;
+  const allFarmersError = allFarmersLoading ? null : (allFarmers?.error ?? null);
+  const farmerAreaNames = useAreaNames((allFarmers?.rows ?? []).flatMap((f) => [f.woreda, f.kebele]));
+  // Farmer assignments store the farmer's internal UUID; the tables show their Farmer-ID ("FR-…") from the registry.
+  const farmerIdsShown = useFarmerFunctionalIds([...(farmerList?.data ?? []), ...(allFarmers?.rows ?? [])].map((f) => f.farmer_id));
+  const farmerIdOf = (id: string) => farmerIdsShown[id] || (farmerIdsShown[id] === null ? id : "…");
+  // The farmer profile opens by Farmer-ID once it is known (the profile page reads either id).
+  const farmerHref = (id: string) => `/farmers/${encodeURIComponent(farmerIdsShown[id] || id)}`;
 
   const activity = useMemo(
     () =>
@@ -357,6 +407,7 @@ export function AssignmentsWorkspace() {
         title: `${farmerName} assigned to ${draftAgent.agent}.`,
         body: `Assignment ${assignment.id} in ${draft.kebeleName || draft.kebele}.`,
       });
+      setView("farmer");
       setDraft(null);
       setReload((n) => n + 1);
     } catch (err) {
@@ -411,6 +462,7 @@ export function AssignmentsWorkspace() {
           body: `${decision.name ? `Assignment ${decision.name}. ` : ""}${!effective && decision.state ? "It is waiting for approval in the Approvals inbox. " : ""}${prior}Farmer association: ${decision.mode.toLowerCase()}. The DA gets an Assignment notification.`,
         });
       }
+      setView("kebele");
       setDraft(null);
       setReload((n) => n + 1);
     } catch (err) {
@@ -483,18 +535,32 @@ export function AssignmentsWorkspace() {
     () =>
       myFarmers
         .map((f) => ({ ...f, assignedByName: nameOf(f.assigned_by) ?? f.assigned_by ?? "" }))
-        .filter((f) => matchesQuery(query, { farmerId: f.farmer_id, farmer: f.farmer_name ?? "", assignedBy: f.assignedByName }))
+        .filter((f) => matchesQuery(query, { farmerId: f.farmer_id, functionalId: farmerIdsShown[f.farmer_id] ?? "", farmer: f.farmer_name ?? "", assignedBy: f.assignedByName }))
         .sort((a, b) => (b.assigned_at ?? "").localeCompare(a.assigned_at ?? "")),
-    [myFarmers, nameOf, query],
+    [myFarmers, nameOf, query, farmerIdsShown],
   );
   type FarmerRow = (typeof farmerRows)[number];
   const farmerColumns: Column<FarmerRow>[] = [
     { key: "sno", header: "S. No.", align: "center", className: snoClass, cell: (f) => <span className="text-[13px] font-medium text-slate-500">{farmerRows.indexOf(f) + 1}</span> },
-    { key: "farmerId", header: "Farmer-ID", className: cellClass, cell: (f) => <span className="whitespace-nowrap font-mono text-[12.5px] text-slate-600">{f.farmer_id}</span> },
-    { key: "farmer", header: "Farmer name", className: cellClass, cell: (f) => <PersonCell name={f.farmer_name || f.farmer_id} /> },
+    { key: "farmer", header: "Farmer", className: cellClass, cell: (f) => <PersonCell name={f.farmer_name || farmerIdOf(f.farmer_id)} subtitle={farmerIdOf(f.farmer_id)} /> },
     { key: "effectiveDate", header: "Effective date", className: cellClass, cell: (f) => text(formatAssignmentDate(f.assigned_at)) },
     { key: "assignedBy", header: "Assigned by", className: cellClass, cell: (f) => text(f.assignedByName) },
-    { key: "actions", header: "Action", align: "center", className: "px-2.5 sm:px-4 text-center whitespace-nowrap", cell: (f) => rowMenu(`Actions for ${f.farmer_name || f.farmer_id}`, `/farmers/${f.farmer_id}`) },
+    { key: "actions", header: "Action", align: "center", className: "px-2.5 sm:px-4 text-center whitespace-nowrap", cell: (f) => rowMenu(`Actions for ${f.farmer_name || farmerIdOf(f.farmer_id)}`, farmerHref(f.farmer_id)) },
+  ];
+
+  // Officers: every farmer assignment in scope, newest first (the API's order).
+  const officerFarmerRows = allFarmersLoading ? [] : (allFarmers?.rows ?? []);
+  const farmerRowNo = (f: FarmerAssignmentRecord) => (farmerPage - 1) * farmerPageSize + officerFarmerRows.indexOf(f) + 1;
+  const area = (code: string | null | undefined) => (code ? farmerAreaNames[code] || code : null);
+  const officerFarmerColumns: Column<FarmerAssignmentRecord>[] = [
+    { key: "sno", header: "S. No.", align: "center", className: snoClass, cell: (f) => <span className="text-[13px] font-medium text-slate-500">{farmerRowNo(f)}</span> },
+    { key: "farmer", header: "Farmer", className: cellClass, cell: (f) => <PersonCell name={f.farmer_name || farmerIdOf(f.farmer_id)} subtitle={farmerIdOf(f.farmer_id)} /> },
+    { key: "agent", header: "Agent", className: cellClass, cell: (f) => <PersonCell name={f.agent_name || f.da_id || f.agent} subtitle={f.da_id || undefined} /> },
+    { key: "kebele", header: "Kebele", className: cellClass, cell: (f) => text(area(f.kebele)) },
+    { key: "woreda", header: "Woreda", className: cellClass, cell: (f) => text(area(f.woreda)) },
+    { key: "assignedAt", header: "Assigned on", className: cellClass, cell: (f) => text(formatAssignmentDate(f.assigned_at)) },
+    { key: "assignedBy", header: "Assigned by", className: cellClass, cell: (f) => text(nameOf(f.assigned_by) ?? f.assigned_by) },
+    { key: "actions", header: "Action", align: "center", className: "px-2.5 sm:px-4 text-center whitespace-nowrap", cell: (f) => rowMenu(`Actions for ${f.farmer_name || farmerIdOf(f.farmer_id)}`, farmerHref(f.farmer_id)) },
   ];
 
   return (
@@ -530,24 +596,42 @@ export function AssignmentsWorkspace() {
       {!isDA && listError && <Banner tone="error" title="Could not load assignments">{listError}</Banner>}
       {isDA && farmerError && <Banner tone="error" title="Could not load your farmer assignments">{farmerError}</Banner>}
 
+      {!isDA && (
+        <SegmentTabs<AssignmentView>
+          label="Assignment type"
+          className="rounded-xl"
+          active={view}
+          onChange={(k) => {
+            setView(k);
+            setQuery("");
+          }}
+          tabs={[
+            { key: "kebele", label: "Kebele assignments" },
+            { key: "farmer", label: "Farmer assignments" },
+          ]}
+        />
+      )}
+
       <div className={showActivity ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" : "contents"}>
       <Card className="min-w-0 overflow-hidden p-0 shadow-card">
         {/* Toolbar, as on My Teams. */}
         <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between">
           <div className="flex shrink-0 items-center gap-2.5">
-            <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{isDA ? "Farmers assigned to me" : "Kebele assignments"}</h2>
+            <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{isDA ? "Farmers assigned to me" : showFarmerList ? "Farmer assignments" : "Kebele assignments"}</h2>
             {isDA
               ? !farmerLoading && !farmerError && <span className="text-[12.5px] sm:text-[13px] text-muted">{myFarmers.length.toLocaleString()} assigned</span>
-              : !loading && !listError && <span className="text-[12.5px] sm:text-[13px] text-muted">{rows.length.toLocaleString()} in your scope</span>}
+              : showFarmerList
+                ? !allFarmersLoading && !allFarmersError && <span className="text-[12.5px] sm:text-[13px] text-muted">{(allFarmers?.total ?? 0).toLocaleString()} in your scope</span>
+                : !loading && !listError && <span className="text-[12.5px] sm:text-[13px] text-muted">{rows.length.toLocaleString()} in your scope</span>}
           </div>
           <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder={isDA ? DA_SEARCH_PLACEHOLDER : SEARCH_PLACEHOLDER}
+              placeholder={isDA ? DA_SEARCH_PLACEHOLDER : showFarmerList ? FARMER_ASSIGNMENTS_PLACEHOLDER : SEARCH_PLACEHOLDER}
               className="flex-1 min-w-0 md:w-[260px] lg:w-[280px]"
             />
-            {!isDA && (
+            {!isDA && !showFarmerList && (
               <AdvancedFiltersButton
                 activeCount={countActive(filters)}
                 onClick={() => setIsFiltersOpen(true)}
@@ -563,12 +647,39 @@ export function AssignmentsWorkspace() {
             rows={farmerRows}
             rowKey={(f) => f.id}
             minWidth="min-w-[760px] xl:min-w-full"
-            onRowClick={(f) => router.push(`/farmers/${f.farmer_id}`)}
+            onRowClick={(f) => router.push(farmerHref(f.farmer_id))}
             state={farmerLoading ? "loading" : farmerError ? "error" : "ready"}
             onRetry={() => setReload((n) => n + 1)}
             emptyTitle={myFarmers.length === 0 ? "No farmers assigned to you yet" : "No farmers match your search"}
             emptyHint={myFarmers.length === 0 ? undefined : "Try a different search."}
           />
+        ) : showFarmerList ? (
+          <>
+            <DataTable
+              itemLabel="farmer assignments"
+              columns={officerFarmerColumns}
+              rows={officerFarmerRows}
+              rowKey={(f) => f.id}
+              paginate={false}
+              minWidth="min-w-[1060px] xl:min-w-full"
+              onRowClick={(f) => router.push(farmerHref(f.farmer_id))}
+              state={allFarmersLoading ? "loading" : allFarmersError ? "error" : "ready"}
+              onRetry={() => setReload((n) => n + 1)}
+              emptyTitle={farmerSearch ? "No farmer assignments match your search" : "No farmers assigned in your area yet"}
+              emptyHint={farmerSearch ? "Try a different search." : undefined}
+            />
+            <TablePagination
+              page={farmerPage}
+              pageSize={farmerPageSize}
+              total={allFarmersLoading ? 0 : (allFarmers?.total ?? 0)}
+              itemLabel="farmer assignments"
+              onPageChange={setFarmerPage}
+              onPageSizeChange={(size) => {
+                setFarmerPageSize(size);
+                setFarmerPage(1);
+              }}
+            />
+          </>
         ) : (
           <DataTable
             itemLabel="assignments"

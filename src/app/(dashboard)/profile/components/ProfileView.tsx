@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
+import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -47,7 +47,14 @@ function withAreaNames(p: DaProfile, kebeleCode: string | null, names: Record<st
   };
 }
 
-const REQUEST_TONE: Record<string, "warning" | "info" | "success"> = { Pending: "warning", Approved: "info", Applied: "info", "Changes requested": "warning" };
+const REQUEST_TONE: Record<string, "warning" | "info" | "success"> = { "Pending Supervisor": "warning", "Pending Administrator": "warning", "Sent to registry": "info", Applied: "success", "Changes requested": "warning" };
+/** What a waiting request is waiting for, in the banner. */
+const REQUEST_WAIT: Record<string, string> = {
+  "Pending Supervisor": ", waiting for your Woreda supervisor.",
+  "Pending Administrator": ", approved by your supervisor and waiting for an OAN Administrator.",
+  "Sent to registry": ", approved and sent to the DA Registry.",
+  Applied: ", applied in the DA Registry.",
+};
 
 // The profile is read-only until the user clicks "Edit profile", which opens the demographics form; edits go to
 // the Woreda supervisor as a change request (POST /profile/change-requests). Every role reads its own DA Registry
@@ -141,7 +148,7 @@ export function ProfileView() {
     <div className="flex w-full flex-col gap-5 sm:gap-6">
       <BackLink href="/dashboard" />
 
-      <AgentHeader info={headerInfo} pending={openRequests.some((r) => r.status === "Pending")} />
+      <AgentHeader info={headerInfo} pending={openRequests.some((r) => isPendingChange(r.status))} />
 
       {loaded.error && (
         <EmptyState tone="error" title="Your profile could not be loaded" hint={loaded.error} actionLabel="Try again" onAction={reload} className="rounded-xl border border-line bg-white shadow-card" />
@@ -154,13 +161,13 @@ export function ProfileView() {
       )}
 
       {openRequests.map((r) => (
-        <Banner key={r.name} tone={REQUEST_TONE[String(r.status)] ?? "info"} title={`${r.section ?? "Profile"} change · ${r.status}${r.registry_approval ? ` · registry ${String(r.registry_approval).toLowerCase()}` : ""}`}>
+        <Banner key={r.name} tone={REQUEST_TONE[String(r.status)] ?? "info"} title={`${r.section ?? "Profile"} change · ${r.status_label || r.status}${r.registry_approval ? ` · registry ${String(r.registry_approval).toLowerCase()}` : ""}`}>
           <span className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span>
               {changedFields(r).join(", ") || "Requested change"} · request {r.name}
-              {r.status === "Pending" ? ", waiting for your Woreda supervisor." : r.status === "Applied" ? ", sent to the DA Registry." : "."}
+              {REQUEST_WAIT[String(r.status)] ?? "."}
             </span>
-            {r.status === "Pending" && (
+            {(r.can_cancel ?? isPendingChange(r.status)) && (
               <Button type="button" variant="outline" size="sm" className="w-fit" disabled={cancelling === r.name} onClick={() => cancelRequest(r)}>
                 {cancelling === r.name ? "Cancelling…" : "Cancel request"}
               </Button>

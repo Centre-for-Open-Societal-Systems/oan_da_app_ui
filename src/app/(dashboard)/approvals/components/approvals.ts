@@ -18,18 +18,43 @@ export const DECISION_API: Record<Decision, ChangeRequestDecision> = {
   reject: "Reject",
 };
 
-/** Backend request status → the queue's status chip. Approved and Applied both read as approved here. */
-const STATUS_UI: Record<string, ApprovalRequestStatus> = {
-  Pending: "Awaiting verification",
-  Approved: "Approved",
-  Applied: "Approved",
-  Rejected: "Rejected",
-  "Changes requested": "Changes requested",
-  Cancelled: "Cancelled",
+/**
+ * Backend request status → the queue's status chip. A request waiting at a level is "Awaiting verification" only for
+ * the person who may decide it there (can_decide); for others it reads who it is waiting for. Sent to registry,
+ * Applied and Registry failed were all approved here (the audit trail tells the registry's part).
+ */
+function statusChip(r: ChangeRequest): ApprovalRequestStatus {
+  switch (r.status) {
+    case "Pending Supervisor":
+      return r.can_decide ? "Awaiting verification" : "With Supervisor";
+    case "Pending Administrator":
+      return r.can_decide ? "Awaiting verification" : "With Administrator";
+    case "Sent to registry":
+    case "Applied":
+    case "Registry failed":
+      return "Approved";
+    case "Rejected":
+      return "Rejected";
+    case "Changes requested":
+      return "Changes requested";
+    default:
+      return "Cancelled";
+  }
+}
+
+/** How a level ended, from the request's state after it. */
+const levelOutcome = (r: ChangeRequest, level: 1 | 2): string => {
+  const decidedLater = level === 1 && !!r.l2_at;
+  if (decidedLater || r.status === "Pending Administrator" || r.status === "Sent to registry" || r.status === "Applied" || r.status === "Registry failed") return "Approved";
+  return String(r.status);
 };
 
 /** Only requests still awaiting verification can be selected or decided. */
 export const isOpen = (r: ApprovalRequest) => r.status === "Awaiting verification";
+
+/** Whether the review dialog may offer "Request changes" for every one of these requests. */
+export const allowsChanges = (requests: ApprovalRequest[]) =>
+  requests.length > 0 && requests.every((r) => r.source !== "workflow" && (!r.allowedDecisions || r.allowedDecisions.includes("Request changes")));
 
 export const formatDateTime = (iso: string | null | undefined): string => {
   if (!iso) return "—";
@@ -52,9 +77,9 @@ const initialsOf = (name: string) =>
  */
 export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, string> = {}, agentNames: Record<string, string> = {}): ApprovalRequest {
   const rows = changeRows(r);
-  const woredaName = r.woreda ? (areaNames[r.woreda] ?? r.woreda) : "—";
-  const name = (r.da_id && agentNames[r.da_id]) || r.da_id || r.requested_by || "—";
-  const status = STATUS_UI[String(r.status)] ?? "Awaiting verification";
+  const woredaName = r.woreda_name || (r.woreda ? (areaNames[r.woreda] ?? r.woreda) : "—");
+  const name = r.da_name || (r.da_id && agentNames[r.da_id]) || r.da_id || r.requested_by || "—";
+  const status = statusChip(r);
   const title = rows.length === 1 ? `${rows[0].label} → ${rows[0].to}` : `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`;
 
   const data: ApprovalRequest["data"] =
@@ -70,8 +95,13 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
         ]);
   data.push({ label: "Section", value: r.section ?? "—" }, { label: "DA-ID", value: r.da_id ?? "—" }, { label: "Reason", value: r.reason ?? "—" });
 
-  const trail: ApprovalTrailStep[] = [{ label: "Submitted", detail: `by ${name} (Development Agent)`, at: formatDateTime(r.creation) }];
-  if (r.decided_at) trail.push({ label: String(r.status === "Applied" ? "Approved" : r.status), detail: `by ${r.approver ?? "supervisor"}${r.decision_note ? ` · ${r.decision_note}` : ""}`, at: formatDateTime(r.decided_at) });
+  const by = r.requested_by_name || r.requested_by || name;
+  const trail: ApprovalTrailStep[] = [{ label: "Submitted", detail: `by ${by}`, at: formatDateTime(r.creation) }];
+  const note = (text: string | null | undefined) => (text ? ` · ${text}` : "");
+  if (r.l1_at) trail.push({ label: `Supervisor: ${levelOutcome(r, 1)}`, detail: `by ${r.l1_by_name || r.l1_by || "the Woreda supervisor"}${note(r.l1_note)}`, at: formatDateTime(r.l1_at) });
+  if (r.l2_at) trail.push({ label: `Administrator: ${levelOutcome(r, 2)}`, detail: `by ${r.l2_by_name || r.l2_by || "the OAN Administrator"}${note(r.l2_note)}`, at: formatDateTime(r.l2_at) });
+  // A request from before the two levels carries one decision only.
+  if (!r.l1_at && !r.l2_at && r.decided_at) trail.push({ label: String(r.status === "Applied" ? "Approved" : r.status), detail: `by ${r.approver ?? "supervisor"}${note(r.decision_note)}`, at: formatDateTime(r.decided_at) });
   if (r.registry_sync_state && r.registry_sync_state !== "Not sent") {
     trail.push({
       label: r.registry_sync_state === "Accepted" ? "Sent to the DA Registry" : `DA Registry: ${r.registry_sync_state}`,
@@ -81,7 +111,8 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
     });
   }
   if (r.registry_approval) trail.push({ label: `Registry ${String(r.registry_approval).toLowerCase()}`, detail: "The DA Registry's own decision on the applied change", at: r.registry_approval === "Pending" ? "Current" : formatDateTime(r.modified), registry: true });
-  if (r.status === "Pending") trail.push({ label: "Awaiting review", detail: `Woreda supervisor · ${woredaName}`, at: "Current", current: true });
+  if (r.status === "Pending Supervisor") trail.push({ label: "Waiting for the Supervisor", detail: `Woreda supervisor · ${woredaName}`, at: "Current", current: true });
+  else if (r.status === "Pending Administrator") trail.push({ label: "Waiting for the Administrator", detail: "OAN Administrator (second approval)", at: "Current", current: true });
   else trail[trail.length - 1].current = true;
 
   return {
@@ -98,6 +129,7 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
     status,
     data,
     trail,
+    ...(r.allowed_decisions ? { allowedDecisions: r.allowed_decisions } : {}),
   };
 }
 
@@ -173,15 +205,25 @@ export function historyTrail(request: ApprovalRequest, detail: WorkflowDocumentD
   return steps;
 }
 
-/** What an approval achieved: the backend records a registry failure on the request, not as a failed call. */
+/**
+ * What an approval achieved. A first (Supervisor) approval passes the request on to an OAN Administrator; a second one
+ * sends it to the DA Registry, and a registry failure comes back on the request (Registry failed), not as a failed call.
+ */
 export interface ApprovalResult {
+  /** Approved at level 1: now waiting for an OAN Administrator. */
+  forwarded: number;
   sent: number;
   failed: { id: string; error: string }[];
 }
 
 export function approvalResult(approved: ChangeRequest[]): ApprovalResult {
-  const failed = approved.filter((r) => r.registry_sync_state !== "Accepted");
-  return { sent: approved.length - failed.length, failed: failed.map((r) => ({ id: r.name, error: String(r.registry_error ?? "The DA Registry did not accept the change.") })) };
+  const forwarded = approved.filter((r) => r.status === "Pending Administrator").length;
+  const failed = approved.filter((r) => r.status === "Registry failed");
+  return {
+    forwarded,
+    sent: approved.length - forwarded - failed.length,
+    failed: failed.map((r) => ({ id: r.name, error: String(r.registry_error ?? "The DA Registry did not apply the change.") })),
+  };
 }
 
 /** Banner shown after a request-changes / reject decision. */

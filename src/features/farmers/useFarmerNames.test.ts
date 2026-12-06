@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { listFarmers } = vi.hoisted(() => ({ listFarmers: vi.fn() }));
-vi.mock("./farmersApi", async (orig) => ({ ...(await orig<typeof import("./farmersApi")>()), listFarmers }));
+const { listFarmers, fetchFarmerDetails } = vi.hoisted(() => ({ listFarmers: vi.fn(), fetchFarmerDetails: vi.fn() }));
+vi.mock("./farmersApi", async (orig) => ({ ...(await orig<typeof import("./farmersApi")>()), listFarmers, fetchFarmerDetails }));
 
 import { lookupFarmerName } from "./useFarmerNames";
 
@@ -23,5 +23,15 @@ describe("lookupFarmerName", () => {
     listFarmers.mockRejectedValueOnce(new Error("502")).mockResolvedValueOnce({ items: [row("FR-9", "Hana Girma")], total: 1, totalPages: 1 });
     await expect(lookupFarmerName("FR-9")).resolves.toBeNull();
     await expect(lookupFarmerName("FR-9")).resolves.toBe("Hana Girma");
+  });
+});
+
+describe("a farmer id the list search does not find", () => {
+  it("reads an internal UUID's name from the farmer's details", async () => {
+    const uuid = "1f8c4fe6-a324-4b18-9031-94bfce6460b2";
+    listFarmers.mockResolvedValueOnce({ items: [], total: 0, totalPages: 1 });
+    fetchFarmerDetails.mockResolvedValueOnce({ internal_record_id: uuid, functional_record_id: "FR-5352471591", record_name: "Selamawit Dawit Tadesse" });
+    await expect(lookupFarmerName(uuid)).resolves.toBe("Selamawit Dawit Tadesse");
+    expect(fetchFarmerDetails).toHaveBeenCalledWith(uuid);
   });
 });

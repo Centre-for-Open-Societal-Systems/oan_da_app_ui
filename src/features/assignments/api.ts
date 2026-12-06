@@ -183,15 +183,20 @@ export async function assignFarmer(body: FarmerAssignmentRequest): Promise<Farme
 }
 
 /**
- * GET /farmer-assignments: the farmer assignments the caller may read, newest first. A DA passes their own DA-ID to
- * get the farmers assigned to them.
+ * GET /farmer-assignments: the farmer assignments the caller may read, newest first. Exact filters: `agent` (the
+ * agent's portal User: a DA's own farmers), `daId`, `woreda`, `kebele`; `search` matches farmer name / ID, agent
+ * name or DA-ID. The answer is {data: {assignments, total}}; a plain list in `data` is read too.
  */
-export async function listFarmerAssignments(p: { daId?: string; kebele?: string; limit?: number; start?: number } = {}): Promise<{ rows: FarmerAssignmentRecord[]; total: number }> {
-  const res = await authRequest<{ data: { assignments?: FarmerAssignmentRecord[]; total?: number } | null }>(
-    `/da-services/farmer-assignments${queryString({ da_id: p.daId, kebele: p.kebele, limit: p.limit ?? 500, start: p.start ?? 0 })}`,
+export async function listFarmerAssignments(
+  p: { agent?: string; daId?: string; woreda?: string; kebele?: string; search?: string; limit?: number; start?: number } = {},
+): Promise<{ rows: FarmerAssignmentRecord[]; total: number }> {
+  const res = await authRequest<{ data: { assignments?: FarmerAssignmentRecord[]; total?: number } | FarmerAssignmentRecord[] | null; meta?: { total?: number } }>(
+    `/da-services/farmer-assignments${queryString({ agent: p.agent, da_id: p.daId, woreda: p.woreda, kebele: p.kebele, search: p.search?.trim() || undefined, limit: p.limit ?? 500, start: p.start ?? 0 })}`,
   );
-  const rows = res.data?.assignments ?? [];
-  return { rows, total: res.data?.total ?? rows.length };
+  const data = res.data;
+  const rows = Array.isArray(data) ? data : (data?.assignments ?? []);
+  const total = Array.isArray(data) ? (res.meta?.total ?? rows.length) : (data?.total ?? rows.length);
+  return { rows, total };
 }
 
 /** "2026-10-20" → "20 Oct 2026"; "—" for none. */

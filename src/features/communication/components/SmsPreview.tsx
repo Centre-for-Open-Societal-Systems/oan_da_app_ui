@@ -1,6 +1,8 @@
+import { isUnicodeSms, smsSegments } from "../sms";
+
 // Live SMS preview — a realistic mobile handset frame so officers see what a farmer receives (FR-10).
 export function SmsPreview({ text, sender }: { text: string; sender: string }) {
-  const segments = Math.max(1, Math.ceil(text.length / 160));
+  const segments = smsSegments(text);
   const senderDisplay = sender?.trim() || "Kebele Office";
 
   return (
@@ -76,9 +78,9 @@ export function SmsPreview({ text, sender }: { text: string; sender: string }) {
 
       {/* Frame Sub-label */}
       <div className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-slate-500">
-        <span className="font-medium">{text.length} characters</span>
+        <span className="font-medium">{[...text].length} characters</span>
         <span>•</span>
-        <span className="font-medium">{segments} SMS segment{segments > 1 ? "s" : ""}</span>
+        <span className="font-medium">{segments} SMS segment{segments > 1 ? "s" : ""}{isUnicodeSms(text) ? " (Unicode)" : ""}</span>
       </div>
     </div>
   );
