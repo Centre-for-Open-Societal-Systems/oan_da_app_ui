@@ -51,7 +51,7 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
   const slaDue = data.sla.dueOn;
   const summary: { label: string; value: React.ReactNode }[] = [
     { label: "Ticket ID", value: grievance.ticketId },
-    { label: "Submitted", value: grievance.submittedAt },
+    { label: "Submitted on", value: <span className="whitespace-nowrap">{data.grievance.submittedAt}</span> },
     { label: "Category", value: grievance.category || "—" },
     ...(data.submitter.name && data.submitter.name !== "—" ? [{ label: "Submitted by", value: data.submitter.name }] : []),
     ...(location ? [{ label: "Location", value: location }] : []),

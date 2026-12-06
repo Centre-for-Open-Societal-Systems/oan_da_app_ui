@@ -100,6 +100,14 @@ describe("grievances api", () => {
     ]);
   });
 
+  it("shows submitted_on as the submitted date when the service sends it", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: { items: [{ ticket_number: "T-2", status: "Submitted", submitted_on: "2026-12-01 09:15:00", creation: "2026-12-02 10:00:00" }], pagination: { total_count: 1 } } }))
+      .mockResolvedValueOnce(json({ data: { ticket_number: "T-2", status: "Submitted", submitted_on: "2026-12-01 09:15:00", creation: "2026-12-02 10:00:00", timeline: [] } }));
+    expect((await listGrievances()).items[0].created_at).toBe("2026-12-01 09:15:00");
+    expect((await fetchGrievance("T-2")).created_at).toBe("2026-12-01 09:15:00");
+  });
+
   it("reads the Grievance Service's payloads as DA Services now passes them through (STG-530)", async () => {
     fetchMock
       .mockResolvedValueOnce(json({ data: { service_categories: [{ category_name: "Schemes", code: "002", sort_order: 2 }, { category_name: "Inputs", code: "001", sort_order: 1 }], grievance_types: [{ grievance_type_id: "GTYPE-00965", service_category: "Inputs", type_name: "Fertilizer Shortage" }], submitter_types: [{ type_name: "Individual Farmer", code: "IND" }], statuses: [{ status: "Submitted", label: "Submitted" }], min_description_length: 20 } }))

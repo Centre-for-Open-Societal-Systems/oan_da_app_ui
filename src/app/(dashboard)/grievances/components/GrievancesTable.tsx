@@ -175,7 +175,7 @@ export function GrievancesTable() {
         {/* Table */}
         <div className="overflow-x-auto green-scrollbar">
           {/* Fixed columns and one-line cells, so every row is the same height; Details shows the rest on hover. */}
-          <table className="w-full min-w-[1270px] table-fixed border-collapse text-left">
+          <table className="w-full min-w-[1330px] table-fixed border-collapse text-left">
             <colgroup>
               <col className="w-[56px]" />
               <col className="w-[190px]" />
@@ -184,7 +184,8 @@ export function GrievancesTable() {
               <col />
               <col className="w-[140px]" />
               <col className="w-[140px]" />
-              <col className="w-[120px]" />
+              {/* Submitted on: the date and time on one line, e.g. "Dec 1, 2026, 9:15 AM" */}
+              <col className="w-[180px]" />
               <col className="w-[140px]" />
               <col className="w-[72px]" />
             </colgroup>
@@ -199,7 +200,7 @@ export function GrievancesTable() {
                   <FilterDropdown label="Category" allLabel="All categories" options={categoryOptions} selected={filters.category} onApply={setFilter("category")} />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Location</th>
-                <th className="px-3.5 sm:px-4 py-3 font-semibold">Submitted</th>
+                <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold">Submitted on</th>
                 <th className="px-3.5 sm:px-4 py-3 text-center font-semibold">
                   <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />
                 </th>
@@ -256,9 +257,7 @@ export function GrievancesTable() {
                       {g.location || <span className="text-muted">-</span>}
                     </td>
                     <td className="whitespace-nowrap px-3.5 sm:px-4 py-3 text-[12.5px] sm:text-[13px] leading-snug text-slate-700 align-middle">
-                      {g.submittedAt.split(", ").slice(0, 2).join(", ")},
-                      <br />
-                      <span className="text-muted text-[12px]">{g.submittedAt.split(", ")[2]}</span>
+                      {g.submittedAt}
                     </td>
                     <td className="whitespace-nowrap px-3.5 sm:px-4 py-3 text-center align-middle">
                       <GrievanceStatusPill status={g.status} />

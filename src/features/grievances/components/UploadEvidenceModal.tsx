@@ -319,7 +319,7 @@ export function UploadEvidenceModal({ ticketId, onClose, onUpload }: UploadEvide
                     <dd className="mt-0.5 font-medium text-ink">{found.category || "—"}</dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-muted">Submitted</dt>
+                    <dt className="text-muted">Submitted on</dt>
                     <dd className="mt-0.5 font-medium text-ink">{found.submittedAt || "—"}</dd>
                   </div>
                 </dl>

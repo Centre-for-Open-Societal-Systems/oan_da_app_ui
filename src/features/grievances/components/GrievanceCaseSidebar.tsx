@@ -64,7 +64,7 @@ function SlaTracker({ sla, pendingDeferral, onDefer }: SlaTrackerProps) {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 text-center">
         <div className="rounded-lg bg-surface px-3 py-2.5">
-          <p className="text-[12px] text-muted">Submitted</p>
+          <p className="text-[12px] text-muted">Submitted on</p>
           <p className="mt-0.5 text-[13.5px] font-semibold text-ink">{sla.submittedOn}</p>
         </div>
         <div className="rounded-lg bg-red-50 px-3 py-2.5">
@@ -144,7 +144,7 @@ function SubmitterDetails({ data }: { data: GrievanceCase }) {
     { icon: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0zM12 13a3 3 0 100-6 3 3 0 000 6z", label: "Location", value: `${grievance.region} / ${grievance.woreda}` },
     { icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", label: "Kebele", value: submitter.kebele },
     { icon: "M4 4h16v16H4zM4 9h16", label: "Channel", value: submitter.channel },
-    { icon: "M3 5h18v16H3zM8 3v4M16 3v4M3 10h18", label: "Submitted", value: submitter.submittedOn },
+    { icon: "M3 5h18v16H3zM8 3v4M16 3v4M3 10h18", label: "Submitted on", value: submitter.submittedOn },
   ];
 
   return (

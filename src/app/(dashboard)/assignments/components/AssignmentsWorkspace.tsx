@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers, resolveFarmerInternalId, useFarmerFunctionalIds } from "@/features/farmers";
+import { FARMER_PAGE_TABS, apiFarmerToFarmer, listFarmers, resolveFarmerInternalId, useFarmerFunctionalIds, useKebeleFarmerCounts } from "@/features/farmers";
 import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
@@ -305,6 +305,11 @@ export function AssignmentsWorkspace() {
     );
   }, [rows, query, filters]);
 
+  // Farmer Count: the live count of the Kebele, as My Farmers counts it (GET /farmers by kebele_code). The row's own
+  // `farmers` is the backend's daily synced count, shown only until the live one arrives or when that read fails.
+  const liveFarmerCounts = useKebeleFarmerCounts(useMemo(() => rows.flatMap((r) => (r.kebeleCode ? [r.kebeleCode] : [])), [rows]));
+  const farmerCountOf = (r: AgentAssignment) => (r.kebeleCode ? liveFarmerCounts[r.kebeleCode] : null) ?? r.farmers;
+
 
   const openForm = (next: Omit<Draft, "opId">) => {
     setSaveError(null);
@@ -513,7 +518,7 @@ export function AssignmentsWorkspace() {
         ),
     },
     { key: "effectiveDate", header: "Effective date", className: cellClass, cell: (r) => text(r.effectiveDate) },
-    { key: "farmers", header: "Farmer Count", align: "center", className: "px-2 sm:px-3 text-center whitespace-nowrap", cell: (r) => <span className="text-[13px] text-slate-700">{r.farmers.toLocaleString()}</span> },
+    { key: "farmers", header: "Farmer Count", align: "center", className: "px-2 sm:px-3 text-center whitespace-nowrap", cell: (r) => <span className="text-[13px] text-slate-700">{farmerCountOf(r).toLocaleString()}</span> },
     {
       key: "status",
       header: <FilterDropdown label="Status" allLabel="All Status" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />,
