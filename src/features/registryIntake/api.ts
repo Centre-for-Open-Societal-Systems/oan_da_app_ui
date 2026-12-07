@@ -50,21 +50,6 @@ export async function finalizeRegistryIntake(formName: string, submissionId: str
   return (await authRequest<{ data: ApiIntakeSubmission }>(`${PATH}/finalize`, { method: "POST", body })).data;
 }
 
-/** One row of the registry as the staff host sends it: the register's own columns. */
-export type ApiRegistryRow = Record<string, unknown>;
-
-/** The first 100 hits of the form's own register for a text. A hit carries internal_record_id and display_fields, not the row. */
-export async function searchRegistryRegister(formName: string, searchText: string): Promise<ApiRegistryRow[]> {
-  const query = new URLSearchParams({ form_name: formName, search_text: searchText });
-  return (await authRequest<{ data: ApiRegistryRow[] | null }>(`${PATH}/search?${query}`)).data ?? [];
-}
-
-/** The rows a record of the form's own register (a search hit's internal_record_id) has on one register of the form. */
-export async function fetchRegistrySectionRecords(formName: string, subjectRecordId: string, sectionRegisterId: string): Promise<ApiRegistryRow[]> {
-  const query = new URLSearchParams({ form_name: formName, subject_record_id: subjectRecordId, section_register_id: sectionRegisterId });
-  return (await authRequest<{ data: ApiRegistryRow[] | null }>(`${PATH}/section_records?${query}`)).data ?? [];
-}
-
 /** The text to show for a failed call. A 502's message is the registry's own refusal, which names what it rejected. */
 export function describeRegistryIntakeError(err: unknown): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : "Could not reach the registry.";
