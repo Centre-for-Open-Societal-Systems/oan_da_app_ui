@@ -3,8 +3,7 @@ import { resetMasterData } from "@/features/masterData";
 import { useAuthStore } from "@/store/useAuthStore";
 import { loadIntakeCatalogs, readCatalogRows, type IntakeCatalogs } from "./catalogs";
 import { catalogAttributes, readIntakeForm, sectionAttributes } from "./form";
-import { loadSubjectRecords, prefillValues, readSubjectRecords, type RegistryRecord } from "./prefill";
-import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, isFieldRequired, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
+import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, fillKnownValues, isFieldRequired, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
 import { submitIntake, type IntakeProgress } from "./submit";
 import { loadIntakeForm } from "./useIntakeForm";
 
@@ -319,6 +318,18 @@ describe("the form's rules", () => {
     expect(offered("Cattle")).toEqual(["VAC_CBPP"]);
   });
 
+  it("puts what the screen knows into the empty fields of the one-row sections only", () => {
+    const one = form.sections.find((s) => !s.isList && s.fields.length > 1)!;
+    const [first, second] = one.fields;
+    const list = form.sections.find((s) => s.isList)!;
+    const start = { ...emptyValues(form), [one.id]: [{ [second.name]: "kept" }] };
+    const filled = fillKnownValues(form, start, { [first.name]: " Suresh ", [second.name]: "new", [list.fields[0].name]: "x", missing_field: "y" });
+    expect(filled[one.id][0][first.name]).toBe("Suresh");
+    expect(filled[one.id][0][second.name]).toBe("kept");
+    expect(filled[list.id]).toEqual([]);
+    expect(fillKnownValues(form, start, { [first.name]: null })[one.id]).toEqual(start[one.id]);
+  });
+
   it("leaves a list as it is when its rows carry nothing to narrow by", () => {
     const bare: IntakeCatalogs = { ...CATALOGS, BREED: readCatalogRows([row("BREED_LOCAL", "Local"), row("BREED_BORAN", "Boran")]), SPECIES: readCatalogRows([row("CATTLE", "Cattle")]) };
     expect(fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), { species: "CATTLE" }, bare).map((c) => c.value)).toEqual(["BREED_LOCAL", "BREED_BORAN"]);
@@ -407,65 +418,8 @@ describe("buildSectionRecords", () => {
   });
 });
 
-describe("starting from what the registry already holds about the subject", () => {
-  const chain = {
-    lowest_level_value_id: "ET04010101",
-    hierarchy: [
-      { level: "region", level_value_id: "ET04", level_value_mnemonic: "Oromia" },
-      { level: "zone", level_value_id: "ET0401", level_value_mnemonic: "West Wellega" },
-      { level: "woreda", level_value_id: "ET040101", level_value_mnemonic: "Mana Sibu" },
-      { level: "kebele", level_value_id: "ET04010101", level_value_mnemonic: "Bengua 01" },
-    ],
-  };
-  const rows: RegistryRecord[] = [
-    { kind: "record", register_id: OWN, internal_record_id: "H-old", farmer_id: "FR-0000000001", latitude: 1, last_approved_at: "2026-01-01T10:00:00" },
-    { kind: "record", register_id: OWN, internal_record_id: "H", farmer_id: "FR-0000000001", farmer_name: "Bekele", geo_code_hierarchy_json: chain, latitude: 7.29, a_column_the_form_does_not_have: "x", last_approved_at: "2026-11-02T10:34:00" },
-    { kind: "record", register_id: ANIMAL_REG, link_internal_record_id: "H", ear_tag_id: "ET1", species: "CATTLE", age: "5 years", health_status: "HEALTHY" },
-    { kind: "record", register_id: ANIMAL_REG, link_internal_record_id: "H", secondary_identifier: "FLOCK-1", species: "POULTRY", health_status: "HEALTHY" },
-    { kind: "record", register_id: ANIMAL_REG, link_internal_record_id: "H", ear_tag_id: "ET2", species: "CATTLE", health_status: "DECEASED" },
-    { kind: "submission", submission_id: "S", last_updated_at: "2026-11-20T09:00:00", sections: [{ section_id: HOLDING, records: [{ farmer_id: "FR-0000000001", longitude: 40.5 }] }] },
-  ];
-
-  it("sorts the rows out by the live form's registers and starts from the newest own-register row", () => {
-    const about = readSubjectRecords(form, rows);
-    expect(about).toMatchObject({ records: 2, submissions: 1 });
-    expect(about.latest?.internal_record_id).toBe("H");
-    expect(about.registered[ANIMALS].map((r) => r.ear_tag_id ?? r.secondary_identifier)).toEqual(["ET1", "FLOCK-1", "ET2"]);
-    expect(about.registered[EVENTS]).toBeUndefined();
-  });
-
-  it("fills each one-row section field by field from the row, with the whole place chain, and nothing else", () => {
-    const values = prefillValues(form, readSubjectRecords(form, rows).latest);
-    expect(values).toEqual({
-      [HOLDING]: [
-        {
-          farmer_id: "FR-0000000001",
-          geo_lowest_level_value_id: "ET04010101",
-          "@region": "ET04",
-          "@region:name": "Oromia",
-          "@zone": "ET0401",
-          "@zone:name": "West Wellega",
-          "@woreda": "ET040101",
-          "@woreda:name": "Mana Sibu",
-          "@kebele": "ET04010101",
-          "@kebele:name": "Bengua 01",
-          latitude: "7.29",
-        },
-      ],
-    });
-    // The values it starts from are ones the form accepts.
-    expect(validateIntake(form, deriveValues(form, { ...emptyValues(form), ...values, [ANIMALS]: [cow] }, CATALOGS))).toEqual({});
-  });
-
-  it("starts from the newest submission when nothing is on the register yet, and from nothing for a new subject", () => {
-    const about = readSubjectRecords(form, rows.filter((r) => r.kind === "submission"));
-    expect(about).toMatchObject({ records: 0, submissions: 1, registered: {} });
-    expect(prefillValues(form, about.latest)).toEqual({ [HOLDING]: [{ farmer_id: "FR-0000000001", longitude: "40.5" }] });
-    expect(readSubjectRecords(form, []).latest).toBeNull();
-    expect(prefillValues(form, null)).toEqual({});
-  });
-
-  it("does not offer a registered animal whose species the list no longer has", () => {
+describe("an animal picker", () => {
+  it("does not offer an animal whose species the list no longer has", () => {
     const picker = field(EVENTS, "ear_tag_id");
     expect(pickerAccepts(section(EVENTS), picker, { ear_tag_id: "ET1", species: "CATTLE" }, CATALOGS)).toBe(true);
     expect(pickerAccepts(section(EVENTS), picker, { ear_tag_id: "ET7", species: "EQUINES" }, CATALOGS)).toBe(false);
@@ -474,25 +428,15 @@ describe("starting from what the registry already holds about the subject", () =
     expect(pickerAccepts(section(EVENTS), picker, { ear_tag_id: "ET7", species: "EQUINES" }, {})).toBe(true);
   });
 
-  it("refuses a row whose picker holds an animal the form no longer offers", () => {
-    const registered = { [ANIMALS]: [{ ear_tag_id: "ET7", species: "EQUINES", health_status: "HEALTHY" }] };
-    const offered = { catalogs: CATALOGS, registered };
-    const stale = deriveValues(form, { ...filled(), [EVENTS]: [{ ear_tag_id: "ET7", event_type: "RECOVERY" }] }, CATALOGS, registered);
+  it("refuses a row whose picker holds an animal the form does not have", () => {
+    const offered = { catalogs: CATALOGS };
+    const stale = deriveValues(form, { ...filled(), [EVENTS]: [{ ear_tag_id: "ET7", event_type: "RECOVERY" }] }, CATALOGS);
     expect(validateIntake(form, stale, undefined, offered)).toEqual({
       [fieldId(EVENTS, 0, "ear_tag_id")]: 'Animal: "ET7" cannot be used here any more. Choose another from the list.',
     });
     // The animal of this form is offered, so the same row naming it passes.
-    const fine = deriveValues(form, { ...filled(), [EVENTS]: [{ ear_tag_id: "ET0000000001", event_type: "RECOVERY" }] }, CATALOGS, registered);
+    const fine = deriveValues(form, { ...filled(), [EVENTS]: [{ ear_tag_id: "ET0000000001", event_type: "RECOVERY" }] }, CATALOGS);
     expect(validateIntake(form, fine, undefined, offered)).toEqual({});
-  });
-
-  it("lets a picker name an animal already on the register and copies its species, not its age", () => {
-    const { registered } = readSubjectRecords(form, rows);
-    const values = deriveValues(form, { ...filled(), [ANIMALS]: [], [EVENTS]: [{ ear_tag_id: "ET1", event_type: "DISEASE", disease_type: "FMD", is_notifiable: "false" }] }, CATALOGS, registered);
-    expect(values[EVENTS][0]).toMatchObject({ species: "CATTLE", age: "5 years" });
-    expect(buildSectionRecords(form, section(EVENTS), values[EVENTS], "row-1")).toEqual([
-      { ear_tag_id: "ET1", species: "CATTLE", event_type: "DISEASE", disease_type: "FMD", is_notifiable: false, link_internal_record_id: "row-1" },
-    ]);
   });
 });
 
@@ -570,36 +514,6 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     expect(bodyOf(0).section_payload[0]).not.toHaveProperty("internal_record_id");
     expect(bodyOf(1)).toMatchObject({ section_id: "by", submission_id: "sub-1", section_payload: [{ farmer_id: "FR-1", surveyor_name: "Abebe", internal_record_id: "row-A" }] });
     expect(bodyOf(2)).toMatchObject({ section_id: "kids", section_payload: [{ tag: "T1", link_internal_record_id: "row-A" }] });
-  });
-
-  it("reads the subject's records through the form's own routes, keeping only the records that name them", async () => {
-    const hits = [
-      { internal_record_id: "H", display_fields: [{ field_name: "farmer_id", value: "FR-0000000001" }] },
-      { internal_record_id: "OTHER", display_fields: [{ field_name: "farmer_id", value: "FR-0000000009" }] },
-      { internal_record_id: "UNSAID" },
-    ];
-    const ownRows: Record<string, unknown[]> = { H: [{ internal_record_id: "H", farmer_id: "FR-0000000001", farmer_name: "Bekele" }], UNSAID: [{ internal_record_id: "UNSAID", farmer_id: "FR-0000000009" }] };
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), "http://x");
-      if (url.pathname.endsWith("/search")) return json({ status: "success", data: hits });
-      const subject = url.searchParams.get("subject_record_id") ?? "";
-      const rows = url.searchParams.get("section_register_id") === OWN ? (ownRows[subject] ?? []) : [{ ear_tag_id: "ET1", species: "CATTLE", link_internal_record_id: subject }];
-      return json({ status: "success", data: rows });
-    });
-
-    const rows = await loadSubjectRecords("livestock", form, "farmer_id", "FR-0000000001");
-    const urls = fetchMock.mock.calls.map(([url]) => String(url));
-
-    expect(urls[0]).toBe("/v1/da-services/registry_intake_form/search?form_name=livestock&search_text=FR-0000000001");
-    // The hit of another farmer is not read at all; the one that does not say whose it is is read and then left out.
-    expect(urls.filter((u) => u.includes("subject_record_id=OTHER"))).toEqual([]);
-    expect(urls).toContain(`/v1/da-services/registry_intake_form/section_records?form_name=livestock&subject_record_id=H&section_register_id=${ANIMAL_REG}`);
-    expect(urls.filter((u) => u.includes("subject_record_id=UNSAID"))).toHaveLength(1);
-    expect(rows).toEqual([
-      { internal_record_id: "H", farmer_id: "FR-0000000001", farmer_name: "Bekele", kind: "record", register_id: OWN },
-      { ear_tag_id: "ET1", species: "CATTLE", link_internal_record_id: "H", kind: "record", register_id: ANIMAL_REG },
-    ]);
-    expect(readSubjectRecords(form, rows)).toMatchObject({ records: 1, registered: { [ANIMALS]: [{ ear_tag_id: "ET1", species: "CATTLE" }] } });
   });
 
   it("does not save a section twice on a retry", async () => {

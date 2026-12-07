@@ -42,6 +42,11 @@ interface DropdownProps {
    * `options`; the options are then shown as given, not filtered here. Called with "" when the menu opens.
    */
   onSearch?: (query: string) => void;
+  /**
+   * Where the menu opens. "auto" (default) opens upward when there is more room above. "below" keeps it under the
+   * field, shrunk to the room there, and goes upward only when hardly any room is left below.
+   */
+  placement?: "auto" | "below";
 }
 
 /** For a Dropdown whose options come from a server search: keeps the picked option in the list while a search shows others. */
@@ -52,6 +57,8 @@ const normalise = (o: string | DropdownOption): DropdownOption => (typeof o === 
 
 const MENU_MAX_HEIGHT = 320;
 const VIEWPORT_GAP = 14;
+// With placement "below": the least room under the field for the menu to stay there (about two rows).
+const MENU_MIN_HEIGHT_BELOW = 160;
 
 // Styled single-select menu (replaces the native <select> where the design shows
 // a custom list with row dividers). Keyboard: ↑/↓ move, Enter/Space select, Esc close.
@@ -71,6 +78,7 @@ export function Dropdown({
   searchPlaceholder = "Search…",
   noResultsText = "No matches found",
   onSearch,
+  placement = "auto",
 }: DropdownProps) {
   const items = options.map(normalise);
   const selected = items.find((o) => o.value === value) ?? null;
@@ -114,7 +122,7 @@ export function Dropdown({
     if (rect) {
       const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_GAP;
       const spaceAbove = rect.top - VIEWPORT_GAP;
-      const up = spaceBelow < MENU_MAX_HEIGHT && spaceAbove > spaceBelow;
+      const up = spaceBelow < (placement === "below" ? MENU_MIN_HEIGHT_BELOW : MENU_MAX_HEIGHT) && spaceAbove > spaceBelow;
       const isNearRightEdge = rect.left + Math.max(rect.width, 200) > window.innerWidth - 12;
       const useRight = align === "right" || isNearRightEdge;
       setMenuStyle({

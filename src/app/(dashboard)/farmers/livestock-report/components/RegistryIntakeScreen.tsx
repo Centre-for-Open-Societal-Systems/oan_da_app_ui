@@ -6,8 +6,10 @@ import { BackLink } from "@/components/ui/BackLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Dropdown, withPicked, type DropdownOption } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
+import { useLazyOptions } from "@/components/ui/useLazyOptions";
 import { ApiError } from "@/lib/api";
 import { readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 import { cn } from "@/lib/utils";
@@ -17,11 +19,9 @@ import {
   describeRegistryIntakeError,
   emptyValues,
   fieldId,
+  fillKnownValues,
   isFieldVisible,
-  loadSubjectRecords,
   pickerChoices,
-  prefillValues,
-  readSubjectRecords,
   sectionOfError,
   submitIntake,
   useIntakeCatalogs,
@@ -34,30 +34,33 @@ import {
   type IntakeRow,
   type IntakeSection,
   type IntakeValues,
-  type RegistryRecord,
-  type SubjectRecords,
 } from "@/features/registryIntake";
 import { SectionCard } from "../../[id]/components/SectionCard";
 import { IntakeFieldInput, IntakeGeoPicker } from "./IntakeFields";
 
-/** Who a form is about, when it starts by finding them: which field of the live form names them, and how to read their records. */
+/** One subject of the pick list: their id, their name and a line about them (phone, place). */
+export interface IntakeSubjectOption {
+  id: string;
+  name: string;
+  detail?: string;
+}
+
+/** Who a form is about, when it starts by picking them: which field of the live form names them, and where they are found. */
 export interface IntakeSubject {
   /** "Farmer": the word for the subject on the screen. */
   label: string;
   /** The form field that holds the subject's id. Its label, placeholder and pattern come from the live form. */
   field: string;
-  /** The column of the subject's own register row that holds their name, when there is one. */
-  nameField?: string;
   /**
    * The subject where they are registered, when that is another registry than the form's (a farmer in the Farmer
    * Registry): null when they are not there, and the form is not started. Leave out to start a form for any id.
    */
   find?: (id: string) => Promise<{ name?: string } | null>;
   /**
-   * The subject's rows in the registry (register records and submissions). Leave out to read them through the form's
-   * own routes (loadSubjectRecords): its register searched for the id.
+   * The subjects the signed-in user may start the form for, narrowed by the text typed (name, id or phone). When
+   * given, the subject is picked from a searchable dropdown of these instead of typing their id.
    */
-  load?: (id: string) => Promise<RegistryRecord[]>;
+  list?: (search: string) => Promise<IntakeSubjectOption[]>;
 }
 
 export interface RegistryIntakeScreenProps {
@@ -67,6 +70,11 @@ export interface RegistryIntakeScreenProps {
   intro: string;
   /** Leave out for a form that is not about one subject: it then opens straight away. */
   subject?: IntakeSubject;
+  /**
+   * What the screen already knows, by field name of the live form (the signed-in user's name for the surveyor's name):
+   * put into those fields when they are empty, and still editable. A field the form does not have is ignored.
+   */
+  known?: Record<string, string | null | undefined>;
 }
 
 /**
@@ -101,7 +109,6 @@ interface Draft {
 interface Found {
   id: string;
   name: string;
-  about: SubjectRecords;
 }
 
 type Notice = { tone: "success" | "info" | "error"; title: string; body?: string };
@@ -173,10 +180,7 @@ function SubjectBadge({ found }: { found: Found }) {
       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-green to-emerald-700 text-[16px] font-bold text-white shadow-xs">{initials(found.name)}</div>
       <div className="min-w-0">
         <h3 className="truncate text-[17px] font-bold text-ink sm:text-[18px]">{found.name}</h3>
-        <p className="mt-0.5 truncate text-[13px] text-muted sm:text-[13.5px]">
-          {found.id} · {plural(found.about.records, "record")}
-          {found.about.submissions > 0 && ` · ${plural(found.about.submissions, "earlier submission")}`}
-        </p>
+        <p className="mt-0.5 truncate text-[13px] text-muted sm:text-[13.5px]">{found.id}</p>
       </div>
     </div>
   );
@@ -213,7 +217,7 @@ export function RegistryIntakeScreen(props: RegistryIntakeScreenProps) {
   return <LoadedForm key={loaded.form.formId} {...props} form={loaded.form} />;
 }
 
-function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScreenProps & { form: IntakeForm }) {
+function LoadedForm({ formName, title, intro, subject, known: knownValues, form }: RegistryIntakeScreenProps & { form: IntakeForm }) {
   // The dropdown lists are read step by step: nothing is asked of Master Data until a step that has dropdowns is shown.
   const { catalogs, ensure, isReady } = useIntakeCatalogs(form);
   const draftKey = `registry-intake:${formName}`;
@@ -225,13 +229,12 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
   const [searchError, setSearchError] = useState<string | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [editing, setEditing] = useState(!subject);
-  const [values, setValues] = useState<IntakeValues>(() => emptyValues(form));
+  const [values, setValues] = useState<IntakeValues>(() => (knownValues ? fillKnownValues(form, emptyValues(form), knownValues) : emptyValues(form)));
   const [progress, setProgress] = useState<IntakeProgress | null>(null);
   const [step, setStep] = useState(form.sections[0].id);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [errors, setErrors] = useState<IntakeErrors>({});
   const [submitting, setSubmitting] = useState(false);
-  const [savedAt, setSavedAt] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [checking, setChecking] = useState(false);
   const [reference, setReference] = useState<string | null | undefined>(undefined);
@@ -249,8 +252,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
     return () => clearTimeout(t);
   }, [draftKey, form, subject]);
 
-  const registered = useMemo(() => found?.about.registered ?? {}, [found]);
-  const derived = useMemo(() => deriveValues(form, values, catalogs, registered), [form, values, catalogs, registered]);
+  const derived = useMemo(() => deriveValues(form, values, catalogs), [form, values, catalogs]);
   const index = Math.max(0, form.sections.findIndex((s) => s.id === step));
   const section = form.sections[index];
   const stepReady = isReady(section);
@@ -265,6 +267,15 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
     setStep(form.sections[i].id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // The pick list is read when the dropdown opens and searched on the server as the user types.
+  const listSubjects = subject?.list;
+  const subjectList = useLazyOptions<IntakeSubjectOption>(`intake-subject:${formName}`, (text) => (listSubjects ? listSubjects(text) : Promise.resolve([])), describeRegistryIntakeError);
+  const [picked, setPicked] = useState<DropdownOption | null>(null);
+  const subjectOptions = withPicked(
+    subjectList.items.map((o) => ({ value: o.id, label: o.name, description: [o.id, o.detail].filter(Boolean).join(" · ") })),
+    picked,
+  );
 
   const search = async () => {
     if (!subject || !subjectField || searching) return;
@@ -285,22 +296,31 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
       setSearchError(`Enter the ${field.label}${field.placeholder ? `: ${field.placeholder}` : ""}.`);
       return;
     }
+    setPicked(null);
+    await start(id);
+  };
+
+  /** Starts the form for one subject: `known` is who they are when they were picked from the list, so they are not looked up again. */
+  const start = async (id: string, known?: { name?: string } | null) => {
+    if (!subject || !subjectField || searching) return;
+    const { field } = subjectField;
+    setSearchError(null);
+    setFound(null);
     setSearching(true);
     try {
-      const known = subject.find ? await subject.find(id) : undefined;
+      if (known === undefined && subject.find) known = await subject.find(id);
       if (known === null) {
         setSearchError(`No ${subject.label.toLowerCase()} found with ID "${id}".`);
         return;
       }
-      const about = readSubjectRecords(form, await (subject.load ? subject.load(id) : loadSubjectRecords(formName, form, field.name, id)));
       const draft = readDraft<Draft>(draftKey);
       const restored = draft && draft.formId === form.formId && draft.subject === id ? draft : null;
-      const start: IntakeValues = restored ? { ...emptyValues(form), ...restored.values } : { ...emptyValues(form), ...prefillValues(form, about.latest) };
-      // The subject's id is the one searched for, whatever the newest record or the draft holds.
+      // Every form is a new record: it starts empty, or from this browser's draft for the same subject.
+      const start: IntakeValues = restored ? { ...emptyValues(form), ...restored.values } : emptyValues(form);
+      // The subject's id is the one picked, whatever the draft holds.
       start[subjectField.section.id] = [{ ...(start[subjectField.section.id]?.[0] ?? {}), [field.name]: id }];
-      const name = subject.nameField && typeof about.latest?.[subject.nameField] === "string" ? String(about.latest[subject.nameField]) : "";
-      setFound({ id, name: known?.name || name || subject.label, about });
-      setValues(start);
+      setFound({ id, name: known?.name || subject.label });
+      setValues(knownValues ? fillKnownValues(form, start, knownValues) : start);
       setProgress(restored ? usableProgress(form, restored) : null);
       setErrors({});
       setStep(form.sections[0].id);
@@ -340,7 +360,6 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
     const at = now();
     try {
       writeDraft<Draft>(draftKey, { version: DRAFT_VERSION, formId: form.formId, subject: found?.id, values, progress: next, savedAt: at });
-      setSavedAt(at);
       return true;
     } catch {
       setNotice({ tone: "error", title: "Draft not saved", body: "This browser is blocking storage. Keep this page open, or submit the form." });
@@ -349,7 +368,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
   };
 
   const saveAndNext = () => {
-    const wrong = validateIntake(form, derived, section.id, { catalogs, registered });
+    const wrong = validateIntake(form, derived, section.id, { catalogs });
     if (Object.keys(wrong).length) return showErrors(wrong);
     setErrors({});
     setNotice(null);
@@ -363,7 +382,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
     try {
       // Every step that holds something is checked with its lists, also one not opened in this visit (a restored draft).
       const lists = await ensure(form.sections.filter((s) => (values[s.id] ?? []).length > 0));
-      const wrong = validateIntake(form, deriveValues(form, values, lists, registered), undefined, { catalogs: lists, registered });
+      const wrong = validateIntake(form, deriveValues(form, values, lists), undefined, { catalogs: lists });
       if (Object.keys(wrong).length) return showErrors(wrong);
       setConfirming(true);
     } finally {
@@ -399,13 +418,13 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
     if (!keepDraft) removeDraft(draftKey);
     setFound(null);
     setQuery("");
+    setPicked(null);
     setEditing(!subject);
     setValues(emptyValues(form));
     setProgress(null);
     setErrors({});
     setNotice(null);
     setReference(undefined);
-    setSavedAt(undefined);
     setStep(form.sections[0].id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -416,7 +435,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
       .map((field) => {
         const id = fieldId(s.id, rowIndex, field.name);
         if (field.kind === "geo") return <IntakeGeoPicker key={id} id={id} field={field} row={row} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
-        const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, registered, catalogs) : [];
+        const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, catalogs) : [];
         return (
           <IntakeFieldInput
             key={id}
@@ -456,8 +475,38 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
             <p className="mt-1 text-[13.5px] text-ink-soft">{intro}</p>
           </Card>
 
-          <SectionCard title={`Find ${subject.label}`} description={`Enter the ${subjectField.field.label} to start the form from their records.`}>
+          <SectionCard
+            title={`Find ${subject.label}`}
+            description={subject.list ? `Pick the ${subject.label.toLowerCase()} from your list, or type a name or ${subjectField.field.label} in the box to search.` : `Enter the ${subjectField.field.label} to start the form.`}
+          >
             <div className="flex flex-col gap-3">
+              {subject.list ? (
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="intake-subject" className="text-[14px] font-medium text-ink">
+                    {subject.label} <span className="text-danger">*</span>
+                  </label>
+                  <Dropdown
+                    id="intake-subject"
+                    value={picked?.value ?? ""}
+                    options={subjectOptions}
+                    searchable
+                    placement="below"
+                    onSearch={subjectList.onSearch}
+                    disabled={searching}
+                    placeholder={`Select ${subject.label.toLowerCase()}`}
+                    searchPlaceholder={`Search name or ${subjectField.field.label}…`}
+                    noResultsText={subjectList.loading ? "Loading…" : `No ${subject.label.toLowerCase()} found`}
+                    onChange={(id) => {
+                      const option = subjectOptions.find((o) => o.value === id) ?? null;
+                      setPicked(option);
+                      setQuery("");
+                      if (option) void start(option.value, { name: option.label });
+                    }}
+                  />
+                  {searching && <p className="text-[13px] text-muted">Opening the form…</p>}
+                  {subjectList.error && <p className="text-[13px] text-danger">{subjectList.error}</p>}
+                </div>
+              ) : (
               <form
                 className="flex flex-col gap-2.5 sm:flex-row sm:items-end"
                 onSubmit={(e) => {
@@ -475,6 +524,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
                   {searching ? "Searching…" : "Search"}
                 </Button>
               </form>
+              )}
               {searchError && (
                 <Banner tone="error" title={`${subject.label} not available`}>
                   {searchError}
@@ -520,12 +570,6 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
                 Start over
               </Button>
             </Card>
-          )}
-
-          {found?.about.latest && !notice && (
-            <Banner tone="info" title={`Started from the ${subject?.label.toLowerCase()}'s newest record`}>
-              Check what is filled in and change anything that differs for this form.
-            </Banner>
           )}
 
           {notice && (
@@ -591,13 +635,7 @@ function LoadedForm({ formName, title, intro, subject, form }: RegistryIntakeScr
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
-                <Button type="button" variant="outline" onClick={() => saveDraft()} className="px-5 py-2.5 font-semibold text-ink">
-                  Save Draft
-                </Button>
-                <span className="text-[13px] text-muted">{savedAt ? `Saved in this browser at ${savedAt}` : `Step ${index + 1} of ${form.sections.length}`}</span>
-              </div>
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:justify-end">
               <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
                 <Button type="button" variant="outline" onClick={() => goTo(index - 1)} disabled={index === 0} className="flex flex-1 items-center justify-center gap-1.5 px-4 py-2.5 font-semibold text-ink sm:flex-initial sm:px-5">
                   ← Previous Step

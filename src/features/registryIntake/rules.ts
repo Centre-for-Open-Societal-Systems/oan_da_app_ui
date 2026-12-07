@@ -155,9 +155,8 @@ export function sourceKey(source: IntakeSection | undefined, row: IntakeRow, mat
 
 /**
  * Whether a picker can offer a row of its source section: every value it would copy into a dropdown of this section
- * must still be on that dropdown's list. A row already on the register may hold a value the list has since dropped (a
- * species no longer registered), and the registry refuses a new row that carries it. A list that was not read rules
- * nothing out.
+ * must still be on that dropdown's list, or the registry refuses the new row that carries it. A list that was not read
+ * rules nothing out.
  */
 export function pickerAccepts(section: IntakeSection, picker: IntakeField, source: IntakeRow, catalogs: IntakeCatalogs): boolean {
   if (!picker.autofill) return true;
@@ -168,16 +167,16 @@ export function pickerAccepts(section: IntakeSection, picker: IntakeField, sourc
 }
 
 /**
- * What a picker offers: the rows of its source section entered in this form, then the ones already on the register,
- * once each, leaving out the rows its filter excludes and the ones holding a value the form no longer lists. Each is
- * named by its identifier, with what the picker copies from it.
+ * What a picker offers: the rows of its source section entered in this form, once each, leaving out the rows its
+ * filter excludes and the ones holding a value the form no longer lists. Each is named by its identifier, with what the
+ * picker copies from it.
  */
-export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: IntakeField, values: IntakeValues, registered: IntakeValues, catalogs: IntakeCatalogs): IntakeChoice[] {
+export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: IntakeField, values: IntakeValues, catalogs: IntakeCatalogs): IntakeChoice[] {
   if (!picker.autofill) return [];
   const { sourceSectionId, matchField, fields } = picker.autofill;
   const source = form.sections.find((s) => s.id === sourceSectionId);
   const seen = new Set<string>();
-  return [...(values[sourceSectionId] ?? []), ...(registered[sourceSectionId] ?? [])].flatMap((row) => {
+  return (values[sourceSectionId] ?? []).flatMap((row) => {
     const key = sourceKey(source, row, matchField);
     if (!key || seen.has(key) || picker.optionFilter.some((c) => conditionHolds(c, row) === false) || !pickerAccepts(section, picker, row, catalogs)) return [];
     seen.add(key);
@@ -190,7 +189,7 @@ export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: 
   });
 }
 
-function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, done: IntakeValues, catalogs: IntakeCatalogs, registered: IntakeValues): IntakeRow {
+function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, done: IntakeValues, catalogs: IntakeCatalogs): IntakeRow {
   const next = { ...row };
   for (const field of section.fields) {
     if (field.defaultToday && isBlank(next[field.name])) next[field.name] = todayIso();
@@ -203,8 +202,7 @@ function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, don
     if (field.autofill) {
       const { matchField, sourceSectionId, fields } = field.autofill;
       const source = form.sections.find((s) => s.id === sourceSectionId);
-      // A row entered in this form wins over one already on the register under the same name.
-      const offered = [...(done[sourceSectionId] ?? []), ...(registered[sourceSectionId] ?? [])];
+      const offered = done[sourceSectionId] ?? [];
       const match = isBlank(next[field.name]) ? undefined : offered.find((r) => sourceKey(source, r, matchField) === next[field.name]);
       for (const [target, from] of Object.entries(fields)) next[target] = match?.[from] ?? "";
     }
@@ -221,18 +219,39 @@ function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, don
  * The values with everything the form works out filled in: today's date where it is the default, an age from its date,
  * the attributes a rule reads, what an animal picker copies, a suggested next date. What the user typed is never
  * replaced, except the columns the form itself owns. Sections are worked through in form order, so a row that copies
- * from an earlier section sees that section's worked-out values. `registered` are rows already on the registers
- * (readSubjectRecords): a picker can name one of them as well as a row of this form.
+ * from an earlier section sees that section's worked-out values.
  */
-export function deriveValues(form: IntakeForm, values: IntakeValues, catalogs: IntakeCatalogs, registered: IntakeValues = {}): IntakeValues {
+export function deriveValues(form: IntakeForm, values: IntakeValues, catalogs: IntakeCatalogs): IntakeValues {
   const done: IntakeValues = { ...values };
-  for (const section of form.sections) done[section.id] = (values[section.id] ?? []).map((row) => deriveRow(form, section, row, done, catalogs, registered));
+  for (const section of form.sections) done[section.id] = (values[section.id] ?? []).map((row) => deriveRow(form, section, row, done, catalogs));
   return done;
 }
 
 /** A new form: one-row sections with their row, list sections empty. */
 export function emptyValues(form: IntakeForm): IntakeValues {
   return Object.fromEntries(form.sections.map((s) => [s.id, s.isList ? [] : [{}]]));
+}
+
+/**
+ * The form's values with what the screen already knows put into the fields still empty: `known` is field name → value
+ * (the signed-in user's name for the surveyor's name). Only the one-row sections are filled; a value already there, from
+ * a draft, is kept.
+ */
+export function fillKnownValues(form: IntakeForm, values: IntakeValues, known: Record<string, string | null | undefined>): IntakeValues {
+  const filled: IntakeValues = { ...values };
+  for (const section of form.sections) {
+    if (section.isList) continue;
+    const row = { ...(values[section.id]?.[0] ?? {}) };
+    let changed = false;
+    for (const field of section.fields) {
+      const value = known[field.name];
+      if (isBlank(value) || !isBlank(row[field.name])) continue;
+      row[field.name] = String(value).trim();
+      changed = true;
+    }
+    if (changed) filled[section.id] = [row];
+  }
+  return filled;
 }
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -273,10 +292,10 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
 
 /**
  * The form's own checks over worked-out values (deriveValues): per row, only the fields that show and can be typed.
- * With `offered`, a picker must hold one of the rows it offers: one it no longer does (removed from the form, or on the
- * register with a value the form has dropped) would be refused by the registry.
+ * With `offered`, a picker must hold one of the rows it offers: one it no longer does (removed from the form, or
+ * holding a value the form has dropped) would be refused by the registry.
  */
-export function validateIntake(form: IntakeForm, values: IntakeValues, only?: string, offered?: { catalogs: IntakeCatalogs; registered: IntakeValues }): IntakeErrors {
+export function validateIntake(form: IntakeForm, values: IntakeValues, only?: string, offered?: { catalogs: IntakeCatalogs }): IntakeErrors {
   const errors: IntakeErrors = {};
   for (const section of form.sections) {
     if (only && section.id !== only) continue;
@@ -286,7 +305,7 @@ export function validateIntake(form: IntakeForm, values: IntakeValues, only?: st
       for (const field of section.fields) {
         if (!field.stored || field.readOnly || !isFieldVisible(field, row)) continue;
         const held = row[field.name];
-        const gone = offered && field.autofill && !isBlank(held) && !pickerChoices(form, section, field, values, offered.registered, offered.catalogs).some((c) => c.value === held);
+        const gone = offered && field.autofill && !isBlank(held) && !pickerChoices(form, section, field, values, offered.catalogs).some((c) => c.value === held);
         const wrong = checkField(field, row) ?? (gone ? `${field.label}: "${held}" cannot be used here any more. Choose another from the list.` : undefined);
         if (wrong) errors[fieldId(section.id, index, field.name)] = wrong;
       }
