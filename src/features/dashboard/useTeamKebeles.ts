@@ -6,7 +6,10 @@ import { kebeleRowsFromTeam, teamWoredas, type TeamKebeleRow } from "./teamKebel
 /** My Teams pages hold at most 500 DAs. */
 const PAGE = 500;
 
-/** Every DA of the user's team (GET /agents/my-team, page by page) and the Woredas the API names for it. */
+/**
+ * Every DA of the user's team (GET /agents/my-team, page by page) and the Woredas the API names for it. `areas` are
+ * Woreda codes only for a "woreda" team (a Supervisor); a DA's "kebele" team names their Kebele there instead.
+ */
 async function fetchWholeTeam(): Promise<{ areas: string[]; agents: ApiAgent[] }> {
   const first = await listMyTeam({ limit: PAGE, start: 0 });
   const agents = [...first.agents];
@@ -15,7 +18,7 @@ async function fetchWholeTeam(): Promise<{ areas: string[]; agents: ApiAgent[] }
     if (next.agents.length === 0) break;
     agents.push(...next.agents);
   }
-  return { areas: first.areas, agents };
+  return { areas: first.team === "woreda" ? first.areas : [], agents };
 }
 
 export interface TeamKebeles {
