@@ -16,6 +16,12 @@ export interface IntakeChoice {
 
 export const isBlank = (value: unknown): boolean => value === undefined || value === null || String(value).trim() === "";
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [String(value)]);
+/**
+ * How a value is compared with the one another list names it by. Master Data spells the same value differently
+ * from list to list (a species is "Goat" in the species list and "GOATS" on a vaccine), so letter case and a
+ * plural "s" do not count.
+ */
+const sameAs = (value: string): string => value.trim().toLowerCase().replace(/s$/, "");
 
 /** Whether a rule's condition holds for a row; undefined for an operator the screen does not know, so the rule is ignored. */
 export function conditionHolds(condition: IntakeCondition, row: IntakeRow): boolean | undefined {
@@ -72,10 +78,10 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
   const by = field.filterBy;
   if (by && !isBlank(row[by.field])) {
     const picked = pickedValue(section, by.field, row, catalogs);
-    const keys = picked ? [picked.id, picked.code] : [row[by.field]];
+    const keys = (picked ? [picked.id, picked.code, picked.name] : [String(row[by.field])]).map(sameAs);
     const attributeOf = (v: CatalogValue) => v.attributes[by.attribute] ?? v.parent;
     if (values.some((v) => !isBlank(attributeOf(v)))) {
-      const narrowed = values.filter((v) => (isBlank(attributeOf(v)) ? by.fallback === "unattributed" : list(attributeOf(v)).some((a) => keys.includes(a))));
+      const narrowed = values.filter((v) => (isBlank(attributeOf(v)) ? by.fallback === "unattributed" : list(attributeOf(v)).some((a) => keys.includes(sameAs(a)))));
       if (narrowed.length) values = narrowed;
     }
   }
