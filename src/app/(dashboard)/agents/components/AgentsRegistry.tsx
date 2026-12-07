@@ -16,7 +16,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, listMyTeam, listWholeTeam, mapWithLimit, ownRowsFirst, useAgentCodeNames, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, lacksRegistryFields, listMyTeam, withRegistryFields, listWholeTeam, mapWithLimit, ownRowsFirst, useAgentCodeNames, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
 import { logFailedRequest } from "@/lib/devLog";
@@ -156,6 +156,12 @@ export function AgentsRegistry() {
         setFacets(next);
         setTeam(nextTeam);
         setBoss(reportsTo);
+        // Rows whose DA Hierarchy node has no Fayda ID / Specialisation / phone get them from the registry record.
+        if (agents.some(lacksRegistryFields)) {
+          void withRegistryFields(agents).then(
+            (filled) => current && setLoaded((prev) => (prev?.key === requestKey ? { ...prev, rows: filled.map(apiAgentToAgent) } : prev)),
+          );
+        }
       })
       .catch((err: unknown) => current && setLoaded({ key: requestKey, rows: [], total: 0, error: describeAgentError(err) }));
     return () => {
@@ -260,7 +266,7 @@ export function AgentsRegistry() {
     setNotice(null);
     setExportError(null);
     try {
-      const team = ownRowsFirst((await listWholeTeam({ search: searchText || undefined, filters: apiFilters })).map(apiAgentToAgent).map(nameAgent), isMe);
+      const team = ownRowsFirst((await withRegistryFields(await listWholeTeam({ search: searchText || undefined, filters: apiFilters }))).map(apiAgentToAgent).map(nameAgent), isMe);
       const exported: ExportRow[] = await mapWithLimit(team, EXPORT_ATTENDANCE_CONCURRENCY, async (a) => {
         const row: ExportRow = { ...a, isMe: isMe(a) };
         if (!showAttendance || !a.user) return row;

@@ -20,7 +20,8 @@ describe("toPortalRole", () => {
     expect(toPortalRole(["Supervisor", "Communications Officer"])).toBe("Supervisor");
   });
 
-  it("falls back to DA when no portal role is held", () => {
-    expect(toPortalRole(["Sales User"])).toBe("DA");
+  it("gives no role, not a default DA, when no portal role is held (DA-544)", () => {
+    expect(toPortalRole(["Sales User"])).toBeNull();
+    expect(toPortalRole([])).toBeNull();
   });
 });

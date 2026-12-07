@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -23,10 +24,11 @@ type Loaded = { reload: number; rows: AppNotification[]; error: string | null };
 
 // Read-only list of broadcasts sent to the signed-in user (GET /da-services/notifications, kind "Broadcast").
 export function ReceivedBroadcasts() {
-  const router = useRouter();
   const hasSession = useAuthStore((s) => !!s.tokens);
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // The broadcast opened from the list, shown in full in a modal (DA-570).
+  const [opened, setOpened] = useState<AppNotification | null>(null);
 
   useEffect(() => {
     if (!hasSession) return;
@@ -44,13 +46,14 @@ export function ReceivedBroadcasts() {
   const error = loaded?.error ?? null;
   const refresh = () => setReload((r) => r + 1);
 
-  // Open the broadcast's target (if any) and mark it read; the badge/count self-corrects if the call fails.
+  // Open the broadcast itself, in full, and mark it read (DA-570). Its href is the general Notifications page, so it is
+  // not followed: that page does not show this broadcast. The badge/count self-corrects if the read call fails.
   const open = (n: AppNotification) => {
     if (!n.read) {
       setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === n.id ? { ...r, read: true } : r)) } : prev));
       markNotificationRead(n.id).catch(() => { });
     }
-    if (n.href) router.push(n.href);
+    setOpened({ ...n, read: true });
   };
 
   const columns: Column<AppNotification>[] = [
@@ -154,6 +157,17 @@ export function ReceivedBroadcasts() {
         emptyTitle="No broadcasts yet"
         emptyHint="Broadcasts sent to you will appear here."
       />
+      {opened && (
+        <Modal
+          isOpen
+          onClose={() => setOpened(null)}
+          title={opened.title}
+          subtitle={`Received ${receivedLabel(opened.at)}${opened.source ? ` · ${opened.source}` : ""}`}
+          footer={<Button variant="brand" onClick={() => setOpened(null)}>Close</Button>}
+        >
+          <p className="whitespace-pre-line text-[14px] leading-relaxed text-ink [overflow-wrap:anywhere]">{opened.body || "No message."}</p>
+        </Modal>
+      )}
     </Card>
   );
 }

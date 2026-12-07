@@ -6,13 +6,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { ApprovalDetail } from "./ApprovalDetail";
 import { ApprovalQueue } from "./ApprovalQueue";
-import { ApprovedModal } from "./ApprovedModal";
 import { ReviewDecisionModal } from "./ReviewDecisionModal";
 import { useApprovals } from "./useApprovals";
 
-// Approvals queue: DA self-initiated profile changes (GET /profile/change-requests?status=Pending; approve sends the
-// change on to the DA Registry, reject and request changes need a reviewer note) and Kebele assignments waiting in the
-// Frappe workflow (GET /approvals; approve / reject with POST /approvals/action or bulk_action, a remark is kept).
+// Approvals queue on the Frappe Workflow APIs only: Kebele assignments waiting on the caller (GET /approvals), each
+// one's details and audit trail (GET /approvals/{reference_doctype}/{reference_name}), approved or rejected with
+// POST /approvals/action or bulk_action (a reject needs a remark, which is kept).
 export function ApprovalsWorkspace() {
   const a = useApprovals();
   const { selected } = a;
@@ -52,7 +51,6 @@ export function ApprovalsWorkspace() {
           canDecide={a.canDecide && !a.deciding}
           onApprove={(ids) => void a.decide(ids, "approve", "")}
           onReject={(ids) => a.openReview(ids)}
-          {...(a.canShowDecided ? { showDecided: a.showDecided, onShowDecidedChange: a.setShowDecided } : {})}
         />
 
         {selected ? (
@@ -69,7 +67,7 @@ export function ApprovalsWorkspace() {
           />
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? (a.showDecided ? "No profile changes or Kebele assignments found." : "No profile changes or Kebele assignments are waiting for your review.") : "Choose a request from the queue to verify its data and audit trail."} />
+            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? "No Kebele assignments are waiting for your review." : "Choose a request from the queue to verify its data and audit trail."} />
           </Card>
         )}
       </div>
@@ -84,7 +82,6 @@ export function ApprovalsWorkspace() {
         allowChanges={a.reviewAllowsChanges}
       />
 
-      <ApprovedModal result={a.approved} onClose={a.closeApproved} />
     </>
   );
 }

@@ -36,7 +36,8 @@ export function ProfileActionStrip({ farmer }: { farmer: Farmer }) {
     disabled?: boolean;
   }[] = [
     { key: "visit", label: "Plan visit", hint: "Schedule a field visit", icon: ICONS.calendar },
-    { key: "services", label: "Services", hint: "Credit & marketplace", icon: ICONS.services, href: `/farmers/${farmer.internalId ?? farmer.id}/services`, disabled: true },
+    // Services opens the farmer's Credit page (the Marketplace tab is removed; New credit application is off there).
+    { key: "services", label: "Services", hint: "Credit applications", icon: ICONS.services, href: `/farmers/${farmer.internalId ?? farmer.id}/services` },
     { key: "grievance", label: "Raise grievance", hint: "Via Grievance Service", icon: ICONS.grievance },
   ];
 
@@ -86,7 +87,7 @@ export function ProfileActionStrip({ farmer }: { farmer: Farmer }) {
             </>
           );
 
-          // Services (Credit & marketplace) is not clickable for now.
+          // An action switched off shows as not clickable ("Coming soon").
           if (a.disabled) {
             return (
               <div key={a.key} aria-disabled="true" title="Coming soon" className={cn("flex cursor-not-allowed items-center gap-3 px-4 py-3 text-left opacity-50", itemBorderClasses)}>

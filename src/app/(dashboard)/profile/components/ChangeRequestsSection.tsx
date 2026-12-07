@@ -7,20 +7,25 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
-import { changedFields, changeRows, describeProfileError, fetchChangeRequest, listChangeRequests, profileFieldLabel, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
+import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, fetchChangeRequest, listChangeRequests, profileFieldLabel, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS: { value: "" | ChangeRequestStatus; label: string }[] = [
   { value: "", label: "All statuses" },
-  { value: "Pending", label: "Pending" },
-  { value: "Approved", label: "Approved" },
-  { value: "Applied", label: "Applied" },
-  { value: "Changes requested", label: "Changes requested" },
-  { value: "Rejected", label: "Rejected" },
-  { value: "Cancelled", label: "Cancelled" },
+  ...CHANGE_REQUEST_STATUSES.map((s) => ({ value: s, label: s })),
 ];
 
-const STATUS_TONE: Record<string, PillTone> = { Pending: "amber", Approved: "green", Applied: "blue", "Changes requested": "amber", Rejected: "red", Cancelled: "slate" };
+const STATUS_TONE: Record<string, PillTone> = {
+  "Pending Supervisor": "amber",
+  "Pending Administrator": "amber",
+  "Sent to registry": "blue",
+  Applied: "green",
+  "Registry failed": "red",
+  "Changes requested": "amber",
+  Rejected: "red",
+  Cancelled: "slate",
+  Closed: "slate",
+};
 const REGISTRY_TONE: Record<string, PillTone> = { Pending: "amber", Approved: "green", Rejected: "red" };
 
 const label = profileFieldLabel;
@@ -158,7 +163,7 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-2.5">
-                    <Pill tone={STATUS_TONE[String(r.status)] ?? "slate"}>{String(r.status)}</Pill>
+                    <Pill tone={STATUS_TONE[String(r.status)] ?? "slate"}>{String(r.status_label || r.status)}</Pill>
                     {r.registry_approval && <Pill tone={REGISTRY_TONE[String(r.registry_approval)] ?? "slate"}>Registry: {String(r.registry_approval)}</Pill>}
                     <div className={cn("flex h-7 w-7 items-center justify-center rounded-lg border border-line-soft bg-surface/50 text-muted transition-transform duration-200", open && "rotate-180 bg-surface text-ink")}>
                       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -235,17 +240,17 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                           <div className="flex h-full flex-col justify-between gap-1.5 rounded-xl border border-line bg-white p-3.5 shadow-2xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Supervisor Review</span>
                             <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
-                              {full.decided_at ? (
+                              {!isPendingChange(full.status) && full.decided_at ? (
                                 <>
                                   <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                                  <span className="truncate" title={String(full.approver)}>
-                                    {String(full.status)} by {text(full.approver).replace(/@iam\.internal$/, "")}
+                                  <span className="truncate" title={String(full.l2_by || full.l1_by || full.approver)}>
+                                    {String(full.status_label || full.status)} by {(full.l2_by_name || full.l1_by_name || text(full.approver)).replace(/@iam\.internal$/, "")}
                                   </span>
                                 </>
                               ) : (
                                 <>
                                   <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                                  <span className="text-amber-800">Waiting for supervisor review</span>
+                                  <span className="text-amber-800">{full.status_label || "Waiting for supervisor review"}</span>
                                 </>
                               )}
                             </div>
@@ -297,8 +302,8 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                           )}
                         </div>
 
-                        {/* Cancel button if Pending */}
-                        {full.status === "Pending" && (
+                        {/* Cancel while it waits for an approval (the backend's can_cancel: only the sender) */}
+                        {(full.can_cancel ?? isPendingChange(full.status)) && (
                           <div className="flex justify-end pt-1">
                             <Button
                               type="button"

@@ -21,8 +21,8 @@ export function ProfileHeader({ farmer }: { farmer: Farmer }) {
             />
             {/* Mobile-only name and status header */}
             <div className="sm:hidden flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Farmer profile
+              <span className="font-mono text-[12px] font-semibold text-muted">
+                {farmer.regId || farmer.id}
               </span>
               <h1 className="text-[17px] font-bold tracking-tight text-ink leading-tight break-words">
                 {farmer.name}
@@ -42,8 +42,11 @@ export function ProfileHeader({ farmer }: { farmer: Farmer }) {
             {/* Desktop / Tablet name and status */}
             <div className="hidden sm:flex flex-wrap items-center gap-3">
               <h1 className="text-[20px] font-semibold tracking-tight text-ink sm:text-[22px]">
-                Farmer profile - {farmer.name}
+                {farmer.name}
               </h1>
+              <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[12.5px] font-semibold text-slate-600">
+                {farmer.regId || farmer.id}
+              </span>
               <Pill tone={activity === "Active" ? "green" : "slate"}>
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 2l7 3v6c0 5-3.4 9.3-7 11-3.6-1.7-7-6-7-11V5l7-3zm-1 13.2l5-5-1.4-1.4-3.6 3.6-1.6-1.6L8 12.2l3 3z" />

@@ -19,10 +19,11 @@ describe("navForRole", () => {
   });
 
   it("keeps admin-only pages away from every other role", () => {
-    for (const role of ROLES.filter((r) => r !== "Admin")) {
-      expect(hrefsFor(role)).not.toContain("/admin/users");
-      expect(hrefsFor(role)).not.toContain("/approvals");
-    }
+    for (const role of ROLES.filter((r) => r !== "Admin")) expect(hrefsFor(role)).not.toContain("/admin/users");
+  });
+
+  it("gives Approvals to the two approval levels only: Supervisor (level 1) and Admin (level 2)", () => {
+    for (const role of ROLES) expect(hrefsFor(role).includes("/approvals")).toBe(role === "Supervisor" || role === "Admin");
   });
 
   it("gives the DA no officer-only areas", () => {

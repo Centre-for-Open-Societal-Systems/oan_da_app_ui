@@ -59,6 +59,8 @@ export interface ApiGathering {
   status: string;
   /** "2026-11-20T09:00:00", server local time. */
   scheduled_at: string;
+  /** The portal User the gathering is planned for (its DA); a DA's planner shows only their own. */
+  user?: string | null;
   da_id?: string | null;
   kebele?: string | null;
   visit_type: "Gathering";

@@ -5,6 +5,7 @@ export * from "./approvals";
 export * from "./data";
 export * from "./team";
 export * from "./myTeam";
+export * from "./registryFields";
 export * from "./useReportsTo";
 export * from "./types";
 export * from "./codeNames";

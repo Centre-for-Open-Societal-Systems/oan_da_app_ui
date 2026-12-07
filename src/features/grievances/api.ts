@@ -183,7 +183,8 @@ export function toApiGrievance(row: unknown): ApiGrievance {
     category: text(r.category, r.service_category) ?? "",
     subject: text(r.subject, r.grievance_type_name, r.description, r.grievance_type) ?? "",
     complainant_name: text(r.complainant_name, r.submitter_name, rawObj(r.submitter).name) ?? undefined,
-    created_at: text(r.created_at, r.creation),
+    // The date shown as "Submitted on": the service's submitted_on, else when the row was created.
+    created_at: text(r.submitted_on, r.created_at, r.creation),
     updated_at: text(r.updated_at, r.modified),
     location: text(r.location, r.administrative_unit, place.kebele, place.woreda),
     farmer_id: text(r.farmer_id, rawObj(r.submitter).farmer_id),
@@ -262,7 +263,7 @@ export function toApiGrievanceDetail(detail: unknown): ApiGrievanceDetail {
     resolved_at: text(r.resolved_at),
     sla_due_date: text(r.sla_due_date, sla.sla_due_date),
     sla_consumed_percent: numberOf(r.sla_consumed_percent) ?? numberOf(sla.sla_consumed_percent),
-    created_at: text(r.created_at, r.creation) ?? timeline[0]?.timestamp ?? null,
+    created_at: text(r.submitted_on, r.created_at, r.creation) ?? timeline[0]?.timestamp ?? null,
     updated_at: text(r.updated_at, r.modified),
     timeline,
   };
@@ -455,7 +456,16 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
   const dueOn = detail?.sla_due_date ? formatGrievanceTime(detail.sla_due_date) : "—";
   return {
     grievance: detail
-      ? { ...grievance, status: detail.status || grievance.status, category: detail.category || grievance.category, type: detail.subcategory ?? grievance.type, region: detail.region ?? grievance.region, woreda: detail.woreda ?? grievance.woreda }
+      ? {
+          ...grievance,
+          status: detail.status || grievance.status,
+          category: detail.category || grievance.category,
+          type: detail.subcategory ?? grievance.type,
+          region: detail.region ?? grievance.region,
+          woreda: detail.woreda ?? grievance.woreda,
+          // "Submitted on" from the case itself (its submitted_on), else the list row's.
+          submittedAt: createdAt ? formatGrievanceTime(createdAt) : grievance.submittedAt,
+        }
       : grievance,
     thread,
     submitter: {

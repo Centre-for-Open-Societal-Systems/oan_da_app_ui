@@ -242,9 +242,10 @@ export function KnowledgeHub() {
           )}
           </div>
 
-          {/* Responsive search & action toolbar */}
-          <div className="flex flex-col gap-2.5 p-3.5 sm:p-4 sm:flex-row sm:items-center sm:justify-between border-b border-line">
-            <div className="w-full sm:w-[260px] md:w-[300px] lg:w-[340px] shrink-0">
+          {/* Responsive search & action toolbar: search and actions share a row from lg up; below that the actions get their
+              own row and wrap, so Create Category and Create stay whole on a narrow window (DA-555). */}
+          <div className="flex flex-col gap-2.5 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between border-b border-line">
+            <div className="w-full lg:w-[300px] xl:w-[340px] lg:shrink-0">
               <SearchInput
                 value={query}
                 onChange={setQuery}
@@ -253,7 +254,7 @@ export function KnowledgeHub() {
               />
             </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5 lg:justify-end">
               {/* View Mode Toggle: Grid (Cards) or Table */}
               <div className="inline-flex h-9 items-center rounded-lg border border-line bg-surface/70 p-0.5 shrink-0">
                 <button

@@ -17,6 +17,7 @@ import { listAgents, type ApiAgent } from "@/features/agents";
 import {
   DEFAULT_TARGET_FARMERS,
   QUESTION_MAX_LENGTH,
+  TEMPLATE_NAME_MAX_LENGTH,
   QUESTION_TYPES,
   SURVEY_LANGUAGES,
   questionTypesFor,
@@ -208,8 +209,10 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
 
         {/* Template Basic Info */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField label="Template name" htmlFor="tpl-name" required hint="At least 3 characters." hintTone={(showErrors || draft.name.trim().length > 0) && draft.name.trim().length < 3 ? "error" : "muted"}>
-            <Input id="tpl-name" className="h-10 sm:h-10.5 rounded-xl" value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Meher input satisfaction" />
+          <FormField label="Template name" htmlFor="tpl-name" required
+            hint={`3 to ${TEMPLATE_NAME_MAX_LENGTH} characters · ${draft.name.length} / ${TEMPLATE_NAME_MAX_LENGTH}`}
+            hintTone={((showErrors || draft.name.trim().length > 0) && draft.name.trim().length < 3) || draft.name.trim().length > TEMPLATE_NAME_MAX_LENGTH ? "error" : "muted"}>
+            <Input id="tpl-name" className="h-10 sm:h-10.5 rounded-xl" value={draft.name} maxLength={TEMPLATE_NAME_MAX_LENGTH} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Meher input satisfaction" />
           </FormField>
           <FormField label="Survey type" htmlFor="tpl-type" required hint={editing ? "Can't be changed after publishing." : undefined}>
             <Select id="tpl-type" className="h-10 sm:h-10.5 rounded-xl font-medium" value={draft.type} disabled={editing} onChange={(e) => patch({ type: e.target.value as TemplateInput["type"] })}>

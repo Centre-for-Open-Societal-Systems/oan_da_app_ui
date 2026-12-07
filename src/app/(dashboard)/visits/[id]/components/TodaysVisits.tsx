@@ -15,7 +15,7 @@ import { VisitLocationsButton } from "./VisitLocationsButton";
 
 interface TodaysVisitsProps {
   daId?: string;
-  /** Only this user's visits (a DA's own), by any of their login ids; a visit with no user stays. */
+  /** Only this user's visits and gatherings (a DA's own), by any of their login ids; one with no user stays. */
   onlyUsers?: readonly string[];
   reload: number;
   canAct: (visit: VisitRecord) => boolean;
@@ -29,7 +29,8 @@ interface TodaysVisitsProps {
 export function TodaysVisits({ daId, onlyUsers, reload, canAct, canStart, onStart, onLogOutcome, gatherings }: TodaysVisitsProps) {
   const { items: read, error, loading: visitsLoading } = usePlannerVisits({ date: todayIso, da_id: daId }, reload);
   const items = onlyUsers ? read.filter((v) => isOwnVisit(v.user, onlyUsers)) : read;
-  const { items: gatheringRows, error: gatheringsError, loading: gatheringsLoading } = usePlannerGatherings({ date: todayIso, da_id: daId }, reload);
+  const { items: gatheringRead, error: gatheringsError, loading: gatheringsLoading } = usePlannerGatherings({ date: todayIso, da_id: daId }, reload);
+  const gatheringRows = onlyUsers ? gatheringRead.filter((g) => isOwnVisit(g.user, onlyUsers)) : gatheringRead;
   const loading = visitsLoading || gatheringsLoading;
   const today = items.filter(isOnPlanner);
   // Visits and gatherings in time order; Start / Log outcome stay with the visits.
