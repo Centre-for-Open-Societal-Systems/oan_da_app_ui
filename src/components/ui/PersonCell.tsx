@@ -13,15 +13,17 @@ interface PersonCellProps {
   badge?: ReactNode;
   /** Truncate the name and subtitle to the column width instead of keeping them on one full line. */
   truncate?: boolean;
+  /** Leave out the avatar circle (e.g. a list with no photos, where it would only repeat the first letter). */
+  hideAvatar?: boolean;
   className?: string;
 }
 
 // A table's person column: avatar, the name, and an ID underneath (as on My Farmers).
-export function PersonCell({ name, avatar, subtitle, renderName, badge, truncate = false, className }: PersonCellProps) {
+export function PersonCell({ name, avatar, subtitle, renderName, badge, truncate = false, hideAvatar = false, className }: PersonCellProps) {
   const text = truncate ? "truncate" : "whitespace-nowrap";
   return (
     <div className={cn("flex items-center gap-2.5", truncate && "min-w-0", className)}>
-      <Avatar name={name} avatar={avatar} />
+      {!hideAvatar && <Avatar name={name} avatar={avatar} />}
       <div className={cn("leading-tight", truncate && "min-w-0")}>
         <span className={cn("flex items-center gap-2 text-[13.5px] sm:text-[14px] font-semibold text-ink", text)}>
           <span className={cn(truncate && "truncate")} title={truncate ? name : undefined}>

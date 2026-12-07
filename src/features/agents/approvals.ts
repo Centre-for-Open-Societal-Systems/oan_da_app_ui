@@ -59,11 +59,10 @@ export interface ApprovalRequest {
   allowedDecisions?: string[];
 }
 
-export type ApprovalTab = "all" | "onboarding" | "profile" | "assignment";
+export type ApprovalTab = "all" | "profile" | "assignment";
 
 export const APPROVAL_TABS: { key: ApprovalTab; label: string; kinds: ApprovalKind[] | null }[] = [
   { key: "all", label: "All", kinds: null },
-  { key: "onboarding", label: "Onboarding changes", kinds: ["Onboarding"] },
   { key: "profile", label: "Profile changes", kinds: ["Profile change", "Specialization"] },
   { key: "assignment", label: "Assignments", kinds: ["Assignment"] },
 ];
