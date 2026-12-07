@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
+import { PersonCell } from "@/components/ui/PersonCell";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { LAZY_SEARCH_DEBOUNCE_MS } from "@/components/ui/useLazyOptions";
@@ -21,7 +24,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, type Farmer } from "@/features/farmers";
+import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
   describeAddResult,
@@ -141,6 +144,7 @@ function useUserNames(): Map<string, string> {
 }
 
 export function BeneficiariesWorkspace() {
+  const router = useRouter();
   const [filters, setFilters] = useState<BeneficiaryFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -270,6 +274,8 @@ export function BeneficiariesWorkspace() {
   const pageKebeles = useMemo(() => [...new Set((links?.data ?? []).map((b) => b.kebele).filter(Boolean))].sort().join("|"), [links]);
   const [farmerNames, setFarmerNames] = useState<Record<string, string>>({});
   const [namedKebeles, setNamedKebeles] = useState<ReadonlySet<string>>(() => new Set());
+  /** Kebeles whose list was asked for at least once, whether it answered or failed. */
+  const [triedKebeles, setTriedKebeles] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     const todo = pageKebeles ? pageKebeles.split("|").filter((k) => !namedKebeles.has(k)) : [];
     if (todo.length === 0) return;
@@ -286,6 +292,7 @@ export function BeneficiariesWorkspace() {
         }
       }
       setFarmerNames((prev) => ({ ...prev, ...found }));
+      setTriedKebeles((prev) => new Set([...prev, ...todo]));
       // A Kebele that failed is asked again with the next page.
       setNamedKebeles((prev) => new Set([...prev, ...todo.filter((_, i) => results[i].status === "fulfilled")]));
     });
@@ -293,15 +300,24 @@ export function BeneficiariesWorkspace() {
       current = false;
     };
   }, [pageKebeles, namedKebeles]);
+  // A farmer the Kebele lists did not name (e.g. outside the caller's farmer list, or past its first 1000 rows) is looked
+  // up by Farmer-ID instead, once every Kebele on the page has been asked for (a Kebele list the caller may not read
+  // fails, and must not hold the lookup back).
+  const kebelesNamed = !!pageKebeles && pageKebeles.split("|").every((k) => triedKebeles.has(k));
+  const unnamedIds = useMemo(
+    () => (kebelesNamed ? [...new Set((links?.data ?? []).map((b) => b.farmer_id).filter((id) => id && !farmerNames[id]))] : []),
+    [kebelesNamed, links, farmerNames],
+  );
+  const lookedUpNames = useFarmerNames(unnamedIds);
   const areaNames = useAreaNames((links?.data ?? []).flatMap((b) => [b.kebele, b.woreda]));
-  const nameOf = (id: string) => farmerNames[id] || id;
+  const nameOf = (id: string) => farmerNames[id] || lookedUpNames[id] || id;
 
   const rows = useMemo<Row[]>(() => {
     return (links?.data ?? []).map((b) => {
       return {
         id: b.name,
         farmerId: b.farmer_id,
-        name: farmerNames[b.farmer_id] || b.farmer_id,
+        name: farmerNames[b.farmer_id] || lookedUpNames[b.farmer_id] || b.farmer_id,
         kebele: areaNames[b.kebele] ?? b.kebele,
         kebeleCode: b.kebele,
         woredaCode: b.woreda,
@@ -312,7 +328,7 @@ export function BeneficiariesWorkspace() {
         assignedById: b.user,
       };
     });
-  }, [links, farmerNames, areaNames, userNames]);
+  }, [links, farmerNames, lookedUpNames, areaNames, userNames]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
   const applyFilters = (next: BeneficiaryFilters | ((prev: BeneficiaryFilters) => BeneficiaryFilters)) => {
@@ -408,31 +424,68 @@ export function BeneficiariesWorkspace() {
     if (result.added.length) setReload((n) => n + 1);
   };
 
+  // Same look as the My Teams table: S. No., the person (avatar, name, ID underneath), the Kebele with its Woreda
+  // underneath, then the details, and a row menu.
+  const farmerHref = (b: Row) => `/farmers/${encodeURIComponent(b.farmerId)}`;
   const columns: Column<Row>[] = [
-    { key: "sno", header: "S.No.", align: "center", className: "w-16 whitespace-nowrap", cell: (b) => (page - 1) * pageSize + visible.indexOf(b) + 1 },
+    {
+      key: "sno",
+      header: "S. No.",
+      align: "center",
+      className: "w-12 sm:w-14 px-2 sm:px-3 text-center whitespace-nowrap",
+      cell: (b) => <span className="text-[13px] font-medium text-slate-500">{(page - 1) * pageSize + visible.indexOf(b) + 1}</span>,
+    },
     {
       key: "name",
       header: <FilterDropdown label="Farmer" allLabel="All farmers" options={farmerOptions} selected={filters.farmer} onApply={setFilter("farmer")} />,
+      className: "whitespace-nowrap px-2.5 sm:px-3.5",
       cell: (b) => (
-        <Link href={`/farmers/${encodeURIComponent(b.farmerId)}`} className="flex items-center gap-2.5 text-ink hover:text-brand-green font-medium">
-          <FarmerAvatar name={b.name} avatar={b.avatar} />
-          <span className="whitespace-nowrap">{b.name}</span>
-        </Link>
+        <PersonCell
+          name={b.name}
+          hideAvatar
+          subtitle={b.farmerId}
+          renderName={(name) => (
+            <Link href={farmerHref(b)} className="hover:text-brand-green" onClick={(e) => e.stopPropagation()}>
+              {name}
+            </Link>
+          )}
+        />
       ),
     },
-    { key: "kebele", header: <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />, cell: (b) => <span className="whitespace-nowrap">{b.kebele}</span> },
-    { key: "woreda", header: "Woreda", cell: (b) => <span className="whitespace-nowrap">{b.woreda}</span> },
+    {
+      key: "kebele",
+      header: <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />,
+      className: "px-2.5 sm:px-3.5 whitespace-nowrap",
+      cell: (b) => (
+        <span className="whitespace-nowrap text-[13px] font-medium text-ink leading-tight">
+          {b.kebele}
+          <span className="block text-[11.5px] font-normal text-muted">{b.woreda}</span>
+        </span>
+      ),
+    },
     {
       key: "segment",
       align: "center",
       header: <FilterDropdown label="Packages" allLabel="All packages" options={segmentOptions} selected={filters.segment} onApply={setFilter("segment")} />,
+      className: "px-2 sm:px-3 text-center whitespace-nowrap",
       cell: (b) => {
         const index = segmentList.findIndex((s) => s.name === b.segment);
         return <Pill tone={index < 0 ? "slate" : segmentLook(index).tone} className="font-semibold">{titleOf(b.segment)}</Pill>;
       },
     },
-    { key: "linked", header: "Linked", align: "center", cell: (b) => <span className="whitespace-nowrap">{b.linkedAt}</span> },
-    { key: "assignedBy", header: "Assigned by", cell: (b) => <span title={b.assignedById} className="whitespace-nowrap text-[13px] text-muted">{b.assignedBy}</span> },
+    { key: "linked", header: "Linked", align: "center", className: "px-2 sm:px-3 text-center whitespace-nowrap", cell: (b) => <span className="text-[13px] text-slate-700">{b.linkedAt}</span> },
+    { key: "assignedBy", header: "Assigned by", className: "px-2.5 sm:px-3.5 whitespace-nowrap", cell: (b) => <span title={b.assignedById} className="text-[13px] text-slate-700">{b.assignedBy}</span> },
+    {
+      key: "actions",
+      header: "Action",
+      align: "center",
+      className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
+      cell: (b) => (
+        <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+          <RowMenu openOnHover label={`Actions for ${b.name}`} items={[{ label: "View", icon: MENU_ICONS.view, href: farmerHref(b) }]} />
+        </div>
+      ),
+    },
   ];
 
   const loadError = links?.error ?? null;
@@ -556,24 +609,25 @@ export function BeneficiariesWorkspace() {
       {notice && <Banner tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.text}</Banner>}
 
       <Card className="overflow-hidden p-0 shadow-card">
-        <div className="flex flex-col gap-3.5 px-4 py-3.5 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[16px] sm:text-[17px] font-semibold text-ink">{singleSegment ? titleOf(singleSegment) : "All Model Farmers"}</h2>
-              {singleSegment && (
-                <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-brand-green border border-brand-green/20">
-                  Filtered
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-[12px] sm:text-[13px] text-muted">Farmers linked to the active packages in your area</p>
+        {/* Toolbar, as on My Teams: the title with the count beside it, then search and filters. */}
+        <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{singleSegment ? titleOf(singleSegment) : "All Model Farmers"}</h2>
+            {singleSegment && (
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-brand-green border border-brand-green/20">
+                Filtered
+              </span>
+            )}
+            {links && !linksLoading && !loadError && (
+              <span className="text-[12.5px] sm:text-[13px] text-muted">{links.total.toLocaleString()} in your area</span>
+            )}
           </div>
           <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
               value={query}
               onChange={setQuery}
               placeholder={SEARCH_PLACEHOLDER}
-              className="flex-1 min-w-0 md:w-[240px] lg:w-[280px]"
+              className="flex-1 min-w-0 md:w-[260px] lg:w-[280px]"
             />
             <AdvancedFiltersButton
               activeCount={activeFilterCount}
@@ -590,9 +644,10 @@ export function BeneficiariesWorkspace() {
             columns={columns}
             rows={linksLoading ? [] : visible}
             rowKey={(b) => b.id}
-            minWidth="760px"
+            minWidth="min-w-[980px] xl:min-w-full"
             paginate={false}
             state={linksLoading ? "loading" : "ready"}
+            onRowClick={(b) => router.push(farmerHref(b))}
             emptyTitle={!links ? "Loading Model Farmers…" : activeFilterCount === 0 && !query.trim() ? "No Model Farmers yet" : "No Model Farmers match the selected filters"}
             emptyHint={!links ? undefined : activeFilterCount === 0 && !query.trim() ? "Use Add Model Farmer to link farmers to a package." : "Clear a filter or try a different search (the search looks at this page)."}
           />
