@@ -2,7 +2,6 @@
 
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { Dropdown, type DropdownOption } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { cn } from "@/lib/utils";
 import { APPROVAL_TABS, type ApprovalRequest, type ApprovalTab } from "@/features/agents";
@@ -11,10 +10,6 @@ import { ApprovalQueueItem } from "./ApprovalQueueItem";
 interface ApprovalQueueProps {
   tab: ApprovalTab;
   onTabChange: (tab: ApprovalTab) => void;
-  woreda: string;
-  onWoredaChange: (woreda: string) => void;
-  /** The Woredas present in the queue (area-master code → name). */
-  woredas: DropdownOption[];
   list: ApprovalRequest[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
@@ -34,9 +29,6 @@ interface ApprovalQueueProps {
 export function ApprovalQueue({
   tab,
   onTabChange,
-  woreda,
-  onWoredaChange,
-  woredas,
   list,
   selectedId,
   onSelect,
@@ -102,25 +94,8 @@ export function ApprovalQueue({
         })}
       </div>
 
-      <div className="flex flex-col gap-2.5 px-3 py-3">
-        <Dropdown
-          value={woreda}
-          onChange={onWoredaChange}
-          options={[{ value: "", label: "All Woredas" }, ...woredas]}
-          className="[&>button]:h-10"
-          renderValue={(o) => (
-            <span className="flex items-center gap-2 text-[13px] text-ink">
-              <svg className="h-4 w-4 shrink-0 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0z" /><circle cx="12" cy="10" r="3" />
-              </svg>
-              Woreda: {o.label}
-            </span>
-          )}
-        />
-      </div>
-
       {list.length === 0 ? (
-        <EmptyState title="Queue is clear" hint="No requests match this tab and Woreda." />
+        <EmptyState title="Queue is clear" hint="No requests match this tab." />
       ) : (
         <ul className="divide-y divide-line border-t border-line">
           {list.map((r) => (

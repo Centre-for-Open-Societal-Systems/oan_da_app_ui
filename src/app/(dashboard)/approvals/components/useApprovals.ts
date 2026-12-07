@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { DropdownOption } from "@/components/ui/Dropdown";
 import { APPROVAL_TABS, type ApprovalTab } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
+import { decideChangeRequest, describeProfileError, fetchAgent, listChangeRequests, PENDING_CHANGE_STATUSES, type ChangeRequest } from "@/features/profile";
 import {
   applyWorkflowAction,
   applyWorkflowBulk,
@@ -13,123 +13,168 @@ import {
 } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { describeDecisionError, historyTrail, isOpen, MIN_NOTE, toAssignmentApproval, type Decision, type Outcome } from "./approvals";
+import {
+  allowsChanges,
+  approvalResult,
+  DECISION_API,
+  describeDecisionError,
+  historyTrail,
+  isOpen,
+  MIN_NOTE,
+  outcomeFor,
+  toApprovalRequest,
+  toAssignmentApproval,
+  type ApprovalResult,
+  type Decision,
+  type Outcome,
+} from "./approvals";
 
-/** Why the approvals inbox could not be read. */
+/** Why the Kebele assignment approvals could not be read. */
 const describeInboxError = (err: unknown) =>
   err instanceof ApiError && err.status === 403
     ? "You cannot see the Kebele assignment approvals."
     : `Kebele assignment approvals could not be loaded: ${describeDecisionError(err)}`;
 
-/** Shown when the server has no approvals routes yet (404): nothing can wait for approval there. */
-const INBOX_NOT_DEPLOYED = "Kebele assignment approvals are not available on this server yet.";
-
 type DetailEntry = { detail: WorkflowDocumentDetail | null; error: string | null };
 
-// Queue, selection and review-dialog state for the approvals workspace, on the Frappe Workflow APIs only (Postman
-// postman/Workflow):
-// - GET /approvals?reference_doctype=DA Kebele Assignment: the queue, the pending (Open) Workflow Actions waiting on the caller.
-// - GET /approvals/{reference_doctype}/{reference_name}: the selected request's details (its `document`: DA, Kebele,
-//   Woreda, effective date, geofence) and its audit trail (`history`: each state change and remark, oldest first).
-// - POST /approvals/action and /approvals/bulk_action: approve / reject, with a remark.
+// Queue, selection and review-dialog state for the approvals workspace. Two sources:
+// - DA profile changes, approved twice: a DA's request waits for a Supervisor of the DA's Woreda (level 1), then for an
+//   OAN Administrator (level 2), whose approval sends the change to the DA Registry. Listed with
+//   GET /profile/change-requests?status=Pending Supervisor,Pending Administrator (the backend lists what is in the
+//   caller's scope and says on each row whether the caller may decide it now: can_decide), decided with
+//   POST /profile/change-requests/{id}/decide (Approve / Reject / Request changes). Their trail is the request's own
+//   level 1 / level 2 record.
+// - Kebele assignments, on the Frappe Workflow APIs (Postman postman/Workflow): the queue from GET /approvals, the
+//   selected one's details and audit trail from GET /approvals/{reference_doctype}/{reference_name}, decided with
+//   POST /approvals/action or /approvals/bulk_action (approve / reject).
 // After a decision the row shows its new status until reload.
 export function useApprovals() {
   const role = useAuthStore((s) => s.role);
   /** The backend lets only a Supervisor of the DA's Woreda or an Admin decide; an Executive reads only. */
   const canDecide = role === "Supervisor" || role === "Admin";
 
-  /** The Workflow Actions in the queue: one per document. */
-  const [actions, setActions] = useState<WorkflowAction[] | null>(null);
+  /** Profile change requests waiting at either level. */
+  const [rows, setRows] = useState<ChangeRequest[] | null>(null);
+  /** The Kebele assignment Workflow Actions in the queue: one per document. */
+  const [actions, setActions] = useState<WorkflowAction[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  /** A note about the queue that does not stop the page (e.g. the routes are not deployed). */
+  /** Why one source could not be read, when the other one could. */
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  /** Decisions taken this session, by document name. */
+  const [agentNames, setAgentNames] = useState<Record<string, string>>({});
+  /** Kebele assignment decisions taken this session, by document name. */
   const [decided, setDecided] = useState<Record<string, "Approved" | "Rejected">>({});
-  /** GET /approvals/{doctype}/{name} answers, by document name; read again after a decision on it. */
+  /** GET /approvals/{doctype}/{name} answers for Kebele assignments, by document name. */
   const [details, setDetails] = useState<Record<string, DetailEntry>>({});
 
   const [tab, setTab] = useState<ApprovalTab>("all");
-  const [woreda, setWoreda] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
-  /** Ids awaiting a reject decision in the review dialog. */
+  /** Ids awaiting a reject / request-changes decision in the review dialog. */
   const [reviewIds, setReviewIds] = useState<string[] | null>(null);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState(false);
+  /** What the last profile approval reached: drives the result dialog. */
+  const [approved, setApproved] = useState<ApprovalResult | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [deciding, setDeciding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE] }).then(
-      ({ items }) => {
-        if (cancelled) return;
-        // The Open actions only (the pending requests), one row per document.
-        const byDoc = new Map<string, WorkflowAction>();
-        for (const a of items) if (a.status === "Open" && !byDoc.has(a.reference_name)) byDoc.set(a.reference_name, a);
-        setActions([...byDoc.values()]);
-        setDecided({});
-        setDetails({});
-        setSourceError(null);
-        setLoadError(null);
-      },
-      (err: unknown) => {
-        if (cancelled) return;
-        // No approvals routes on the server (404), or an Executive with no Workflow Action access (403): an empty queue
-        // with a note, not a failed page.
-        const quiet = err instanceof ApiError && (err.status === 404 || (role === "Executive" && err.status === 403));
-        if (quiet) {
-          setActions([]);
-          setSourceError(err.status === 404 ? INBOX_NOT_DEPLOYED : null);
-          setLoadError(null);
-        } else {
-          setLoadError(describeInboxError(err));
-        }
-      },
-    );
+    const readInbox = async () => {
+      const { items } = await listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE] });
+      // The Open actions only (the pending requests), one row per document.
+      const byDoc = new Map<string, WorkflowAction>();
+      for (const a of items) if (a.status === "Open" && !byDoc.has(a.reference_name)) byDoc.set(a.reference_name, a);
+      return [...byDoc.values()];
+    };
+    Promise.allSettled([listChangeRequests({ status: PENDING_CHANGE_STATUSES, limit: 200 }), readInbox()]).then(([profile, workflow]) => {
+      if (cancelled) return;
+      if (profile.status === "rejected" && workflow.status === "rejected") {
+        setLoadError(describeProfileError(profile.reason));
+        return;
+      }
+      setRows(profile.status === "fulfilled" ? profile.value.items : []);
+      setActions(workflow.status === "fulfilled" ? workflow.value : []);
+      setDecided({});
+      setDetails({});
+      // No approvals routes on the server (404: a Kebele assignment is Effective at once there, so none waits), or an
+      // Executive with no Workflow Action access (403): nothing to report.
+      const inboxQuiet =
+        workflow.status === "rejected" &&
+        workflow.reason instanceof ApiError &&
+        (workflow.reason.status === 404 || (role === "Executive" && workflow.reason.status === 403));
+      setSourceError(
+        profile.status === "rejected"
+          ? `Profile changes could not be loaded: ${describeProfileError(profile.reason)}`
+          : workflow.status === "rejected" && !inboxQuiet
+            ? describeInboxError(workflow.reason)
+            : null,
+      );
+      setLoadError(null);
+    });
     return () => {
       cancelled = true;
     };
   }, [attempt, role]);
 
-  // Woreda and Kebele names from the geo Master Data, for the documents read so far.
+  // Woreda and Kebele names from the geo Master Data: the profile requests' Woredas and the assignment documents read so far.
   const docs = useMemo(() => Object.fromEntries(Object.entries(details).flatMap(([id, d]) => (d.detail ? [[id, d.detail.document]] : []))), [details]);
-  const areaNames = useAreaNames(Object.values(docs).flatMap((d) => [d.woreda, d.kebele].filter((c): c is string => typeof c === "string")));
-  const requests = useMemo(
-    () =>
-      (actions ?? []).map((a) => {
-        const req = toAssignmentApproval(a, docs[a.reference_name], areaNames);
-        const done = decided[a.reference_name];
-        return done ? { ...req, status: done, trail: [...req.trail.slice(0, -1), { label: done, detail: "Decided here", at: "Now", current: true }] } : req;
-      }),
-    [actions, docs, decided, areaNames],
-  );
+  const areaNames = useAreaNames([
+    ...(rows ?? []).map((r) => r.woreda),
+    ...Object.values(docs).flatMap((d) => [d.woreda, d.kebele].filter((c): c is string => typeof c === "string")),
+  ]);
+  const requests = useMemo(() => {
+    const profile = (rows ?? []).map((r) => toApprovalRequest(r, areaNames, agentNames));
+    const assignments = actions.map((a) => {
+      const req = toAssignmentApproval(a, docs[a.reference_name], areaNames);
+      const done = decided[a.reference_name];
+      return done ? { ...req, status: done, trail: [...req.trail.slice(0, -1), { label: done, detail: "Decided here", at: "Now", current: true }] } : req;
+    });
+    return [...profile, ...assignments];
+  }, [rows, actions, docs, decided, areaNames, agentNames]);
 
   const kinds = APPROVAL_TABS.find((t) => t.key === tab)?.kinds ?? null;
-  const list = requests.filter((r) => (!kinds || kinds.includes(r.kind)) && (!woreda || r.woredaCode === woreda));
+  const list = requests.filter((r) => !kinds || kinds.includes(r.kind));
   const selected = requests.find((r) => r.id === selectedId) ?? list[0] ?? null;
+  const selectedIsWorkflow = selected?.source === "workflow";
 
-  // The selected request's document and audit trail: GET /approvals/{reference_doctype}/{reference_name}.
-  const selectedDoctype = selected?.doctype ?? KEBELE_ASSIGNMENT_DOCTYPE;
-  const selectedName = selected?.id ?? "";
-  const selectedEntry = selectedName ? details[selectedName] : undefined;
+  // The DA's name for the selected profile request: the row's da_name, else the registry (GET /agents/{da_id}), once per DA.
+  const selectedRow = selectedIsWorkflow ? undefined : (rows ?? []).find((r) => r.name === selected?.id);
+  const selectedDaId = selectedIsWorkflow || selectedRow?.da_name ? undefined : selected?.daId;
+  const knownName = selectedDaId ? agentNames[selectedDaId] : undefined;
   useEffect(() => {
-    if (!selectedName || selectedEntry) return;
+    if (!selectedDaId || knownName !== undefined) return;
     let cancelled = false;
-    fetchWorkflowDocument({ reference_doctype: selectedDoctype, reference_name: selectedName }).then(
-      (detail) => !cancelled && setDetails((prev) => ({ ...prev, [selectedName]: { detail, error: null } })),
-      (err: unknown) => !cancelled && setDetails((prev) => ({ ...prev, [selectedName]: { detail: null, error: describeDecisionError(err) } })),
+    fetchAgent(selectedDaId)
+      .then((a) => !cancelled && setAgentNames((n) => ({ ...n, [selectedDaId]: String(a.full_name ?? selectedDaId) })))
+      .catch(() => !cancelled && setAgentNames((n) => ({ ...n, [selectedDaId]: selectedDaId })));
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDaId, knownName]);
+
+  // A selected Kebele assignment's document and audit trail: GET /approvals/{reference_doctype}/{reference_name}, once.
+  const detailName = selectedIsWorkflow ? selected.id : "";
+  const detailDoctype = selected?.doctype ?? KEBELE_ASSIGNMENT_DOCTYPE;
+  const selectedEntry = detailName ? details[detailName] : undefined;
+  useEffect(() => {
+    if (!detailName || selectedEntry) return;
+    let cancelled = false;
+    fetchWorkflowDocument({ reference_doctype: detailDoctype, reference_name: detailName }).then(
+      (detail) => !cancelled && setDetails((prev) => ({ ...prev, [detailName]: { detail, error: null } })),
+      (err: unknown) => !cancelled && setDetails((prev) => ({ ...prev, [detailName]: { detail: null, error: describeDecisionError(err) } })),
     );
     return () => {
       cancelled = true;
     };
-  }, [selectedDoctype, selectedName, selectedEntry]);
-  // The audit trail is read once per request. A decision taken here is added at its end, without reading it again.
+  }, [detailDoctype, detailName, selectedEntry]);
+  // A Kebele assignment's trail is its workflow history, with a decision taken here added at its end; a profile change's
+  // trail is its own level 1 / level 2 record.
   const selectedDecision = selected ? decided[selected.id] : undefined;
-  const historySteps = selected && selectedEntry?.detail ? historyTrail(selected, selectedEntry.detail) : null;
+  const historySteps = selectedIsWorkflow && selectedEntry?.detail ? historyTrail(selected, selectedEntry.detail) : null;
   const selectedTrail = !selected
     ? []
     : historySteps
@@ -137,8 +182,6 @@ export function useApprovals() {
         ? [...historySteps.map((s) => ({ ...s, current: false })), { label: selectedDecision, detail: "Decided here", at: "Now", current: true }]
         : historySteps
       : selected.trail;
-
-  const woredas: DropdownOption[] = [...new Set(requests.map((r) => r.woredaCode).filter((c): c is string => !!c))].map((code) => ({ value: code, label: areaNames[code] ? `${areaNames[code]} (${code})` : code }));
 
   const checkable = list.filter(isOpen);
   const checkedInView = checkable.filter((r) => checked.has(r.id));
@@ -161,40 +204,67 @@ export function useApprovals() {
 
   const setNote = (id: string, value: string) => setNotes((prev) => ({ ...prev, [id]: value }));
 
-  // Approve / reject through the workflow: POST /approvals/action for one, /approvals/bulk_action for several.
   const decide = async (ids: string[], decision: Decision, note: string) => {
     if (!canDecide || deciding || !ids.length) return;
-    if (decision === "changes") {
-      setError("A Kebele assignment can only be approved or rejected.");
-      return;
-    }
-    const action = decision === "approve" ? "approve" : "reject";
-    const docOf = (id: string) => ({ reference_doctype: requests.find((r) => r.id === id)?.doctype ?? KEBELE_ASSIGNMENT_DOCTYPE, reference_name: id });
+    const inboxIds = ids.filter((id) => requests.find((r) => r.id === id)?.source === "workflow");
+    const profileIds = ids.filter((id) => !inboxIds.includes(id));
     setDeciding(true);
     setError(null);
-    const done: string[] = [];
     const failures: string[] = [];
-    try {
-      if (ids.length === 1) {
-        await applyWorkflowAction(docOf(ids[0]), action, note || undefined);
-        done.push(ids[0]);
-      } else {
-        const out = await applyWorkflowBulk(ids.map(docOf), action, note || undefined);
-        done.push(...out.succeeded.map((s) => s.reference_name));
-        failures.push(...out.failed.map((x) => `${x.reference_name}: ${x.error}`));
+
+    // Kebele assignments: approve / reject through the workflow (no "request changes" there).
+    const doneInbox: string[] = [];
+    if (inboxIds.length && decision === "changes") {
+      failures.push(`${inboxIds.join(", ")}: a Kebele assignment can only be approved or rejected.`);
+    } else if (inboxIds.length) {
+      const action = decision === "approve" ? "approve" : "reject";
+      const docOf = (id: string) => ({ reference_doctype: requests.find((r) => r.id === id)?.doctype ?? KEBELE_ASSIGNMENT_DOCTYPE, reference_name: id });
+      try {
+        if (inboxIds.length === 1) {
+          await applyWorkflowAction(docOf(inboxIds[0]), action, note || undefined);
+          doneInbox.push(inboxIds[0]);
+        } else {
+          const out = await applyWorkflowBulk(inboxIds.map(docOf), action, note || undefined);
+          doneInbox.push(...out.succeeded.map((s) => s.reference_name));
+          failures.push(...out.failed.map((x) => `${x.reference_name}: ${x.error}`));
+        }
+      } catch (err) {
+        failures.push(`${inboxIds.join(", ")}: ${describeDecisionError(err)}`);
       }
-    } catch (err) {
-      failures.push(`${ids.join(", ")}: ${describeDecisionError(err)}`);
+      if (doneInbox.length) setDecided((prev) => ({ ...prev, ...Object.fromEntries(doneInbox.map((id) => [id, action === "approve" ? "Approved" : "Rejected"] as const)) }));
     }
-    if (done.length) {
-      setDecided((prev) => ({ ...prev, ...Object.fromEntries(done.map((id) => [id, action === "approve" ? "Approved" : "Rejected"] as const)) }));
-      const count = done.length === 1 ? "1 Kebele assignment" : `${done.length} Kebele assignments`;
-      setOutcome({ tone: action === "approve" ? "success" : "info", text: action === "approve" ? `${count} approved.` : `${count} rejected. The remark is kept on the assignment.` });
-    }
-    setChecked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
+
+    // Profile changes: their own decide call. A Supervisor's approval passes the request on to an OAN Administrator; the
+    // Administrator's sends the change to the DA Registry.
+    const results = await Promise.allSettled(profileIds.map((id) => decideChangeRequest(id, DECISION_API[decision], note)));
+    const updated = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    failures.push(...results.flatMap((r, i) => (r.status === "rejected" ? [`${profileIds[i]}: ${describeDecisionError(r.reason)}`] : [])));
+    setRows((prev) => (prev ?? []).map((r) => updated.find((u) => u.name === r.name) ?? r));
+
+    const done = new Set([...doneInbox, ...updated.map((u) => u.name)]);
+    setChecked((prev) => new Set([...prev].filter((id) => !done.has(id))));
     setDeciding(false);
     if (failures.length) setError(failures.join(" · "));
+    // One banner reports both sources of a mixed (bulk) decision; approved profile changes also get the result dialog.
+    const parts: string[] = [];
+    if (doneInbox.length) {
+      const count = doneInbox.length === 1 ? "1 Kebele assignment" : `${doneInbox.length} Kebele assignments`;
+      parts.push(decision === "approve" ? `${count} approved.` : `${count} rejected. The remark is kept on the assignment.`);
+    }
+    if (updated.length) {
+      if (decision === "approve") {
+        const count = updated.length === 1 ? "1 profile change" : `${updated.length} profile changes`;
+        if (doneInbox.length) parts.push(`${count} approved.`);
+      } else {
+        parts.push(outcomeFor(decision, updated.map((u) => u.name)).text);
+      }
+    }
+    if (parts.length) setOutcome({ tone: decision === "approve" ? "success" : decision === "changes" ? "warning" : "info", text: parts.join(" ") });
+    if (updated.length && decision === "approve") setApproved(approvalResult(updated));
   };
+
+  /** The review dialog offers "Request changes" only when every request under review has it (profile changes). */
+  const reviewAllowsChanges = !!reviewIds && allowsChanges(reviewIds.map((id) => requests.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r));
 
   const openReview = (ids: string[], prefill = "") => {
     setReviewIds(ids);
@@ -220,7 +290,7 @@ export function useApprovals() {
   };
 
   return {
-    loading: actions === null && !loadError,
+    loading: rows === null && !loadError,
     loadError,
     sourceError,
     reload: () => setAttempt((n) => n + 1),
@@ -230,15 +300,12 @@ export function useApprovals() {
     dismissError: () => setError(null),
     tab,
     setTab,
-    woreda,
-    setWoreda,
-    woredas,
     list,
     selected,
     setSelectedId,
     selectedTrail,
-    historyLoading: !!selected && !selectedEntry,
-    historyError: selectedEntry?.error ?? null,
+    historyLoading: selectedIsWorkflow && !selectedEntry,
+    historyError: selectedIsWorkflow ? (selectedEntry?.error ?? null) : null,
     checked,
     checkable,
     checkedInView,
@@ -249,14 +316,15 @@ export function useApprovals() {
     setNote,
     decide,
     reviewIds,
-    /** Kebele assignments are approved or rejected only: no "Request changes". */
-    reviewAllowsChanges: false,
+    reviewAllowsChanges,
     reason,
     reasonError,
     changeReason,
     openReview,
     closeReview,
     submitReview,
+    approved,
+    closeApproved: () => setApproved(null),
     outcome,
     dismissOutcome: () => setOutcome(null),
   };
