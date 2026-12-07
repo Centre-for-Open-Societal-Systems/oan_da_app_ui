@@ -111,21 +111,22 @@ describe("Kebele assignment in the approvals inbox", () => {
     owner_full_name: "Abebe Kebede",
     creation: "2026-12-05 09:40:00",
   };
-  const row = {
-    da_id: "DA-000001", agent: "Marta Bekele", region: "ET04", woreda: "ET04-W01", kebele: "ET04-W01-K03", kebele_name: null, farmers: 120,
-    status: "Active" as const, assignment_status: "Effective" as const, assignment_id: "DA-KAS-2026-0000007", effective_date: "2026-12-10",
-    geofence: "Not checked" as const, geofence_reason: null, mode: "Automatic" as const, assigned_by: "Abebe Kebede", flagged: null,
+  // The document of GET /approvals/{doctype}/{name}.
+  const doc = {
+    name: "DA-KAS-2026-0000007", da_id: "da-000001", user: "marta@x", region: "ET04", woreda: "ET04-W01", kebele: "ET04-W01-K03",
+    state: "Proposed", workflow_state: "Pending Approval", effective_date: "2026-12-10", geofence_result: "Not checked",
   };
 
-  it("reads the action with the assignment's details, decided through the workflow", () => {
-    const r = toAssignmentApproval(action, row, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
-    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → Marta Bekele", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment" });
+  it("reads the action with the details of its workflow document, decided through the workflow", () => {
+    const r = toAssignmentApproval(action, doc, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
+    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → DA-000001", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment", woredaCode: "ET04-W01" });
     expect(r.data).toContainEqual({ label: "Effective date", value: "10 Dec 2026" });
+    expect(r.data).toContainEqual({ label: "Agent user", value: "marta@x" });
     expect(r.submittedBy.name).toBe("Abebe Kebede");
     expect(isOpen(r)).toBe(true);
   });
 
-  it("shows the assignment id when its row cannot be read", () => {
+  it("shows the assignment id until its document is read", () => {
     const r = toAssignmentApproval(action, undefined);
     expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
     expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
@@ -170,7 +171,7 @@ describe("historyTrail", () => {
 describe("a decided Kebele assignment (Administrator, All)", () => {
   it("reads Approved when the assignment is Effective, else Decided", () => {
     const done = { name: "a1", reference_doctype: "DA Kebele Assignment", reference_name: "DA-KAS-1", workflow_state: "Pending Supervisor", status: "Completed", completed_by: "admin@x", completed_by_role: "OAN Administrator", creation: "2026-12-04 09:40:00", modified: "2026-12-04 10:00:00" };
-    expect(toAssignmentApproval(done, { assignment_status: "Effective" } as never).status).toBe("Approved");
+    expect(toAssignmentApproval(done, { state: "Effective" }).status).toBe("Approved");
     const r = toAssignmentApproval(done, undefined);
     expect(r.status).toBe("Decided");
     expect(isOpen(r)).toBe(false);

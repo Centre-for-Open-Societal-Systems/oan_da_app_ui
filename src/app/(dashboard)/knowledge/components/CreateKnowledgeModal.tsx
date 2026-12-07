@@ -11,11 +11,13 @@ import { ErrorAlert } from "@/components/ui/ErrorAlert";
 import { Spinner } from "@/components/ui/Spinner";
 import {
   KB_LANGUAGES,
+  MAX_KB_SHORT_DESCRIPTION,
   createKbArticle,
   createKbVideo,
   htmlToText,
   kbDate,
   listKbCategories,
+  smsCounter,
   useKbCategoryLabels,
   textToHtml,
   updateKbArticle,
@@ -124,14 +126,23 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
 
   const ytId = youtubeId(videoUrl);
 
-  // Required: title, short description and summary for an article; title + YouTube URL for a video.
+  // Required: title, short description and summary for an article; title + YouTube URL for a video. A title is at
+  // most KB_TITLE_MAX characters, as KB Article, KB Article Language and KB Video store it (the backend refuses longer).
   const errors: Record<string, string> = {};
+  const tooLong = (title: string) => (title.trim().length > KB_TITLE_MAX ? `Keep the title to ${KB_TITLE_MAX} characters or fewer.` : undefined);
   if (kind === "article") {
     if (en.title.trim().length < 3) errors.enTitle = "Enter a title of at least 3 characters.";
+    const enTitleTooLong = tooLong(en.title);
+    if (enTitleTooLong) errors.enTitle = enTitleTooLong;
     if (en.summary.trim().length < 10) errors.enSummary = "Enter a short description of at least 10 characters.";
+    else if ([...en.summary.trim()].length > MAX_KB_SHORT_DESCRIPTION) errors.enSummary = `Keep the short description to ${MAX_KB_SHORT_DESCRIPTION} characters or fewer.`;
     if (!en.body.trim()) errors.enBody = "Enter the summary.";
   } else {
     if (videoTitle.trim().length < 3) errors.videoTitle = "Enter a title of at least 3 characters.";
+    const videoTitleTooLong = tooLong(videoTitle);
+    if (videoTitleTooLong) errors.videoTitle = videoTitleTooLong;
+    // Optional, but at most one SMS like an article's short description (DA-554).
+    if ([...description.trim()].length > MAX_KB_SHORT_DESCRIPTION) errors.videoDescription = `Keep the short description to ${MAX_KB_SHORT_DESCRIPTION} characters or fewer.`;
     if (!ytId) errors.videoUrl = "Paste a YouTube link, e.g. https://youtu.be/…";
   }
   if (!category) errors.category = "Pick a category.";
@@ -174,8 +185,6 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
     }
   };
 
-  const shortLen = en.summary.trim().length;
-
   return (
     <Modal
       isOpen={isOpen}
@@ -212,13 +221,13 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
         {/* What is being added comes from the tab it was opened from (Articles or YouTube Videos) and is fixed. */}
         {kind === "article" ? (
           <Section title="Content">
-            <FormField label="Title" htmlFor="kb-title" required hint={show("enTitle")} hintTone="error">
-              <Input id="kb-title" value={en.title} placeholder="e.g. Teff row-planting: spacing and seed rate" onChange={(e) => setEn({ ...en, title: e.target.value })} />
+            <FormField label="Title" htmlFor="kb-title" required hint={show("enTitle") ?? titleCount(en.title)} hintTone={show("enTitle") ? "error" : "muted"}>
+              <Input id="kb-title" value={en.title} maxLength={KB_TITLE_MAX} placeholder="e.g. Teff row-planting: spacing and seed rate" onChange={(e) => setEn({ ...en, title: e.target.value })} />
             </FormField>
             <FormField label="Short Description" htmlFor="kb-short" required
-              hint={show("enSummary") || `${shortLen} / 160 characters · ${shortLen > 160 ? `${Math.ceil(shortLen / 160)} SMS segments` : "fits one SMS"}`}
+              hint={show("enSummary") || smsCounter(en.summary, MAX_KB_SHORT_DESCRIPTION)}
               hintTone={show("enSummary") ? "error" : "muted"}>
-              <Textarea id="kb-short" rows={2} value={en.summary} onChange={(e) => setEn({ ...en, summary: e.target.value })} placeholder="One or two sentences a farmer can act on." />
+              <Textarea id="kb-short" rows={2} maxLength={MAX_KB_SHORT_DESCRIPTION} value={en.summary} onChange={(e) => setEn({ ...en, summary: e.target.value })} placeholder="One or two sentences a farmer can act on." />
             </FormField>
             <FormField label="Summary" htmlFor="kb-body" required
               hint={show("enBody") || (editing ? "Leave an empty line between paragraphs. Editing the text replaces its original formatting." : "Leave an empty line between paragraphs.")}
@@ -238,11 +247,13 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
                 <p className="text-[12.5px] text-ink-soft">Thumbnail is taken from YouTube.<span className="block text-muted">Video id: {ytId}</span></p>
               </div>
             )}
-            <FormField label="Title" htmlFor="kb-vtitle" required hint={show("videoTitle")} hintTone="error">
-              <Input id="kb-vtitle" value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} placeholder="e.g. Profitable poultry farming" />
+            <FormField label="Title" htmlFor="kb-vtitle" required hint={show("videoTitle") ?? titleCount(videoTitle)} hintTone={show("videoTitle") ? "error" : "muted"}>
+              <Input id="kb-vtitle" value={videoTitle} maxLength={KB_TITLE_MAX} onChange={(e) => setVideoTitle(e.target.value)} placeholder="e.g. Profitable poultry farming" />
             </FormField>
-            <FormField label="Short Description" htmlFor="kb-desc" hint="What the farmer will learn from the video.">
-              <Textarea id="kb-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <FormField label="Short Description" htmlFor="kb-desc"
+              hint={show("videoDescription") || `What the farmer will learn from the video · ${smsCounter(description, MAX_KB_SHORT_DESCRIPTION)}`}
+              hintTone={show("videoDescription") ? "error" : "muted"}>
+              <Textarea id="kb-desc" rows={3} maxLength={MAX_KB_SHORT_DESCRIPTION} value={description} onChange={(e) => setDescription(e.target.value)} />
             </FormField>
           </Section>
         )}
@@ -284,6 +295,11 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
     </Modal>
   );
 }
+
+/** Longest title KB Article, KB Article Language and KB Video accept (their `title` field length). */
+const KB_TITLE_MAX = 200;
+
+const titleCount = (title: string) => `${title.length} / ${KB_TITLE_MAX} characters`;
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (

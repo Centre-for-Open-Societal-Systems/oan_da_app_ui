@@ -80,6 +80,22 @@ export function BroadcastWorkspace() {
   const [sending, setSending] = useState(false);
   const [evidence, setEvidence] = useState<File[]>([]);
 
+  // Clear puts every field back to its start (DA-564): Title, Message, evidence, the picked Region (Zone and Woreda
+  // under it are emptied with it), a DA's Kebele, and the defaults of Signal source, Recipients and In-app. A
+  // Supervisor's own Woreda is fixed and stays.
+  const clearForm = () => {
+    setTitle("");
+    setMessage("");
+    setEvidence([]);
+    setSource("Informational");
+    setGroup("Development Agents");
+    setInApp(true);
+    setKebeleCode(null);
+    select("region", "");
+    setNotice(null);
+    setError(null);
+  };
+
   const toDAs = group === "Development Agents";
   // A Supervisor's Woreda is fixed: their own code is what goes out. The Admin and the Communications Officer may pick a
   // Region, Zone or Woreda, none of them required: the narrowest picked is the audience, and nothing picked is every DA.
@@ -294,7 +310,7 @@ export function BroadcastWorkspace() {
               <div className="flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => { setTitle(""); setMessage(""); setEvidence([]); }}
+                  onClick={clearForm}
                   className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center rounded-lg border border-line bg-white px-4 text-[14px] font-medium text-ink-soft hover:bg-slate-50 transition-colors shadow-2xs"
                 >
                   Clear

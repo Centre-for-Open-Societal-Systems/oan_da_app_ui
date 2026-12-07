@@ -6,6 +6,12 @@
  */
 export const MAX_BROADCAST_MESSAGE = 459;
 
+/**
+ * Longest Knowledge Base short description, of an article (DA-548) and of a video (DA-554): one plain-text SMS, as it is
+ * the text sent to farmers. The backend stores both without a limit (Small Text), so the portal sets one.
+ */
+export const MAX_KB_SHORT_DESCRIPTION = 160;
+
 // The GSM 03.38 basic alphabet (and its extension table): text made only of these goes in 160-character segments.
 const GSM_CHARS = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€";
 const GSM = new Set(GSM_CHARS);

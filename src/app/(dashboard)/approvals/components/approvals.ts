@@ -1,5 +1,5 @@
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
-import { formatAssignmentDate, type ApiAssignmentRow } from "@/features/assignments";
+import { formatAssignmentDate } from "@/features/assignments";
 import { changeRows, type ChangeRequest, type ChangeRequestDecision } from "@/features/profile";
 import type { WorkflowAction, WorkflowDocumentDetail } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
@@ -133,39 +133,50 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
   };
 }
 
+/** A text field of a workflow document (GET /approvals/{doctype}/{name} `document`), or null. */
+const docText = (doc: Record<string, unknown> | undefined, field: string): string | null => {
+  const value = doc?.[field];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+};
+
 /**
  * A Kebele assignment waiting in the approvals inbox (a GET /approvals Workflow Action) in the queue's shape. Its
- * details come from the matching GET /assignments row (`row`, by assignment id) when the caller can read it.
+ * details (DA, Kebele, Woreda, effective date, geofence) come from the document of GET /approvals/{doctype}/{name}
+ * (`doc`) once it is read; until then the row shows the action's own fields.
  */
-export function toAssignmentApproval(action: WorkflowAction, row: ApiAssignmentRow | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
-  const name = (code: string | null | undefined) => (code ? (areaNames[code] ?? code) : "—");
-  const kebele = row?.kebele ? (row.kebele_name || name(row.kebele)) : "—";
-  const woredaName = name(row?.woreda);
-  const agent = row?.agent || row?.da_id || "—";
+export function toAssignmentApproval(action: WorkflowAction, doc: Record<string, unknown> | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
+  const name = (code: string | null) => (code ? (areaNames[code] ?? code) : "—");
+  const daId = docText(doc, "da_id")?.toUpperCase() ?? null;
+  const kebeleCode = docText(doc, "kebele");
+  const woredaCode = docText(doc, "woreda");
+  const kebele = name(kebeleCode);
+  const woredaName = name(woredaCode);
+  const agent = docText(doc, "user") ?? daId ?? "—";
   const by = action.owner_full_name || action.owner || "—";
-  const state = action.workflow_state || "Awaiting approval";
+  const state = docText(doc, "workflow_state") ?? action.workflow_state ?? "Awaiting approval";
   const open = action.status === "Open";
   // A finished action (Administrator, "All") does not say how it ended; an Effective assignment was approved.
-  const status: ApprovalRequest["status"] = open ? "Awaiting verification" : row?.assignment_status === "Effective" ? "Approved" : "Decided";
+  const status: ApprovalRequest["status"] = open ? "Awaiting verification" : docText(doc, "state") === "Effective" ? "Approved" : "Decided";
   const decidedBy = action.completed_by ? `by ${action.completed_by}${action.completed_by_role ? ` (${action.completed_by_role})` : ""}` : "Decided";
   return {
     id: action.reference_name,
     kind: "Assignment",
-    title: row ? `Kebele assignment — ${kebele} → ${agent}` : `Kebele assignment ${action.reference_name}`,
-    place: kebele,
+    title: doc && kebeleCode ? `Kebele assignment — ${kebele} → ${daId ?? agent}` : `Kebele assignment ${action.reference_name}`,
+    place: kebeleCode ? kebele : state,
     kebele,
     woreda: `${woredaName} woreda`,
-    woredaCode: row?.woreda ?? undefined,
-    daId: row?.da_id,
+    woredaCode: woredaCode ?? undefined,
+    daId: daId ?? undefined,
     submittedAt: formatDateTime(action.creation),
-    submittedBy: { name: by, agentId: row?.da_id ?? "—", initials: initialsOf(by) },
+    submittedBy: { name: by, agentId: daId ?? "—", initials: initialsOf(by) },
     status,
     data: [
-      { label: "Agent", value: agent },
-      { label: "DA-ID", value: row?.da_id ?? "—" },
+      { label: "DA-ID", value: daId ?? "—" },
+      { label: "Agent user", value: agent },
       { label: "Kebele", value: kebele },
       { label: "Woreda", value: woredaName },
-      { label: "Effective date", value: formatAssignmentDate(row?.effective_date ?? null) },
+      { label: "Effective date", value: formatAssignmentDate(docText(doc, "effective_date")) },
+      { label: "Geofence", value: docText(doc, "geofence_result") ?? "—" },
       { label: "Workflow state", value: state },
       { label: "Assignment", value: action.reference_name },
     ],

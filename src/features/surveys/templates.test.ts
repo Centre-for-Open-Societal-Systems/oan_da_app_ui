@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import { describeSurveyError } from "./api";
 import type { SurveyTask } from "./data";
-import { QUESTION_MAX_LENGTH, templateErrors, templateInputFrom, templatePatch, toTemplateBody, type TemplateInput } from "./templates";
+import { QUESTION_MAX_LENGTH, TEMPLATE_NAME_MAX_LENGTH, templateErrors, templateInputFrom, templatePatch, toTemplateBody, type TemplateInput } from "./templates";
 
 const input = (over: Partial<TemplateInput> = {}): TemplateInput => ({
   name: "Meher season farmer satisfaction",
@@ -53,6 +53,10 @@ describe("templateErrors", () => {
     const errors = templateErrors(input({ woreda: "", assignmentMode: "Selected" }), { woredaRequired: true });
     expect(errors).toContain("Pick the Woreda to publish to.");
     expect(errors).toContain("Pick at least one DA, or publish to the whole Woreda.");
+  });
+  it("refuses a template name longer than the stored limit (DA-574)", () => {
+    expect(templateErrors(input({ name: "x".repeat(TEMPLATE_NAME_MAX_LENGTH) }))).toEqual([]);
+    expect(templateErrors(input({ name: "x".repeat(TEMPLATE_NAME_MAX_LENGTH + 1) }))).toEqual([`Keep the template name to ${TEMPLATE_NAME_MAX_LENGTH} characters or fewer.`]);
   });
   it("needs two choices for choice questions", () => {
     expect(templateErrors(input({ questions: [{ id: 1, prompt: "Pick", type: "multi", options: "Only", required: true, translations: {} }] }))).toEqual(["Question 1 needs at least two choices."]);
