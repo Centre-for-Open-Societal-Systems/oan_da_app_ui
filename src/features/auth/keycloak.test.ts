@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { authRequest } from "./session";
-import { IAM_SESSION, OidcLoginError, beginKeycloakLogin, completeKeycloakLogin, roleFromClaims, roleFromNames, tokenClaims } from "./keycloak";
+import { IAM_SESSION, OidcLoginError, ROLE_UNKNOWN_MESSAGE, beginKeycloakLogin, completeKeycloakLogin, requireRole, roleFromClaims, roleFromNames, tokenClaims } from "./keycloak";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -38,7 +38,12 @@ describe("roles", () => {
     expect(roleFromClaims(tokenClaims(TOKEN))).toBe("DA");
     expect(roleFromClaims({ resource_access: { "da-client": { roles: ["DA_Supervisor"] } } })).toBe("Supervisor");
     expect(roleFromNames(["Development Agent", "OAN Administrator"])).toBe("Admin");
-    expect(roleFromNames([])).toBe("DA");
+    // No portal role is no role (DA-544): an Executive or Supervisor is never signed in as a DA by default.
+    expect(roleFromNames([])).toBeNull();
+    expect(roleFromNames(["Sales User"])).toBeNull();
+    expect(roleFromClaims({ resource_access: {} })).toBeNull();
+    expect(requireRole("Executive")).toBe("Executive");
+    expect(() => requireRole(null)).toThrow(ROLE_UNKNOWN_MESSAGE);
     expect(tokenClaims("not-a-jwt")).toBeNull();
   });
 });

@@ -80,13 +80,25 @@ const ROLE_PATTERNS: [Role, RegExp][] = [
   ["DA", /\bda\b|development[_ ]agent/i],
 ];
 
-/** The portal role for a list of role names; the most senior match wins, a Development Agent otherwise. */
-export const roleFromNames = (roles: string[]): Role => ROLE_PATTERNS.find(([, pattern]) => roles.some((r) => pattern.test(r)))?.[0] ?? "DA";
+/**
+ * Shown when /me could not be read and the sign-in answer names no portal role. The user is not let in as a
+ * Development Agent by default: an Executive or Supervisor would otherwise see the DA's portal (DA-544).
+ */
+export const ROLE_UNKNOWN_MESSAGE = "We could not confirm your role. Try signing in again, or contact your administrator.";
 
-/** The portal role for the roles in a token. */
-export function roleFromClaims(claims: Record<string, unknown> | null): Role {
+/** The portal role for a list of role names (the most senior match wins), or null when none is a portal role. */
+export const roleFromNames = (roles: string[]): Role | null => ROLE_PATTERNS.find(([, pattern]) => roles.some((r) => pattern.test(r)))?.[0] ?? null;
+
+/** The portal role for the roles in a token, or null when it grants none. */
+export function roleFromClaims(claims: Record<string, unknown> | null): Role | null {
   const access = claims?.resource_access as Record<string, { roles?: string[] }> | undefined;
   return roleFromNames(access?.["da-client"]?.roles ?? []);
+}
+
+/** The role, or a 403 with ROLE_UNKNOWN_MESSAGE when there is none. */
+export function requireRole(role: Role | null): Role {
+  if (!role) throw new ApiError(ROLE_UNKNOWN_MESSAGE, 403);
+  return role;
 }
 
 /** An OIDC sign-in that did not finish; its message is shown as is (never the IAM-cookie hint). */
@@ -117,11 +129,17 @@ async function completeOidcLogin(search: URLSearchParams): Promise<LoginResult> 
       const message = err.status === 401 ? "Keycloak signed you in, but the DA Services API did not accept the token. Contact your administrator." : err.message;
       throw new OidcLoginError(message, err.status);
     }
-    // API unreachable or failing: sign in on the token's claims; ProfileSync reads /me again on the next load.
+    // API unreachable or failing: sign in on the token's claims; ProfileSync reads /me again on the next load. A token
+    // that grants no portal role is refused instead of signing in as a Development Agent.
     const claims = tokenClaims(tokens.accessToken);
+    const role = roleFromClaims(claims);
+    if (!role) {
+      void endOidcSession(tokens.refreshToken);
+      throw new OidcLoginError(ROLE_UNKNOWN_MESSAGE, 403);
+    }
     const email = claimText(claims, "email");
     const name = claimText(claims, "name") || claimText(claims, "preferred_username") || email;
-    return { user: { id: claimText(claims, "sub") || email, name, email }, role: roleFromClaims(claims), tokens };
+    return { user: { id: claimText(claims, "sub") || email, name, email }, role, tokens };
   }
 }
 
@@ -140,5 +158,5 @@ export async function completeKeycloakLogin(search: URLSearchParams = new URLSea
   const me = await fetchIamMe();
   const email = me.login_email ?? "";
   const name = [me.first_name, me.last_name].filter(Boolean).join(" ") || email;
-  return { user: { id: me.user, name, email }, role: roleFromNames(me.roles ?? []), tokens: IAM_SESSION };
+  return { user: { id: me.user, name, email }, role: requireRole(roleFromNames(me.roles ?? [])), tokens: IAM_SESSION };
 }

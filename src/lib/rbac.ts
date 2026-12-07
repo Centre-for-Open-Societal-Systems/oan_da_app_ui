@@ -78,7 +78,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Field Visits", href: "/visits", roles: ["Supervisor"], part: 1 },
       { title: "Assignments", href: "/assignments", roles: ["Supervisor"], part: 1 },
       // Lifecycle Management (/lifecycle) is Part 2: hidden from the sidebar; the page still opens by URL.
-      { title: "Approvals", href: "/approvals", roles: ["Admin"], part: 1 },
+      // Profile changes are approved twice: a Supervisor of the DA's Woreda (level 1), then an OAN Administrator (level 2).
+      { title: "Approvals", href: "/approvals", roles: ["Supervisor", "Admin"], part: 1 },
       // Internal Feedback (/feedback) is hidden from the sidebar; the page still opens by URL.
     ],
   },

@@ -17,7 +17,7 @@ import { WeekView } from "./WeekView";
 /**
  * `startDate`: the day the calendar opens on (the opened visit's), else today. `onlyUsers`: show only the visits of this
  * user, by any of their login ids (a DA's own; GET /visits filters by DA-ID only, so they are picked out here by the
- * visit's user, without case; a visit with no user stays).
+ * visit's user, without case; a visit with no user stays). Gatherings are picked out the same way by their user.
  */
 export function WeekCalendar({ daId, onlyUsers, reload, gatherings, startDate }: { daId?: string; onlyUsers?: readonly string[]; reload: number; gatherings: GatheringActions; startDate?: string }) {
   const c = useWeekCalendar(startDate);
@@ -25,7 +25,8 @@ export function WeekCalendar({ daId, onlyUsers, reload, gatherings, startDate }:
   const { items: read, error } = usePlannerVisits(query, reload);
   const items = useMemo(() => (onlyUsers ? read.filter((v) => isOwnVisit(v.user, onlyUsers)) : read), [read, onlyUsers]);
   // Gatherings sit in the same day columns; a failed gatherings call leaves the visits in place.
-  const { items: gatheringRows, error: gatheringsError } = usePlannerGatherings(query, reload);
+  const { items: gatheringRead, error: gatheringsError } = usePlannerGatherings(query, reload);
+  const gatheringRows = useMemo(() => (onlyUsers ? gatheringRead.filter((g) => isOwnVisit(g.user, onlyUsers)) : gatheringRead), [gatheringRead, onlyUsers]);
   const byDate = useMemo(() => plannerVisitsByDate(items, gatheringRows), [items, gatheringRows]);
   const visitsOn = (day: number) => byDate[isoOf(day)] ?? [];
   const dayVisits = visitsOn(c.cursor);

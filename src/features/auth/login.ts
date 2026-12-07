@@ -2,7 +2,7 @@ import { ApiError, apiPost } from "@/lib/api";
 import { ROLE_LABELS, ROLE_SCOPES, type Role } from "@/lib/rbac";
 import { DEMO_ACCOUNTS, MOCK_LOGIN_ROLES } from "./accounts";
 import type { AuthProfile, AuthTokens, AuthUser } from "@/store/useAuthStore";
-import { roleFromNames, tokenClaims } from "./keycloak";
+import { requireRole, roleFromNames, tokenClaims } from "./keycloak";
 import { fetchMe, toMeSession } from "./me";
 import { toTokens, type TokenResponse } from "./session";
 
@@ -13,9 +13,6 @@ export interface LoginResult {
   /** From /me; absent when /me could not be reached and the login response's roles were used instead. */
   profile?: AuthProfile;
 }
-
-// Role the portal falls back to when the account holds none of the portal's roles.
-const FALLBACK_ROLE: Role = "DA";
 
 export const NO_ASSIGNMENT_MESSAGE = "Your account has no active role assignment yet. Contact your administrator.";
 
@@ -81,8 +78,9 @@ export async function login(usr: string, pwd: string): Promise<LoginResult> {
     return { ...session, tokens };
   } catch (err) {
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw new ApiError(NO_ASSIGNMENT_MESSAGE, 403);
-    // /me unreachable: sign in on the login response alone; AuthHydration reads /me again on the next load.
-    return { user: ssoUser(data.user), role: roleFromNames(data.user?.roles ?? []), tokens };
+    // /me unreachable: sign in on the login response alone when it names a portal role (AuthHydration reads /me again
+    // on the next load); without one the sign-in is refused rather than defaulting to Development Agent (DA-544).
+    return { user: ssoUser(data.user), role: requireRole(roleFromNames(data.user?.roles ?? [])), tokens };
   }
 }
 
@@ -116,7 +114,7 @@ export function toLoginResult(res: TokenResponse, now: number): LoginResult {
   return {
     // The response carries only the user id, which is the email for every account except Administrator.
     user: { id: user, name: user, email: user },
-    role: toPortalRole(roles),
+    role: requireRole(toPortalRole(roles)),
     tokens: toTokens(res, now),
   };
 }
@@ -130,7 +128,8 @@ const ROLE_PRIORITY: [Role, string[]][] = [
   ["DA", ["Development Agent"]],
 ];
 
-export function toPortalRole(backendRoles: string[]): Role {
+/** The most senior portal role among the backend roles, or null when none is a portal role (never a default DA). */
+export function toPortalRole(backendRoles: string[]): Role | null {
   const held = new Set(backendRoles);
-  return ROLE_PRIORITY.find(([, names]) => names.some((n) => held.has(n)))?.[0] ?? FALLBACK_ROLE;
+  return ROLE_PRIORITY.find(([, names]) => names.some((n) => held.has(n)))?.[0] ?? null;
 }

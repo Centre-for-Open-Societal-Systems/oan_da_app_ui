@@ -81,6 +81,13 @@ describe("assignments api", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmer-assignments?da_id=DA-000001&limit=500&start=0");
   });
 
+  it("lists a DA's own farmer assignments by their User, and reads a plain list too", async () => {
+    const row = { id: "FA-1", agent: "da1@iam.internal", da_id: "DA-1", farmer_id: "FR-1", farmer_name: "Abebe", agent_name: "Hana", assigned_by: "sup@x", assigned_at: "2026-12-05 10:00:00", region: "R", zone: "Z", woreda: "W", kebele: "K" };
+    fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { total: 1 } }));
+    await expect(listFarmerAssignments({ agent: "da1@iam.internal", search: " Abebe " })).resolves.toEqual({ rows: [row], total: 1 });
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmer-assignments?agent=da1%40iam.internal&search=Abebe&limit=500&start=0");
+  });
+
   it("posts an assignment", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { name: "DA-ASG-0002", state: "Effective", geofence_result: "Not checked" } }, 201));
     const body = { user: "da1@example.org", kebele: "ET04-W01-K01", region: "ET04", zone: "ET0401", woreda: "ET04-W01", effective_date: "2026-10-20", reason: "Coverage gap", client_op_id: "op-1" };

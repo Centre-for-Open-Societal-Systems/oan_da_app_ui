@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
+import { allowsChanges, approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
 
 const pending: ChangeRequest = {
   name: "DA-PCR-2026-0000069",
   da_id: "DA-6164518738",
   section: "Contact",
-  status: "Pending",
+  status: "Pending Supervisor",
+  can_decide: true,
+  allowed_decisions: ["Approve", "Reject", "Request changes"],
   requested_by: "7a70036bdb810271173b277b3fb98fe4@iam.internal",
   reason: "Updated from My profile",
   changes: { mobile: { from: "0921562251", to: "0911000000" } },
@@ -32,8 +34,24 @@ describe("toApprovalRequest", () => {
       { label: "Previous value", value: "0921562251" },
       { label: "New value", value: "0911000000" },
     ]);
-    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Awaiting review"]);
+    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Waiting for the Supervisor"]);
     expect(r.trail[1].current).toBe(true);
+  });
+
+  it("reads who a request waits for when the signed-in user may not decide it", () => {
+    expect(toApprovalRequest({ ...pending, can_decide: false }).status).toBe("With Supervisor");
+    const atAdmin = toApprovalRequest({ ...pending, status: "Pending Administrator", can_decide: false, l1_by: "sup@x", l1_by_name: "Abebe Kebede", l1_at: "2026-11-04T09:00:00", l1_note: "Checked" });
+    expect(atAdmin.status).toBe("With Administrator");
+    expect(isOpen(atAdmin)).toBe(false);
+    expect(atAdmin.trail.map((s) => s.label)).toEqual(["Submitted", "Supervisor: Approved", "Waiting for the Administrator"]);
+    expect(atAdmin.trail[1].detail).toBe("by Abebe Kebede · Checked");
+  });
+
+  it("offers Request changes only where every request allows it (not at the Administrator level)", () => {
+    const l1 = toApprovalRequest(pending);
+    const l2 = toApprovalRequest({ ...pending, status: "Pending Administrator", allowed_decisions: ["Approve", "Reject"] });
+    expect(allowsChanges([l1])).toBe(true);
+    expect(allowsChanges([l1, l2])).toBe(false);
   });
 
   it("falls back to codes and the DA-ID until names are known", () => {
@@ -46,6 +64,7 @@ describe("toApprovalRequest", () => {
     const r = toApprovalRequest({
       ...pending,
       status: "Applied",
+      can_decide: false,
       approver: "sup@moa.gov.et",
       decided_at: "2026-11-03T19:00:00",
       registry_sync_state: "Accepted",
@@ -73,10 +92,11 @@ describe("DECISION_API", () => {
 });
 
 describe("approvalResult", () => {
-  it("separates what reached the registry from what did not", () => {
-    const sent: ChangeRequest = { ...pending, name: "A", status: "Applied", registry_sync_state: "Accepted" };
-    const failed: ChangeRequest = { ...pending, name: "B", status: "Approved", registry_sync_state: "Failed", registry_error: "Registry timeout" };
-    expect(approvalResult([sent, failed])).toEqual({ sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
+  it("separates the first approvals, what reached the registry and what it did not apply", () => {
+    const forwarded: ChangeRequest = { ...pending, name: "F", status: "Pending Administrator" };
+    const sent: ChangeRequest = { ...pending, name: "A", status: "Sent to registry", registry_sync_state: "Accepted" };
+    const failed: ChangeRequest = { ...pending, name: "B", status: "Registry failed", registry_sync_state: "Failed", registry_error: "Registry timeout" };
+    expect(approvalResult([forwarded, sent, failed])).toEqual({ forwarded: 1, sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
   });
 });
 
@@ -91,21 +111,22 @@ describe("Kebele assignment in the approvals inbox", () => {
     owner_full_name: "Abebe Kebede",
     creation: "2026-12-05 09:40:00",
   };
-  const row = {
-    da_id: "DA-000001", agent: "Marta Bekele", region: "ET04", woreda: "ET04-W01", kebele: "ET04-W01-K03", kebele_name: null, farmers: 120,
-    status: "Active" as const, assignment_status: "Effective" as const, assignment_id: "DA-KAS-2026-0000007", effective_date: "2026-12-10",
-    geofence: "Not checked" as const, geofence_reason: null, mode: "Automatic" as const, assigned_by: "Abebe Kebede", flagged: null,
+  // The document of GET /approvals/{doctype}/{name}.
+  const doc = {
+    name: "DA-KAS-2026-0000007", da_id: "da-000001", user: "marta@x", region: "ET04", woreda: "ET04-W01", kebele: "ET04-W01-K03",
+    state: "Proposed", workflow_state: "Pending Approval", effective_date: "2026-12-10", geofence_result: "Not checked",
   };
 
-  it("reads the action with the assignment's details, decided through the workflow", () => {
-    const r = toAssignmentApproval(action, row, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
-    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → Marta Bekele", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment" });
+  it("reads the action with the details of its workflow document, decided through the workflow", () => {
+    const r = toAssignmentApproval(action, doc, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
+    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → DA-000001", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment", woredaCode: "ET04-W01" });
     expect(r.data).toContainEqual({ label: "Effective date", value: "10 Dec 2026" });
+    expect(r.data).toContainEqual({ label: "Agent user", value: "marta@x" });
     expect(r.submittedBy.name).toBe("Abebe Kebede");
     expect(isOpen(r)).toBe(true);
   });
 
-  it("shows the assignment id when its row cannot be read", () => {
+  it("shows the assignment id until its document is read", () => {
     const r = toAssignmentApproval(action, undefined);
     expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
     expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
@@ -150,7 +171,7 @@ describe("historyTrail", () => {
 describe("a decided Kebele assignment (Administrator, All)", () => {
   it("reads Approved when the assignment is Effective, else Decided", () => {
     const done = { name: "a1", reference_doctype: "DA Kebele Assignment", reference_name: "DA-KAS-1", workflow_state: "Pending Supervisor", status: "Completed", completed_by: "admin@x", completed_by_role: "OAN Administrator", creation: "2026-12-04 09:40:00", modified: "2026-12-04 10:00:00" };
-    expect(toAssignmentApproval(done, { assignment_status: "Effective" } as never).status).toBe("Approved");
+    expect(toAssignmentApproval(done, { state: "Effective" }).status).toBe("Approved");
     const r = toAssignmentApproval(done, undefined);
     expect(r.status).toBe("Decided");
     expect(isOpen(r)).toBe(false);

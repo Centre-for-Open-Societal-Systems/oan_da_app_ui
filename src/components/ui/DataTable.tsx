@@ -43,6 +43,13 @@ interface DataTableProps<T> {
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 
+/** The search as the "No rows match" title quotes it: a long one is cut short so the message stays readable (DA-565). */
+const QUOTED_SEARCH_MAX = 40;
+const quotedSearch = (query: string) => {
+  const text = [...query.trim()];
+  return text.length > QUOTED_SEARCH_MAX ? `${text.slice(0, QUOTED_SEARCH_MAX).join("")}…` : text.join("");
+};
+
 // Generic bordered table used by the registry / queue screens. Header + zebra-free rows match FarmersTable.
 export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitle = "Nothing to show", emptyHint, onRetry, onRowClick, minWidth = "900px", selectedKey, rowClassName, searchable, searchPlaceholder: placeholderOverride, title, itemLabel = "records", paginate = true, tableClassName }: DataTableProps<T>) {
   const isClassMinWidth = typeof minWidth === "string" && (minWidth.startsWith("min-w") || minWidth.startsWith("w-"));
@@ -107,7 +114,7 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
             <tr>
               <td colSpan={columns.length} className="px-4 py-6">
                 <EmptyState
-                  title={isFiltered ? `No rows match “${query.trim()}”` : emptyTitle}
+                  title={isFiltered ? `No rows match “${quotedSearch(query)}”` : emptyTitle}
                   hint={isFiltered ? "Try a different word, ID or number." : emptyHint}
                 />
               </td>

@@ -8,7 +8,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/lib/api";
-import { KB_LANGUAGES, KB_STATUS_TONE, canWriteKnowledge, getKbArticle, kbArticleToSendable, kbDate, sanitizeHtml, useKbCategoryLabels, type KbArticle } from "@/features/communication";
+import { KB_LANGUAGES, KB_STATUS_TONE, canWriteKnowledge, getKbArticle, kbArticleToSendable, kbDate, sanitizeHtml, smsCounter, useKbCategoryLabels, type KbArticle } from "@/features/communication";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
@@ -84,8 +84,10 @@ export function ArticleView({ id }: { id: string }) {
       </div>
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-        <Card className="p-0 shadow-card">
+      {/* minmax(0, 1fr) and min-w-0 let the article column shrink to the window; overflow-wrap breaks long text with no
+          spaces inside the card instead of running off the page (DA-555). */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <Card className="min-w-0 p-0 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-3 sm:px-5 sm:py-3.5">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryTag label={categoryLabel(article.category)} />
@@ -103,19 +105,19 @@ export function ArticleView({ id }: { id: string }) {
               </div>
             )}
           </div>
-          <div className="p-4 sm:p-5">
+          <div className="min-w-0 p-4 sm:p-5 [overflow-wrap:anywhere]">
             <h1 className="text-[20px] font-semibold leading-tight tracking-tight text-ink sm:text-[24px]">{version?.title || article.title}</h1>
             {(version?.summary || article.summary) && <p className="mt-2 text-[14px] leading-relaxed text-ink-soft sm:text-[15px]">{version?.summary || article.summary}</p>}
             {body ? <div className={cn("mt-5", PROSE)} dangerouslySetInnerHTML={{ __html: body }} /> : <p className="mt-5 text-[14px] text-muted">No body text in this language.</p>}
           </div>
         </Card>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <Card className="p-0 shadow-card">
             <h2 className="border-b border-line px-4 py-3 sm:px-5 sm:py-3.5 text-[15px] font-semibold text-ink">SMS-ready snippet</h2>
             <div className="p-4 sm:p-5">
-              <p className="rounded-lg border border-line bg-surface p-3 text-[13px] leading-relaxed text-ink">{snippet || "—"}</p>
-              <p className="mt-1.5 text-[12px] text-muted">{snippet.length} characters · {Math.max(1, Math.ceil(snippet.length / 160))} segment{snippet.length > 160 ? "s" : ""}</p>
+              <p className="rounded-lg border border-line bg-surface p-3 text-[13px] leading-relaxed text-ink [overflow-wrap:anywhere]">{snippet || "—"}</p>
+              <p className="mt-1.5 text-[12px] text-muted">{smsCounter(snippet)}</p>
               {snippet && article.status === "Published" && <SendToFarmersButton article={sendable} />}
               <p className="mt-2 text-center text-[12px] text-muted">Dispatched via the Broadcast engine and logged.</p>
             </div>
@@ -124,7 +126,7 @@ export function ArticleView({ id }: { id: string }) {
             <h2 className="border-b border-line px-4 py-3 sm:px-5 sm:py-3.5 text-[15px] font-semibold text-ink">Dissemination</h2>
             <div className="p-4 sm:p-5">
               <dl className="grid grid-cols-2 gap-2 text-[13px]">
-                <dt className="text-muted">Total sends</dt><dd className="text-right font-medium text-ink">{article.send_count ?? 0}</dd>
+                <dt className="text-muted" title="Times this article was sent to farmers by SMS">SMS sent</dt><dd className="text-right font-medium text-ink">{article.send_count ?? 0}</dd>
                 <dt className="text-muted">Languages</dt><dd className="text-right font-medium text-ink">{hasAmharic ? "English · Amharic" : "English"}</dd>
                 <dt className="text-muted">Audience</dt><dd className="text-right font-medium text-ink">{article.audience_scopes?.length ? article.audience_scopes.map((s) => s.woreda || s.zone || s.region).filter(Boolean).join(", ") : "All regions"}</dd>
               </dl>

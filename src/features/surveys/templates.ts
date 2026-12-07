@@ -67,9 +67,16 @@ const hasOptions = (type: ResponseType) => QUESTION_TYPES.find((qt) => qt.value 
  */
 export const QUESTION_MAX_LENGTH = 250;
 
+/**
+ * Most characters a template name may have (DA-574), as the backend stores it: DA Survey Template keeps its title in a
+ * Data field, which holds 140 characters, so a longer name would fail on save.
+ */
+export const TEMPLATE_NAME_MAX_LENGTH = 140;
+
 export function templateErrors(t: TemplateInput, { woredaRequired = false }: { woredaRequired?: boolean } = {}): string[] {
   const errors: string[] = [];
   if (t.name.trim().length < 3) errors.push("Give the template a name.");
+  else if (t.name.trim().length > TEMPLATE_NAME_MAX_LENGTH) errors.push(`Keep the template name to ${TEMPLATE_NAME_MAX_LENGTH} characters or fewer.`);
   if (!t.open) errors.push("Set the Opens date.");
   if (!t.close) errors.push("Set the Closes date.");
   if (t.open && t.close && t.close < t.open) errors.push("The window must close after it opens.");
