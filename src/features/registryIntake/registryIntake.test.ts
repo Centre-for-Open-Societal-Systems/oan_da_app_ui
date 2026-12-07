@@ -308,6 +308,17 @@ describe("the form's rules", () => {
     expect(fieldChoices(section(ANIMALS), field(ANIMALS, "gender"), row, { ...CATALOGS, SPECIES: species }).map((c) => c.value)).toEqual(["SEX_MALE", "SEX_FEMALE"]);
   });
 
+  it("narrows a list whose rows spell the picked value in another case or in the plural", () => {
+    const lists: IntakeCatalogs = {
+      ...CATALOGS,
+      SPECIES: readCatalogRows([row("Goat", "Goat"), row("Cattle", "Cattle")]),
+      BREED: readCatalogRows([row("VAC_CCPP", "CCPP", { attributes: { species: "GOATS" } }), row("VAC_CBPP", "CBPP", { attributes: { species: "CATTLE" } })]),
+    };
+    const offered = (species: string) => fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), { species }, lists).map((c) => c.value);
+    expect(offered("Goat")).toEqual(["VAC_CCPP"]);
+    expect(offered("Cattle")).toEqual(["VAC_CBPP"]);
+  });
+
   it("leaves a list as it is when its rows carry nothing to narrow by", () => {
     const bare: IntakeCatalogs = { ...CATALOGS, BREED: readCatalogRows([row("BREED_LOCAL", "Local"), row("BREED_BORAN", "Boran")]), SPECIES: readCatalogRows([row("CATTLE", "Cattle")]) };
     expect(fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), { species: "CATTLE" }, bare).map((c) => c.value)).toEqual(["BREED_LOCAL", "BREED_BORAN"]);
