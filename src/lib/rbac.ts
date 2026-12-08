@@ -59,8 +59,9 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Farmer Management",
     items: [
       { title: "My Farmers", href: "/farmers", roles: ["DA", "Supervisor", "Executive", "Admin"], part: 1 },
-      { title: "Model Farmers", href: "/model-farmers", roles: ["DA", "Supervisor", "Admin"], part: 1 },
-      { title: "Grievances", href: "/grievances", roles: ["DA", "Supervisor", "Admin"], part: 1 },
+      // The Executive reads Model Farmers, Grievances, Broadcast and Advisors; their pages hide every action from them.
+      { title: "Model Farmers", href: "/model-farmers", roles: ["DA", "Supervisor", "Executive", "Admin"], part: 1 },
+      { title: "Grievances", href: "/grievances", roles: ["DA", "Supervisor", "Executive", "Admin"], part: 1 },
     ],
   },
   {
@@ -89,11 +90,11 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Communication",
     items: [
       { title: "Knowledge Base", href: "/knowledge", roles: ALL, part: 1 },
-      { title: "Broadcast", href: "/broadcast", roles: ["DA", "Supervisor", "CommsOfficer", "Admin"], part: 1 },
+      { title: "Broadcast", href: "/broadcast", roles: ["DA", "Supervisor", "Executive", "CommsOfficer", "Admin"], part: 1 },
       // The Supervisor broadcasts to their Woreda from Broadcast. The Communications Officer's rail is Dashboard,
       // Knowledge Base and Broadcast only.
       // Admin maintains the directory; DAs open it from My Teams.
-      { title: "Advisors", href: "/advisors", roles: ["Admin"], part: 1 },
+      { title: "Advisors", href: "/advisors", roles: ["Executive", "Admin"], part: 1 },
     ],
   },
   {
