@@ -143,7 +143,6 @@ describe("grievances api", () => {
     const body: SubmitGrievanceRequest = {
       subject: "Canal not cleaned",
       description: "The irrigation canal has not been maintained this season.",
-      priority: "Medium",
       raised_for: "Self",
       submitter_type: "Individual Farmer",
       submitter_name: "Abebe Bikila",
