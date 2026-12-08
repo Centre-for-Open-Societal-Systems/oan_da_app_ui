@@ -107,6 +107,14 @@ describe("roleOfNode / placeOfNode", () => {
     expect(roleOfNode({ designation: null, is_group: false })).toBe("DA");
   });
 
+  it("reads DA_POSITION codes as well as labels", () => {
+    expect(roleOfNode({ designation: "DEVELOPMENT_AGENT", is_group: true })).toBe("DA");
+    expect(roleOfNode({ designation: "SUPERVISOR", is_group: false })).toBe("Supervisor");
+    expect(roleOfNode({ designation: "WOREDA_HEAD", is_group: false })).toBe("WoredaHead");
+    expect(roleOfNode({ designation: "REGIONAL_EXECUTIVE", is_group: false })).toBe("Executive");
+    expect(roleOfNode({ designation: "ADMIN", is_group: false })).toBe("Admin");
+  });
+
   it("matches the whole designation, so a longer one with a role word in it is not that role", () => {
     expect(roleOfNode({ designation: "Woreda Administrator", is_group: false })).toBe("DA");
     expect(roleOfNode({ designation: "Admin Assistant", is_group: false })).toBe("DA");

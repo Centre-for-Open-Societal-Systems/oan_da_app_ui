@@ -2,3 +2,4 @@
 export * from "./data";
 export * from "./fromApi";
 export * from "./scope";
+export * from "./supervisors";

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Spinner } from "@/components/ui/Spinner";
-import { fetchMyTeamTree, type TeamKind, type TeamTreeNode } from "@/features/agents";
+import type { TeamKind } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
 import {
   TEAM_SUBTITLES,
@@ -19,9 +19,9 @@ import {
   treeFromApi,
   type Employee,
 } from "@/features/hierarchy";
-import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useOrgTree } from "./useOrgTree";
 
 // The row actions (add a report, change who someone reports to, remove) are a mock-up: there is no reporting-line
 // write API yet, so they stay hidden on the live DA Hierarchy. Turn this on (for canManageTeams) when the API lands.
@@ -299,35 +299,6 @@ function countEmployees(e: Employee): number {
 /** The card around the loading, error and empty states. */
 function StateCard({ className, children }: { className?: string; children: ReactNode }) {
   return <Card className={cn("rounded-2xl border border-line bg-white p-8 shadow-card", className)}>{children}</Card>;
-}
-
-type TreeState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; team: TeamKind; tree: TeamTreeNode | null };
-
-/** The signed-in user's part of the DA Hierarchy (GET /agents/my-team/tree), and a retry. */
-function useOrgTree(): [TreeState, () => void] {
-  const [state, setState] = useState<TreeState>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    fetchMyTeamTree()
-      .then(({ team, tree }) => {
-        if (live) setState({ status: "ready", team, tree });
-      })
-      .catch((err: unknown) => {
-        if (live) setState({ status: "error", message: err instanceof ApiError ? err.message : "Could not load the hierarchy." });
-      });
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
-  const retry = () => {
-    setState({ status: "loading" });
-    setAttempt((a) => a + 1);
-  };
-  return [state, retry];
 }
 
 interface HierarchyTreeProps {
