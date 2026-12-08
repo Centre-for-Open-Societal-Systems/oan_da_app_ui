@@ -150,24 +150,7 @@ export interface Team {
   agents: number;
   lead: string;
   delegate: string;
-  individual: number;
   status: "Active" | "Inactive";
-}
-
-export interface IndividualAssignment {
-  agent: string;
-  kebele: string;
-  team: string;
-  specialism: string;
-  reportsTo: string;
-  why: string;
-  since: string;
-}
-
-export interface ChangeLogEntry {
-  text: string;
-  by: string;
-  on: string;
 }
 
 export interface WoredaTeams {
@@ -176,8 +159,6 @@ export interface WoredaTeams {
   region: string;
   supervisors: number;
   teams: Team[];
-  individuals: IndividualAssignment[];
-  changeLog: ChangeLogEntry[];
 }
 
 export const WOREDA_TEAMS: WoredaTeams[] = [
@@ -187,15 +168,8 @@ export const WOREDA_TEAMS: WoredaTeams[] = [
     region: "Oromia",
     supervisors: 2,
     teams: [
-      { id: "north", name: "Team North", kebeles: ["Dembi Dima", "Dembi Gobu", "Bari Abo", "Tulu Sangota"], agents: 12, lead: "Ayana Bekele", delegate: "Dereje Tadesse", individual: 1, status: "Active" },
-      { id: "south", name: "Team South", kebeles: ["Seden Kite", "Bachara Oda Gibe", "Gedo"], agents: 10, lead: "Dereje Tadesse", delegate: "Ayana Bekele", individual: 0, status: "Active" },
-    ],
-    individuals: [{ agent: "Bekele Gutema", kebele: "Tulu Sangota", team: "Team North", specialism: "Livestock", reportsTo: "Dereje Tadesse", why: "Livestock lead", since: "3 Hamle 2019" }],
-    changeLog: [
-      { text: "Bekele Gutema set to report to Dereje Tadesse", by: "Abdi Mohammed (woreda office head)", on: "3 Hamle 2019" },
-      { text: "Gedo kebele moved to Team South", by: "Abdi Mohammed (woreda office head)", on: "2 Hamle 2019" },
-      { text: "Team South created, lead Dereje Tadesse", by: "Kenenisa Bekele (Oromia region admin)", on: "1 Hamle 2019" },
-      { text: "Team North created, lead Ayana Bekele", by: "Kenenisa Bekele (Oromia region admin)", on: "1 Hamle 2019" },
+      { id: "north", name: "Team North", kebeles: ["Dembi Dima", "Dembi Gobu", "Bari Abo", "Tulu Sangota"], agents: 12, lead: "Ayana Bekele", delegate: "Dereje Tadesse", status: "Active" },
+      { id: "south", name: "Team South", kebeles: ["Seden Kite", "Bachara Oda Gibe", "Gedo"], agents: 10, lead: "Dereje Tadesse", delegate: "Ayana Bekele", status: "Active" },
     ],
   },
   {
@@ -203,18 +177,14 @@ export const WOREDA_TEAMS: WoredaTeams[] = [
     name: "Ambo",
     region: "Oromia",
     supervisors: 1,
-    teams: [{ id: "ambo", name: "Team Ambo", kebeles: ["Awaro Kora", "Guder"], agents: 8, lead: "Girma Wolde", delegate: "Fatuma Ali", individual: 0, status: "Active" }],
-    individuals: [],
-    changeLog: [{ text: "Team Ambo created, lead Girma Wolde", by: "Kenenisa Bekele (Oromia region admin)", on: "5 Sene 2019" }],
+    teams: [{ id: "ambo", name: "Team Ambo", kebeles: ["Awaro Kora", "Guder"], agents: 8, lead: "Girma Wolde", delegate: "Fatuma Ali", status: "Active" }],
   },
   {
     id: "bahir-dar-zuria",
     name: "Bahir Dar Zuria",
     region: "Amhara",
     supervisors: 1,
-    teams: [{ id: "lake", name: "Team Lake", kebeles: ["Zenzelma", "Robit"], agents: 6, lead: "Mekdes Haile", delegate: "Selam Getachew", individual: 0, status: "Active" }],
-    individuals: [],
-    changeLog: [{ text: "Team Lake created, lead Mekdes Haile", by: "Yohannes Tesfaye (Amhara region admin)", on: "12 Sene 2019" }],
+    teams: [{ id: "lake", name: "Team Lake", kebeles: ["Zenzelma", "Robit"], agents: 6, lead: "Mekdes Haile", delegate: "Selam Getachew", status: "Active" }],
   },
 ];
 

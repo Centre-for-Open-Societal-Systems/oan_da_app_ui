@@ -6,12 +6,14 @@ import { EMPLOYEE_ROLE_LABELS, type Employee, type EmployeeRole } from "./data";
  * Designation (a DA Position code on the DA Hierarchy node) → the tree's role. The patterns match the whole
  * designation, so "Woreda Administrator" or "Admin Assistant" is not an Admin; checked in this order.
  */
+// A designation is a DA_POSITION code (DEVELOPMENT_AGENT) or, on older nodes, a label (Development Agent): a space
+// or an underscore between the words.
 const ROLE_BY_DESIGNATION: [RegExp, EmployeeRole][] = [
-  [/^(programme\s+)?admin(istrator)?$/i, "Admin"],
-  [/^(region(al)?\s+)?executive$/i, "Executive"],
-  [/^woreda\s*head$/i, "WoredaHead"],
-  [/^(woreda\s+)?supervisor$/i, "Supervisor"],
-  [/^(development\s+agent|da)$/i, "DA"],
+  [/^(programme[\s_]+)?admin(istrator)?$/i, "Admin"],
+  [/^(region(al)?[\s_]+)?executive$/i, "Executive"],
+  [/^woreda[\s_]*head$/i, "WoredaHead"],
+  [/^(woreda[\s_]+)?supervisor$/i, "Supervisor"],
+  [/^(development[\s_]+agent|da)$/i, "DA"],
 ];
 
 const designationRole = (designation: string | null | undefined): EmployeeRole | null => {
