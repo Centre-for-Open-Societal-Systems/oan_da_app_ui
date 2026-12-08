@@ -155,6 +155,10 @@ export interface ApiGrievance {
   location: string | null;
   /** The Farmer-ID a grievance raised for a farmer carries. Not in the list on backend develop yet; asked for. */
   farmer_id?: string | null;
+  /** Geo code of the grievance's Woreda (administrative_hierarchy.woreda_id), for counts per Woreda. */
+  woreda_code?: string | null;
+  /** Geo code of the grievance's Kebele (administrative_hierarchy.kebele_id), for counts per Kebele. */
+  kebele_code?: string | null;
 }
 
 /** Page size the API allows at most. */
@@ -188,6 +192,8 @@ export function toApiGrievance(row: unknown): ApiGrievance {
     updated_at: text(r.updated_at, r.modified),
     location: text(r.location, r.administrative_unit, place.kebele, place.woreda),
     farmer_id: text(r.farmer_id, rawObj(r.submitter).farmer_id),
+    ...(text(place.woreda_id) ? { woreda_code: text(place.woreda_id) } : {}),
+    ...(text(place.kebele_id) ? { kebele_code: text(place.kebele_id) } : {}),
   };
 }
 

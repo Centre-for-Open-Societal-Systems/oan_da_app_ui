@@ -4,8 +4,9 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { DateRangeDropdown } from "./DateRangeDropdown";
 import { KpiTiles, KPI_RANGES } from "./KpiTiles";
+import { AreaComparison } from "./AreaComparison";
 
-// OAN / ATI Administrator home: registry KPIs.
+// OAN / ATI Administrator home: registry KPIs, and the Woredas of a picked Region side by side (all from the APIs).
 export function AdminDashboard() {
   const [range, setRange] = useState("Last 30 days");
   return (
@@ -19,6 +20,8 @@ export function AdminDashboard() {
       </Card>
 
       <KpiTiles range={range} />
+
+      <AreaComparison level="woreda" />
     </div>
   );
 }
