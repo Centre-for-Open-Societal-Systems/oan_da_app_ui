@@ -50,12 +50,19 @@ export async function finalizeRegistryIntake(formName: string, submissionId: str
   return (await authRequest<{ data: ApiIntakeSubmission }>(`${PATH}/finalize`, { method: "POST", body })).data;
 }
 
-/** The text to show for a failed call. A 502's message is the registry's own refusal, which names what it rejected. */
+/**
+ * The text to show for a failed call. The route's own messages are fixed per status; when the registry refused the
+ * rows and said why, that reason comes beside the message (details.registry_message) and is what the user needs.
+ */
 export function describeRegistryIntakeError(err: unknown): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : "Could not reach the registry.";
+  const reason = err.details?.registry_message?.trim();
   switch (err.status) {
     case 401: return "Your session has ended. Please sign in again.";
-    case 500: return err.message || "The registry form is not configured. Contact your administrator.";
+    // No access to this registry: the portal session itself is still good.
+    case 403: return "You do not have access to this registry. Contact your administrator.";
+    case 500: return "The registry form is not configured. Contact your administrator.";
+    case 502: return reason ? `The registry did not accept the form: ${reason}` : err.message;
     case 503:
     case 504: return "Registry unavailable, try again.";
     default: return err.message;

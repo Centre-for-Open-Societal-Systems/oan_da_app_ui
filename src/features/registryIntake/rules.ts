@@ -291,6 +291,19 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
 }
 
 /**
+ * A dropdown narrowed by another field (breeds of the species) that still holds a value picked before that field
+ * was changed: the dropdown no longer offers it, and the registry would refuse the pair.
+ */
+function staleChoice(section: IntakeSection, field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): string | undefined {
+  const held = row[field.name];
+  if (!field.filterBy || isBlank(held) || isBlank(row[field.filterBy.field])) return undefined;
+  const choices = fieldChoices(section, field, { ...row, [field.name]: "" }, catalogs);
+  if (!choices.length || choices.some((c) => c.value === held)) return undefined;
+  const by = section.fields.find((f) => f.name === field.filterBy?.field)?.label ?? field.filterBy.field;
+  return `${field.label}: "${displayValue(field, held, catalogs)}" does not go with the ${by} chosen. Choose another from the list.`;
+}
+
+/**
  * The form's own checks over worked-out values (deriveValues): per row, only the fields that show and can be typed.
  * With `offered`, a picker must hold one of the rows it offers: one it no longer does (removed from the form, or
  * holding a value the form has dropped) would be refused by the registry.
@@ -306,7 +319,7 @@ export function validateIntake(form: IntakeForm, values: IntakeValues, only?: st
         if (!field.stored || field.readOnly || !isFieldVisible(field, row)) continue;
         const held = row[field.name];
         const gone = offered && field.autofill && !isBlank(held) && !pickerChoices(form, section, field, values, offered.catalogs).some((c) => c.value === held);
-        const wrong = checkField(field, row) ?? (gone ? `${field.label}: "${held}" cannot be used here any more. Choose another from the list.` : undefined);
+        const wrong = checkField(field, row) ?? (gone ? `${field.label}: "${held}" cannot be used here any more. Choose another from the list.` : undefined) ?? (offered ? staleChoice(section, field, row, offered.catalogs) : undefined);
         if (wrong) errors[fieldId(section.id, index, field.name)] = wrong;
       }
     });
