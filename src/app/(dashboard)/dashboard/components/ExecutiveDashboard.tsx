@@ -17,7 +17,9 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { DateRangeDropdown } from "./DateRangeDropdown";
 import { KpiTiles, KPI_RANGES } from "./KpiTiles";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
-import { useAreaFilterOptions, withFieldOptions } from "@/features/geo";
+import { useAreaFilterOptions, useScopeAreas, withFieldOptions } from "@/features/geo";
+import { useTeamKebeles } from "@/features/dashboard";
+import { KebeleBreakdown } from "./KebeleBreakdown";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Woreda", "Farmers", "Kebeles", "Agents", "Visit coverage", "Data quality", "Grievances", "Status"]);
 
@@ -43,6 +45,10 @@ const PCT_COLOUR: Record<KebeleStatus, string> = { "On track": "text-brand-green
 // The Executive has no write actions in Part 1 — every card links through to a read view.
 export function ExecutiveDashboard() {
   const [range, setRange] = useState("Last 30 days");
+  // Every kebele of every Woreda in the Executive's area (geo Master Data) and of their team (My Teams), with each
+  // kebele's linked farmers and agents from My Teams.
+  const scopeWoredas = useScopeAreas("woreda");
+  const kebeles = useTeamKebeles((scopeWoredas ?? []).map((w) => w.code));
   const r = REGION_SUMMARY;
   const [sortKey, setSortKey] = useState<"woreda" | "visitPct" | "dataQuality" | "openGrievances">("visitPct");
   const [query, setQuery] = useState("");
@@ -189,6 +195,8 @@ export function ExecutiveDashboard() {
           }
         />
       </Card>
+
+      <KebeleBreakdown title="Kebele breakdown - All Woredas" rows={kebeles.rows} loading={kebeles.loading} error={kebeles.error} showWoreda />
 
       {/* Watchlist + quick links */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
