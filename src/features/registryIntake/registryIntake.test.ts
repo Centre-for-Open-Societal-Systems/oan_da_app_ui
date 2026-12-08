@@ -318,6 +318,21 @@ describe("the form's rules", () => {
     expect(offered("Cattle")).toEqual(["VAC_CBPP"]);
   });
 
+  it("refuses a narrowed dropdown that still holds a value picked for another species", () => {
+    const lists: IntakeCatalogs = {
+      ...CATALOGS,
+      SPECIES: readCatalogRows([row("GOATS", "Goat"), row("SHEEP", "Sheep")]),
+      BREED: readCatalogRows([row("B_ABERGELE", "Abergele", { attributes: { species: "Goat" } }), row("B_MENZ", "Menz", { attributes: { species: "Sheep" } })]),
+    };
+    const breedError = (species: string, breed: string) => {
+      const values = { ...filled(), [ANIMALS]: [{ ...filled()[ANIMALS][0], species, breed }] };
+      return validateIntake(form, deriveValues(form, values, lists), ANIMALS, { catalogs: lists })[fieldId(ANIMALS, 0, "breed")];
+    };
+    expect(breedError("SHEEP", "B_ABERGELE")).toBe('Breed: "Abergele" does not go with the Species chosen. Choose another from the list.');
+    expect(breedError("SHEEP", "B_MENZ")).toBeUndefined();
+    expect(breedError("GOATS", "B_ABERGELE")).toBeUndefined();
+  });
+
   it("puts what the screen knows into the empty fields of the one-row sections only", () => {
     const one = form.sections.find((s) => !s.isList && s.fields.length > 1)!;
     const [first, second] = one.fields;
