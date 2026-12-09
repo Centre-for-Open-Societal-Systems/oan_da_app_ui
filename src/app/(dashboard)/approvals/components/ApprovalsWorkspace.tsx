@@ -38,7 +38,14 @@ export function ApprovalsWorkspace() {
         <ApprovalQueue
           tab={a.tab}
           onTabChange={a.setTab}
+          statusFilter={a.statusFilter}
+          onStatusFilterChange={a.setStatusFilter}
           list={a.list}
+          page={a.page}
+          pageSize={a.pageSize}
+          total={a.total}
+          onPageChange={a.setPage}
+          onPageSizeChange={a.setPageSize}
           selectedId={selected?.id}
           onSelect={a.setSelectedId}
           checked={a.checked}
@@ -66,7 +73,7 @@ export function ApprovalsWorkspace() {
           />
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.list.length === 0 ? "Queue is clear" : "Select a request"} hint={a.list.length === 0 ? "No profile changes or Kebele assignments are waiting for your review." : "Choose a request from the queue to verify its data and audit trail."} />
+            <EmptyState title={a.list.length === 0 ? (a.statusFilter === "pending" ? "Queue is clear" : "No requests") : "Select a request"} hint={a.list.length === 0 ? (a.statusFilter === "pending" ? "No profile changes or Kebele assignments are waiting for your review." : "No requests match this status.") : "Choose a request from the queue to verify its data and audit trail."} />
           </Card>
         )}
       </div>

@@ -2,15 +2,27 @@
 
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { TablePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
 import { APPROVAL_TABS, type ApprovalRequest, type ApprovalTab } from "@/features/agents";
 import { ApprovalQueueItem } from "./ApprovalQueueItem";
+import { APPROVAL_STATUS_FILTERS, type ApprovalStatusFilter } from "./useApprovals";
 
 interface ApprovalQueueProps {
   tab: ApprovalTab;
   onTabChange: (tab: ApprovalTab) => void;
+  statusFilter: ApprovalStatusFilter;
+  onStatusFilterChange: (status: ApprovalStatusFilter) => void;
+  /** The requests of the current page. */
   list: ApprovalRequest[];
+  page: number;
+  pageSize: number;
+  /** Requests across all pages for the tab and status. */
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
   selectedId: string | undefined;
   onSelect: (id: string) => void;
   checked: Set<string>;
@@ -25,11 +37,18 @@ interface ApprovalQueueProps {
   onReject: (ids: string[]) => void;
 }
 
-// Queue: bulk actions, kind tabs, Woreda filter and the request list.
+// Queue: bulk actions, kind tabs, the status filter, the request list and its pages.
 export function ApprovalQueue({
   tab,
   onTabChange,
+  statusFilter,
+  onStatusFilterChange,
   list,
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  onPageSizeChange,
   selectedId,
   onSelect,
   checked,
@@ -94,8 +113,24 @@ export function ApprovalQueue({
         })}
       </div>
 
+      {/* Status: Pending (default), Decided (the history) or All. */}
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+        <label htmlFor="approval-status" className="text-[13px] font-medium text-ink-soft">Status</label>
+        <Dropdown
+          id="approval-status"
+          className="w-[190px]"
+          value={statusFilter}
+          onChange={(v) => onStatusFilterChange(v as ApprovalStatusFilter)}
+          options={APPROVAL_STATUS_FILTERS}
+          align="right"
+        />
+      </div>
+
       {list.length === 0 ? (
-        <EmptyState title="Queue is clear" hint="No requests match this tab." />
+        <EmptyState
+          title={statusFilter === "pending" ? "Queue is clear" : "No requests"}
+          hint={statusFilter === "decided" ? "No decided requests for this tab yet." : "No requests match this tab and status."}
+        />
       ) : (
         <ul className="divide-y divide-line border-t border-line">
           {list.map((r) => (
@@ -109,6 +144,9 @@ export function ApprovalQueue({
             />
           ))}
         </ul>
+      )}
+      {total > 0 && (
+        <TablePagination page={page} pageSize={pageSize} total={total} itemLabel="requests" stacked onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} />
       )}
     </Card>
   );
