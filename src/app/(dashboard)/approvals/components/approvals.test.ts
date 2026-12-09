@@ -118,10 +118,11 @@ describe("Kebele assignment in the approvals inbox", () => {
   };
 
   it("reads the action with the details of its workflow document, decided through the workflow", () => {
-    const r = toAssignmentApproval(action, doc, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" });
+    const r = toAssignmentApproval(action, doc, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" }, { "DA-000001": "Marta Bekele" });
     expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → DA-000001", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment", woredaCode: "ET04-W01" });
     expect(r.data).toContainEqual({ label: "Effective date", value: "10 Dec 2026" });
-    expect(r.data).toContainEqual({ label: "Agent user", value: "marta@x" });
+    expect(r.data).toContainEqual({ label: "Agent", value: "Marta Bekele" });
+    expect(JSON.stringify(r.data)).not.toContain("marta@x");
     expect(r.submittedBy.name).toBe("Abebe Kebede");
     expect(isOpen(r)).toBe(true);
   });
@@ -129,6 +130,7 @@ describe("Kebele assignment in the approvals inbox", () => {
   it("shows the assignment id until its document is read", () => {
     const r = toAssignmentApproval(action, undefined);
     expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
+    expect(r.data).toContainEqual({ label: "Agent", value: "—" });
     expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
   });
 });

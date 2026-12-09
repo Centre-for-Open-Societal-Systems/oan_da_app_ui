@@ -379,8 +379,10 @@ export async function fetchActivityReport(week?: string): Promise<ActivityReport
 
 /** The Visits page tiles, counted over the same visits as the table (the picked day, or all dates). */
 export interface VisitTiles {
-  /** Open visits: Planned, Confirmed or In progress. */
+  /** Open visits (Planned, Confirmed or In progress) whose time has not passed yet. */
   planned: number;
+  /** Open visits whose scheduled time has passed (planner_status "overdue" from GET /visits). */
+  overdue: number;
   completed: number;
   missed: number;
   /** Completed on or before the scheduled day, of the completed visits that were scheduled; "—" without any. */
@@ -392,16 +394,19 @@ const OPEN_STATES = ["Planned", "Confirmed", "In progress"];
 const DONE_STATE = "Physical Visit Complete";
 
 /**
- * The tiles for a list of visits: Planned (open: Planned, Confirmed, In progress), Completed (physical visit
- * complete), Missed / rescheduled, and the on-time rate (completed on or before the scheduled day).
+ * The tiles for a list of visits: Planned (open: Planned, Confirmed, In progress, not yet due), Overdue (open and
+ * past its time, as the backend says in planner_status), Completed (physical visit complete), Missed / rescheduled, and the on-time rate (completed on or before the scheduled day).
  */
 export function visitTiles(visits: ApiVisit[]): VisitTiles {
   const scheduledDay = (v: ApiVisit) => v.scheduled_at?.slice(0, 10) ?? "";
   const done = visits.filter((v) => v.physical_status === DONE_STATE);
   const timed = done.filter((v) => v.scheduled_at && v.completed_at);
+  const open = visits.filter((v) => OPEN_STATES.includes(v.physical_status));
+  const overdue = open.filter((v) => v.planner_status === "overdue").length;
   const onTime = timed.filter((v) => v.completed_at!.slice(0, 10) <= scheduledDay(v)).length;
   return {
-    planned: visits.filter((v) => OPEN_STATES.includes(v.physical_status)).length,
+    planned: open.length - overdue,
+    overdue,
     completed: done.length,
     missed: visits.filter((v) => v.physical_status === "Missed" || v.physical_status === "Rescheduled").length,
     onTimeRate: timed.length ? `${Math.round((onTime / timed.length) * 100)}%` : "—",

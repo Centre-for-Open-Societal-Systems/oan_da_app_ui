@@ -21,7 +21,7 @@ export function VisitsStats({ visits, loading, capped = false, scope }: VisitsSt
   const hint = loading ? undefined : `For ${scope}`;
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       <StatCard
         label="Planned"
         value={show(tiles?.planned)}
@@ -32,6 +32,20 @@ export function VisitsStats({ visits, loading, capped = false, scope }: VisitsSt
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="5" width="18" height="16" rx="2" />
             <path d="M8 3v4M16 3v4M3 10h18" />
+          </svg>
+        }
+      />
+      <StatCard
+        label="Overdue"
+        value={show(tiles?.overdue)}
+        hint={hint}
+        accent="border-l-amber-600"
+        tile="bg-warning-wash text-amber-700"
+        valueClassName="text-amber-700"
+        icon={
+          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
           </svg>
         }
       />
