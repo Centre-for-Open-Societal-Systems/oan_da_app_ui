@@ -69,6 +69,8 @@ interface TablePaginationProps {
   showTotal?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
+  /** The summary above the page buttons at every width, for a list in a narrow column (e.g. the approvals queue). */
+  stacked?: boolean;
 }
 
 const BOX = "flex h-8 min-w-8 items-center justify-center rounded-lg border px-2.5 text-sm font-semibold transition-all duration-200";
@@ -213,15 +215,15 @@ export function TotalBadge({ total, itemLabel = "records", className }: { total:
 
 // Table footer: "Showing 1–10 of N items · [10] per page" on the left, Previous · 1 2 3 … 10 · Next on the right. The
 // range is the rows on this page, so a short list reads "Showing 1–6 of 6", never "10 of 6" (DA-520).
-export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, showTotal = true, onPageChange, onPageSizeChange }: TablePaginationProps) {
+export function TablePagination({ page, pageSize, total, totalPages: serverPages, itemLabel, showTotal = true, onPageChange, onPageSizeChange, stacked = false }: TablePaginationProps) {
   const totalPages = Math.max(1, serverPages ?? Math.ceil(total / pageSize));
 
   // Every list shows its footer (even a single page) so the total and page size are always visible; only an empty list has none.
   if (total === 0) return null;
 
   return (
-        <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 sm:px-6 sm:py-3.5 min-[480px]:flex-row min-[480px]:items-center min-[480px]:justify-between">
-          <div className="flex items-center justify-center min-[480px]:justify-start gap-2 text-[12.5px] sm:text-[13.5px] text-slate-600 whitespace-nowrap">
+        <div className={stacked ? "flex flex-col items-center gap-2.5 border-t border-line px-3.5 py-3" : "flex flex-col gap-2.5 border-t border-line px-3.5 py-3 sm:px-6 sm:py-3.5 min-[480px]:flex-row min-[480px]:items-center min-[480px]:justify-between"}>
+          <div className={cn("flex items-center justify-center gap-2 text-[12.5px] sm:text-[13.5px] text-slate-600 whitespace-nowrap", !stacked && "min-[480px]:justify-start")}>
             {showTotal && (
               <span>
                 Showing {(() => {
@@ -239,7 +241,7 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
             <span>per page</span>
           </div>
 
-            <nav className="flex items-center justify-center min-[480px]:justify-end gap-1.5 sm:gap-2 shrink-0" aria-label="Pagination">
+            <nav className={cn("flex items-center justify-center gap-1.5 shrink-0", !stacked && "min-[480px]:justify-end sm:gap-2")} aria-label="Pagination">
               <button
                 type="button"
                 onClick={() => onPageChange(page - 1)}
@@ -249,7 +251,7 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M15 18l-6-6 6-6" />
                 </svg>
-                <span className="hidden sm:inline">Previous</span>
+                <span className={stacked ? "sr-only" : "hidden sm:inline"}>Previous</span>
               </button>
 
               {pageItems(page, totalPages).map((item, i) =>
@@ -279,7 +281,7 @@ export function TablePagination({ page, pageSize, total, totalPages: serverPages
                 disabled={page === totalPages}
                 className={cn(BOX, "gap-1.5 border-zinc-200 bg-white px-2.5 sm:px-3 text-ink hover:bg-zinc-50 disabled:cursor-not-allowed disabled:border-line-soft disabled:text-subtle disabled:hover:bg-white text-[12px] sm:text-sm")}
               >
-                <span className="hidden sm:inline">Next</span>
+                <span className={stacked ? "sr-only" : "hidden sm:inline"}>Next</span>
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M9 6l6 6-6 6" />
                 </svg>

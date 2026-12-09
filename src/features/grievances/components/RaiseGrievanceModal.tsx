@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { Dropdown, withPicked, type DropdownOption } from "@/components/ui/Dropdown";
+import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Banner } from "@/components/ui/Banner";
@@ -25,7 +27,7 @@ import {
 } from "../api";
 import { AreaPicker, type AreaSelection } from "@/features/geo";
 import { useMyProfile, type DaProfile } from "@/features/profile";
-import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { apiFarmerToFarmer, describeFarmerError, listFarmers, type ApiFarmer } from "@/features/farmers";
 import { GrievanceAttachments } from "./GrievanceAttachments";
 import { VoiceNoteRecorder } from "./VoiceNoteRecorder";
 import { MAX_EVIDENCE_FILES } from "../evidence";
@@ -59,6 +61,13 @@ const FARMER_LOOKUP_DEBOUNCE_MS = 400;
 /** Rows asked for when looking up a Farmer ID: the exact match is picked from them. */
 const FARMER_LOOKUP_PAGE_SIZE = 5;
 
+/** A farmer of the caller's area as a Farmer ID option: the name, then the Farmer-ID and Kebele. */
+const farmerOption = (f: ApiFarmer): DropdownOption => ({
+  value: f.functional_record_id ?? "",
+  label: f.record_name || f.functional_record_id || "",
+  description: [f.functional_record_id, f.kebele_name].filter(Boolean).join(" · "),
+});
+
 // FR-12 / FR-12a: native raise form → POST /grievances → external case ID. When the Grievance Service is down
 // DA Services queues the grievance and returns no ticket yet; it is forwarded once the service is back.
 export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onSubmitted }: Props) {
@@ -83,8 +92,22 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const [lookup, setLookup] = useState<{ ref: string; name: string | null } | null>(null);
   const typedRef = farmerRef.trim();
   const givenName = farmerName?.trim() && typedRef === (farmerId ?? "").trim() ? farmerName.trim() : "";
+  // The Farmer ID is picked from the farmers of the caller's own area (GET /farmers is scoped by the backend): the
+  // first page when the menu opens, typing searches the rest. Only farmers with a Farmer-ID (FR-…) can be picked.
+  const farmerPick = useLazyOptions(
+    "grievance-farmers",
+    async (search) => (await listFarmers({ searchText: search, pageSize: LAZY_OPTIONS_LIMIT })).items.filter((f) => f.functional_record_id),
+    describeFarmerError,
+  );
+  const [pickedFarmer, setPickedFarmer] = useState<ApiFarmer | null>(null);
+  const pickFarmer = (ref: string) => {
+    const row = farmerPick.items.find((f) => f.functional_record_id === ref) ?? null;
+    setPickedFarmer(row);
+    setFarmerRef(ref);
+    setLookup({ ref, name: row ? apiFarmerToFarmer(row).name || null : null });
+  };
   useEffect(() => {
-    if (!isOpen || forWhom !== "farmer" || givenName || typedRef.length < MIN_FARMER_ID_LOOKUP) return;
+    if (!isOpen || forWhom !== "farmer" || givenName || typedRef.length < MIN_FARMER_ID_LOOKUP || lookup?.ref === typedRef) return;
     let current = true;
     const timer = setTimeout(() => {
       listFarmers({ searchText: typedRef, pageSize: FARMER_LOOKUP_PAGE_SIZE }).then(
@@ -103,7 +126,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
       current = false;
       clearTimeout(timer);
     };
-  }, [isOpen, forWhom, givenName, typedRef]);
+  }, [isOpen, forWhom, givenName, typedRef, lookup]);
   const lookedUp = lookup?.ref === typedRef ? lookup : null;
   const resolvedFarmerName = givenName || lookedUp?.name || "";
   const farmerNameHint = givenName
@@ -195,10 +218,10 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const nameLocked = selfAsDa && !!self.name;
   // A record mobile the Grievance Service would refuse stays editable.
   const mobileLocked = selfAsDa && !!toEthiopianMobile(self.mobile);
-  // On behalf of a farmer: the one Submitter name holds both, "<your name> (<farmer's name>)", filled in
-  // from your record and the Farmer Registry and locked once both are known; the mobile is yours, from your record.
+  // On behalf of a farmer the submitter is you: Submitter name is your own name only (never joined with the farmer's;
+  // the farmer goes as farmer_id), from your record and locked when it is known; the mobile is yours, from your record.
   const forFarmer = forWhom === "farmer";
-  const onBehalf = forFarmer && self.name && resolvedFarmerName ? `${self.name} (${resolvedFarmerName})` : "";
+  const onBehalf = forFarmer ? self.name : "";
   const onBehalfMobile = forFarmer && !!toEthiopianMobile(self.mobile);
   const effectiveType = selfAsDa ? daType : submitterType;
   const effectiveName = forFarmer ? onBehalf || submitterName : nameLocked ? self.name : submitterName;
@@ -216,7 +239,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
   const reset = () => {
     setSubject(""); setDescription(""); setDesiredOutcome("");
-    setSubmitterName(""); setContactMobile(""); setFarmerRef(farmerId ?? "");
+    setSubmitterName(""); setContactMobile(""); setFarmerRef(farmerId ?? ""); setPickedFarmer(null); setLookup(null);
     setGrievanceType(""); clearArea();
     setConsent(true); setAnonymous(false); setAttachments([]); setVoiceNote(null);
     setError(null); setResult(null);
@@ -368,8 +391,24 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           {/* Submitter details section */}
           {forWhom === "farmer" ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField label="Farmer ID" htmlFor="grv-farmer-id" required hint={farmerId ? "From the farmer's profile." : "Required, e.g. FR-675618129549."}>
-                <Input id="grv-farmer-id" value={farmerRef} disabled={!!farmerId} onChange={(e) => setFarmerRef(e.target.value)} placeholder="FR-…" />
+              <FormField label="Farmer ID" htmlFor="grv-farmer-id" required hint={farmerId ? "From the farmer's profile." : farmerPick.error ?? "A farmer of your area."} hintTone={!farmerId && farmerPick.error ? "error" : "muted"}>
+                {farmerId ? (
+                  <Input id="grv-farmer-id" value={farmerRef} disabled placeholder="FR-…" />
+                ) : (
+                  <Dropdown
+                    id="grv-farmer-id"
+                    searchable
+                    className="w-full"
+                    value={farmerRef}
+                    disabled={submitting}
+                    onChange={pickFarmer}
+                    options={withPicked(farmerPick.items.map(farmerOption), pickedFarmer && farmerOption(pickedFarmer))}
+                    onSearch={farmerPick.onSearch}
+                    placeholder="Select farmer…"
+                    searchPlaceholder="Search name, Farmer-ID or phone…"
+                    noResultsText={farmerPick.loading ? "Loading farmers…" : (farmerPick.error ?? "No farmer found in your area")}
+                  />
+                )}
               </FormField>
               {/* Read-only: the farmer's name for the typed Farmer ID, from the farmer profile or the Farmer Registry. */}
               <FormField label="Farmer name" htmlFor="grv-farmer-name" hint={farmerNameHint} hintTone={lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}>
@@ -384,10 +423,9 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                 label="Submitter name"
                 htmlFor="grv-subname"
                 required
-                hint={onBehalf ? "Your name and the farmer's, from your record and the Farmer Registry." : farmerNameHint}
-                hintTone={!onBehalf && lookedUp && !lookedUp.name && !givenName ? "error" : "muted"}
+                {...(onBehalf ? { hint: "Your name, from your DA record." } : minLengthNote(submitterName, 2))}
               >
-                <Input id="grv-subname" value={effectiveName} disabled={!!onBehalf} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Your name (farmer's name)" />
+                <Input id="grv-subname" value={effectiveName} disabled={!!onBehalf} onChange={(e) => setSubmitterName(e.target.value)} placeholder="Your full name" />
               </FormField>
               <FormField label="Contact mobile" htmlFor="grv-mobile" required {...mobileNote}>
                 <Input id="grv-mobile" value={effectiveMobile} disabled={onBehalfMobile} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
