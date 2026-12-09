@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { APPROVAL_TABS, type ApprovalTab } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
-import { decideChangeRequest, describeProfileError, fetchAgent, listChangeRequests, PENDING_CHANGE_STATUSES, type ChangeRequest } from "@/features/profile";
+import { decideChangeRequest, describeProfileError, fetchAgent, listChangeRequests, type ChangeRequest } from "@/features/profile";
 import {
   applyWorkflowAction,
   applyWorkflowBulk,
@@ -37,17 +37,32 @@ const describeInboxError = (err: unknown) =>
 
 type DetailEntry = { detail: WorkflowDocumentDetail | null; error: string | null };
 
+/** The queue's status filter: requests still waiting (default), those already decided (the history), or both. */
+export type ApprovalStatusFilter = "pending" | "decided" | "all";
+export const APPROVAL_STATUS_FILTERS: { value: ApprovalStatusFilter; label: string }[] = [
+  { value: "pending", label: "Pending" },
+  { value: "decided", label: "Decided (history)" },
+  { value: "all", label: "All statuses" },
+];
+/** Still waiting for a decision somewhere (here, or at the other level). */
+const PENDING_CHIPS = new Set(["Awaiting verification", "With Supervisor", "With Administrator"]);
+/** The most requests read per source; the queue pages through them on screen. */
+const QUEUE_READ_LIMIT = 500;
+export const QUEUE_PAGE_SIZE = 10;
+
 // Queue, selection and review-dialog state for the approvals workspace. Two sources:
 // - DA profile changes, approved twice: a DA's request waits for a Supervisor of the DA's Woreda (level 1), then for an
 //   OAN Administrator (level 2), whose approval sends the change to the DA Registry. Listed with
-//   GET /profile/change-requests?status=Pending Supervisor,Pending Administrator (the backend lists what is in the
+//   GET /profile/change-requests (every status, so decided requests are the history; the backend lists what is in the
 //   caller's scope and says on each row whether the caller may decide it now: can_decide), decided with
 //   POST /profile/change-requests/{id}/decide (Approve / Reject / Request changes). Their trail is the request's own
 //   level 1 / level 2 record.
-// - Kebele assignments, on the Frappe Workflow APIs (Postman postman/Workflow): the queue from GET /approvals, the
+// - Kebele assignments, on the Frappe Workflow APIs (Postman postman/Workflow): the queue from GET /approvals?status=all
+//   (open and completed actions; the backend adds completed ones only for an Administrator), the
 //   selected one's details and audit trail from GET /approvals/{reference_doctype}/{reference_name}, decided with
 //   POST /approvals/action or /approvals/bulk_action (approve / reject).
-// After a decision the row shows its new status until reload.
+// The queue is filtered by status (Pending by default, Decided = the history, All) and paged on screen. After a
+// decision the row shows its new status until reload, and stays in the Pending list until then.
 export function useApprovals() {
   const role = useAuthStore((s) => s.role);
   /** The backend lets only a Supervisor of the DA's Woreda or an Admin decide; an Executive reads only. */
@@ -67,7 +82,20 @@ export function useApprovals() {
   /** GET /approvals/{doctype}/{name} answers for Kebele assignments, by document name. */
   const [details, setDetails] = useState<Record<string, DetailEntry>>({});
 
-  const [tab, setTab] = useState<ApprovalTab>("all");
+  const [tab, setTabState] = useState<ApprovalTab>("all");
+  const [statusFilter, setStatusFilterState] = useState<ApprovalStatusFilter>("pending");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(QUEUE_PAGE_SIZE);
+  /** Requests decided on this page since the last load: they stay in the Pending list, showing their new status. */
+  const [decidedHere, setDecidedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const setTab = (next: ApprovalTab) => {
+    setTabState(next);
+    setPage(1);
+  };
+  const setStatusFilter = (next: ApprovalStatusFilter) => {
+    setStatusFilterState(next);
+    setPage(1);
+  };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -84,13 +112,16 @@ export function useApprovals() {
   useEffect(() => {
     let cancelled = false;
     const readInbox = async () => {
-      const { items } = await listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE] });
-      // The Open actions only (the pending requests), one row per document.
+      const { items } = await listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE], status: "all", limit: QUEUE_READ_LIMIT });
+      // One row per document: its Open action while it waits, else its latest (newest first) completed one.
       const byDoc = new Map<string, WorkflowAction>();
-      for (const a of items) if (a.status === "Open" && !byDoc.has(a.reference_name)) byDoc.set(a.reference_name, a);
+      for (const a of items) {
+        const seen = byDoc.get(a.reference_name);
+        if (!seen || (a.status === "Open" && seen.status !== "Open")) byDoc.set(a.reference_name, a);
+      }
       return [...byDoc.values()];
     };
-    Promise.allSettled([listChangeRequests({ status: PENDING_CHANGE_STATUSES, limit: 200 }), readInbox()]).then(([profile, workflow]) => {
+    Promise.allSettled([listChangeRequests({ limit: QUEUE_READ_LIMIT }), readInbox()]).then(([profile, workflow]) => {
       if (cancelled) return;
       if (profile.status === "rejected" && workflow.status === "rejected") {
         setLoadError(describeProfileError(profile.reason));
@@ -99,6 +130,7 @@ export function useApprovals() {
       setRows(profile.status === "fulfilled" ? profile.value.items : []);
       setActions(workflow.status === "fulfilled" ? workflow.value : []);
       setDecided({});
+      setDecidedHere(new Set());
       setDetails({});
       // No approvals routes on the server (404: a Kebele assignment is Effective at once there, so none waits), or an
       // Executive with no Workflow Action access (403): nothing to report.
@@ -129,7 +161,7 @@ export function useApprovals() {
   const requests = useMemo(() => {
     const profile = (rows ?? []).map((r) => toApprovalRequest(r, areaNames, agentNames));
     const assignments = actions.map((a) => {
-      const req = toAssignmentApproval(a, docs[a.reference_name], areaNames);
+      const req = toAssignmentApproval(a, docs[a.reference_name], areaNames, agentNames);
       const done = decided[a.reference_name];
       return done ? { ...req, status: done, trail: [...req.trail.slice(0, -1), { label: done, detail: "Decided here", at: "Now", current: true }] } : req;
     });
@@ -137,13 +169,19 @@ export function useApprovals() {
   }, [rows, actions, docs, decided, areaNames, agentNames]);
 
   const kinds = APPROVAL_TABS.find((t) => t.key === tab)?.kinds ?? null;
-  const list = requests.filter((r) => !kinds || kinds.includes(r.kind));
-  const selected = requests.find((r) => r.id === selectedId) ?? list[0] ?? null;
+  const inStatus = (r: (typeof requests)[number]) =>
+    statusFilter === "all" || decidedHere.has(r.id) || (statusFilter === "pending") === PENDING_CHIPS.has(r.status);
+  const filtered = requests.filter((r) => (!kinds || kinds.includes(r.kind)) && inStatus(r));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const list = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const selected = list.find((r) => r.id === selectedId) ?? list[0] ?? null;
   const selectedIsWorkflow = selected?.source === "workflow";
 
-  // The DA's name for the selected profile request: the row's da_name, else the registry (GET /agents/{da_id}), once per DA.
+  // The DA's name for the selected request: a profile row's da_name, else the registry (GET /agents/{da_id}), once per
+  // DA. A Kebele assignment names its DA by DA-ID only (its `user` is an internal id), so it is always looked up.
   const selectedRow = selectedIsWorkflow ? undefined : (rows ?? []).find((r) => r.name === selected?.id);
-  const selectedDaId = selectedIsWorkflow || selectedRow?.da_name ? undefined : selected?.daId;
+  const selectedDaId = selectedRow?.da_name ? undefined : selected?.daId;
   const knownName = selectedDaId ? agentNames[selectedDaId] : undefined;
   useEffect(() => {
     if (!selectedDaId || knownName !== undefined) return;
@@ -242,6 +280,7 @@ export function useApprovals() {
     setRows((prev) => (prev ?? []).map((r) => updated.find((u) => u.name === r.name) ?? r));
 
     const done = new Set([...doneInbox, ...updated.map((u) => u.name)]);
+    setDecidedHere((prev) => new Set([...prev, ...done]));
     setChecked((prev) => new Set([...prev].filter((id) => !done.has(id))));
     setDeciding(false);
     if (failures.length) setError(failures.join(" · "));
@@ -300,6 +339,16 @@ export function useApprovals() {
     dismissError: () => setError(null),
     tab,
     setTab,
+    statusFilter,
+    setStatusFilter,
+    page: currentPage,
+    setPage,
+    pageSize,
+    setPageSize: (size: number) => {
+      setPageSize(size);
+      setPage(1);
+    },
+    total: filtered.length,
     list,
     selected,
     setSelectedId,

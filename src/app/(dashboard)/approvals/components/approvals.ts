@@ -142,16 +142,17 @@ const docText = (doc: Record<string, unknown> | undefined, field: string): strin
 /**
  * A Kebele assignment waiting in the approvals inbox (a GET /approvals Workflow Action) in the queue's shape. Its
  * details (DA, Kebele, Woreda, effective date, geofence) come from the document of GET /approvals/{doctype}/{name}
- * (`doc`) once it is read; until then the row shows the action's own fields.
+ * (`doc`) once it is read; until then the row shows the action's own fields. `agentNames` maps a DA-ID to the
+ * registry's full name: the Agent is shown by name, never by the document's internal `user` id.
  */
-export function toAssignmentApproval(action: WorkflowAction, doc: Record<string, unknown> | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
+export function toAssignmentApproval(action: WorkflowAction, doc: Record<string, unknown> | undefined, areaNames: Record<string, string> = {}, agentNames: Record<string, string> = {}): ApprovalRequest {
   const name = (code: string | null) => (code ? (areaNames[code] ?? code) : "—");
   const daId = docText(doc, "da_id")?.toUpperCase() ?? null;
   const kebeleCode = docText(doc, "kebele");
   const woredaCode = docText(doc, "woreda");
   const kebele = name(kebeleCode);
   const woredaName = name(woredaCode);
-  const agent = docText(doc, "user") ?? daId ?? "—";
+  const agent = (daId && agentNames[daId]) || daId || "—";
   const by = action.owner_full_name || action.owner || "—";
   const state = docText(doc, "workflow_state") ?? action.workflow_state ?? "Awaiting approval";
   const open = action.status === "Open";
@@ -172,7 +173,7 @@ export function toAssignmentApproval(action: WorkflowAction, doc: Record<string,
     status,
     data: [
       { label: "DA-ID", value: daId ?? "—" },
-      { label: "Agent user", value: agent },
+      { label: "Agent", value: agent },
       { label: "Kebele", value: kebele },
       { label: "Woreda", value: woredaName },
       { label: "Effective date", value: formatAssignmentDate(docText(doc, "effective_date")) },

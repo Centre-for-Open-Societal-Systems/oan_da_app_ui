@@ -105,7 +105,8 @@ export function VisitsTable() {
   const statusOptions = optionsOf(statuses, [...STATUS_ORDER.filter((s) => statuses.includes(s)), ...new Set(statuses.filter((s) => !STATUS_ORDER.includes(s)))]);
   const filterFields: FilterFieldConfig[] = [
     ...(isDA ? [] : [{ key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agent", options: agentOptions }]),
-    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebele", options: kebeleOptions },
+    // A DA works in their own Kebele only, so they get no Kebele filter (here or on the column).
+    ...(isDA ? [] : [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebele", options: kebeleOptions }]),
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All", options: statusOptions },
   ];
   const [filters, setFilters] = useState<VisitFilters>(EMPTY);
@@ -215,7 +216,7 @@ export function VisitsTable() {
               )}
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Farmer</th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">
-                <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />
+                {isDA ? "Kebele" : <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />}
               </th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Visit type</th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Purpose</th>
