@@ -38,6 +38,8 @@ interface DataTableProps<T> {
   itemLabel?: string;
   /** Set false for tiny fixed lists that should not page. */
   paginate?: boolean;
+  /** A list that is not paged shows "Showing 1–N of N" under its rows; false hides it (e.g. when the caller pages the list itself). */
+  showCount?: boolean;
   tableClassName?: string;
 }
 
@@ -51,7 +53,7 @@ const quotedSearch = (query: string) => {
 };
 
 // Generic bordered table used by the registry / queue screens. Header + zebra-free rows match FarmersTable.
-export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitle = "Nothing to show", emptyHint, onRetry, onRowClick, minWidth = "900px", selectedKey, rowClassName, searchable, searchPlaceholder: placeholderOverride, title, itemLabel = "records", paginate = true, tableClassName }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitle = "Nothing to show", emptyHint, onRetry, onRowClick, minWidth = "900px", selectedKey, rowClassName, searchable, searchPlaceholder: placeholderOverride, title, itemLabel = "records", paginate = true, showCount = true, tableClassName }: DataTableProps<T>) {
   const isClassMinWidth = typeof minWidth === "string" && (minWidth.startsWith("min-w") || minWidth.startsWith("w-"));
   const [query, setQuery] = useState("");
   const visibleRows = searchable ? rows.filter((row) => matchesQuery(query, row)) : rows;
@@ -146,6 +148,11 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
       </table>
     </div>
     {paginate && state === "ready" && visibleRows.length > 0 && <TablePagination {...paginationProps} itemLabel={itemLabel} />}
+    {!paginate && showCount && state === "ready" && visibleRows.length > 0 && (
+      <div className="border-t border-line px-3.5 py-3 text-[12.5px] text-slate-600 sm:px-6 sm:py-3.5 sm:text-[13.5px]">
+        Showing 1–{visibleRows.length.toLocaleString()} of {visibleRows.length.toLocaleString()} {itemLabel}
+      </div>
+    )}
     </>
   );
 }

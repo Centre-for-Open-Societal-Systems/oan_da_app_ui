@@ -440,10 +440,10 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
             <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
           </FormField>
-          <FormField label="Description" htmlFor="grv-desc" required={!hasVoiceNote} {...(hasVoiceNote ? { hint: "Optional: a voice recording is attached." } : minLengthNote(description, minDescription, "Or record a voice note. "))}>
+          <VoiceNoteRecorder value={voiceNote} onChange={setVoiceNote} disabled={submitting} full={attachments.length >= MAX_EVIDENCE_FILES} />
+          <FormField label="Description" htmlFor="grv-desc" required={!hasVoiceNote} {...(hasVoiceNote ? { hint: "Optional: a voice recording is attached." } : minLengthNote(description, minDescription, "Or record a voice note above. "))}>
             <Textarea id="grv-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What happened, where, and when" />
           </FormField>
-          <VoiceNoteRecorder value={voiceNote} onChange={setVoiceNote} disabled={submitting} full={attachments.length >= MAX_EVIDENCE_FILES} />
           <GrievanceAttachments files={attachments} onChange={setAttachments} disabled={submitting} limit={MAX_EVIDENCE_FILES - (voiceNote ? 1 : 0)} />
           <FormField label="Desired outcome" htmlFor="grv-outcome">
             <Textarea id="grv-outcome" rows={2} value={desiredOutcome} onChange={(e) => setDesiredOutcome(e.target.value)} placeholder="What resolution the submitter is seeking" />

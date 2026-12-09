@@ -109,6 +109,9 @@ const errorText = (err: unknown, fallback: string) => (err instanceof Error && e
 const readableUser = (user: string) => (!user || /.internal$/i.test(user) ? "—" : user);
 
 /** Login id (lower case) → name for everyone in the team tree (GET /agents/my-team/tree). */
+/** Package cards shown at once; more packages than this get Previous / Next arrows. */
+const SEGMENT_PAGE = 3;
+
 function collectNames(node: TeamTreeNode | null, into: Map<string, string>) {
   if (!node) return;
   if (node.user && node.full_name) into.set(node.user.toLowerCase(), node.full_name);
@@ -164,7 +167,10 @@ export function BeneficiariesWorkspace() {
   const [reload, setReload] = useState(0);
   const userNames = useUserNames();
   // Packages are created and switched on or off by an administrator, on their own page.
-  const isAdmin = useAuthStore((s) => s.role) === "Admin";
+  const role = useAuthStore((s) => s.role);
+  const isAdmin = role === "Admin";
+  /** The Executive only reads Model Farmers: no Add Model Farmer. */
+  const readOnly = role === "Executive";
 
   const [segments, setSegments] = useState<Loaded<ApiSegment[]> | null>(null);
   const [links, setLinks] = useState<(Loaded<ApiFarmerBeneficiary[]> & { key: string; total: number }) | null>(null);
@@ -268,6 +274,12 @@ export function BeneficiariesWorkspace() {
   }, [pickerOpen]);
 
   const segmentList = useMemo(() => segments?.data ?? [], [segments]);
+  // Package cards show three at a time; more than three get Previous / Next arrows (DA-package paging).
+  const [cardStart, setCardStart] = useState(0);
+  const cardStep = SEGMENT_PAGE;
+  const cardMax = Math.max(0, segmentList.length - SEGMENT_PAGE);
+  const cardFrom = Math.min(cardStart, cardMax);
+  const pagedCards = segmentList.length > SEGMENT_PAGE;
   const titleOf = (id: string) => segmentTitle(segmentList, id);
 
   // Farmer names: one GET /farmers per Kebele on the page (usually one), never one call per farmer. Kept across pages.
@@ -508,18 +520,20 @@ export function BeneficiariesWorkspace() {
               <span>Add Package</span>
             </Link>
           )}
-          <Button
-            variant="brand"
-            size="md"
-            className="w-full sm:w-auto px-5 gap-2 h-10 justify-center shadow-xs"
-            onClick={openAdd}
-            disabled={segmentList.length === 0}
-          >
-            <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span>Add Model Farmer</span>
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="brand"
+              size="md"
+              className="w-full sm:w-auto px-5 gap-2 h-10 justify-center shadow-xs"
+              onClick={openAdd}
+              disabled={segmentList.length === 0}
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Add Model Farmer</span>
+            </Button>
+          )}
           </>
         }
       />
@@ -530,8 +544,21 @@ export function BeneficiariesWorkspace() {
       ) : segments && segmentList.length === 0 ? (
         <Banner tone="info">{isAdmin ? "No active packages yet. Use Add Package to create the first one." : "No active packages yet. An administrator creates them."}</Banner>
       ) : (
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-4">
-          {segmentList.map((s, i) => {
+        <div className="flex items-stretch gap-2 sm:gap-3">
+          {pagedCards && (
+            <button
+              type="button"
+              aria-label="Previous packages"
+              disabled={cardFrom === 0}
+              onClick={() => setCardStart(Math.max(0, cardFrom - cardStep))}
+              className="flex w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-ink shadow-xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+            </button>
+          )}
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+          {segmentList.slice(cardFrom, cardFrom + SEGMENT_PAGE).map((s, k) => {
+            const i = cardFrom + k;
             const active = singleSegment === s.name;
             const look = segmentLook(i);
             const style = SEGMENT_STYLE[look.tone]!;
@@ -603,6 +630,18 @@ export function BeneficiariesWorkspace() {
               </button>
             );
           })}
+          </div>
+          {pagedCards && (
+            <button
+              type="button"
+              aria-label="Next packages"
+              disabled={cardFrom >= cardMax}
+              onClick={() => setCardStart(Math.min(cardMax, cardFrom + cardStep))}
+              className="flex w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-ink shadow-xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
+            </button>
+          )}
         </div>
       )}
 
@@ -649,7 +688,7 @@ export function BeneficiariesWorkspace() {
             state={linksLoading ? "loading" : "ready"}
             onRowClick={(b) => router.push(farmerHref(b))}
             emptyTitle={!links ? "Loading Model Farmers…" : activeFilterCount === 0 && !query.trim() ? "No Model Farmers yet" : "No Model Farmers match the selected filters"}
-            emptyHint={!links ? undefined : activeFilterCount === 0 && !query.trim() ? "Use Add Model Farmer to link farmers to a package." : "Clear a filter or try a different search (the search looks at this page)."}
+            emptyHint={!links ? undefined : activeFilterCount === 0 && !query.trim() ? (readOnly ? "Farmers linked to a package appear here." : "Use Add Model Farmer to link farmers to a package.") : "Clear a filter or try a different search (the search looks at this page)."}
           />
         )}
 
