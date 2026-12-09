@@ -12,6 +12,10 @@ import { newestFirst } from "@/lib/utils";
 
 const FORM_ID = "kb-category-form";
 const EMPTY = { name: "", nameAm: "", sortOrder: "", enabled: true };
+// Sort order: the place of the tab, a whole number from 0 to 9999. The box takes digits only, so no decimal or sign.
+const SORT_ORDER_DIGITS = 4;
+// Both names are Data fields of KB Category, which hold 140 characters.
+const NAME_MAX = 140;
 
 interface KbCategoriesModalProps {
   onClose: () => void;
@@ -70,7 +74,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
     const categoryName = form.name.trim();
     if (!categoryName) return setError("Enter the category name.");
     const sortOrder = form.sortOrder.trim() === "" ? undefined : Number(form.sortOrder);
-    if (sortOrder !== undefined && !Number.isInteger(sortOrder)) return setError("Sort order must be a whole number.");
+    if (sortOrder !== undefined && !/^\d{1,4}$/.test(form.sortOrder.trim())) return setError("Sort order must be a whole number from 0 to 9999.");
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -119,15 +123,15 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
               <label htmlFor="kb-cat-name" className="text-[13.5px] font-medium text-ink">
                 Category name <span className="text-danger">*</span>
               </label>
-              <Input id="kb-cat-name" value={form.name} onChange={(e) => change({ name: e.target.value })} placeholder="e.g. Fertilizers and Pesticides" required maxLength={140} />
+              <Input id="kb-cat-name" value={form.name} onChange={(e) => change({ name: e.target.value })} placeholder="e.g. Fertilizers and Pesticides" required maxLength={NAME_MAX} />
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="kb-cat-name-am" className="text-[13.5px] font-medium text-ink">Category name (Amharic)</label>
-              <Input id="kb-cat-name-am" value={form.nameAm} onChange={(e) => change({ nameAm: e.target.value })} placeholder="Optional" />
+              <Input id="kb-cat-name-am" value={form.nameAm} onChange={(e) => change({ nameAm: e.target.value })} placeholder="Optional" maxLength={NAME_MAX} />
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="kb-cat-sort" className="text-[13.5px] font-medium text-ink">Sort order</label>
-              <Input id="kb-cat-sort" type="number" step={1} value={form.sortOrder} onChange={(e) => change({ sortOrder: e.target.value })} placeholder="0" />
+              <Input id="kb-cat-sort" inputMode="numeric" maxLength={SORT_ORDER_DIGITS} value={form.sortOrder} onChange={(e) => change({ sortOrder: e.target.value.replace(/\D/g, "").slice(0, SORT_ORDER_DIGITS) })} placeholder="0" />
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-[13.5px] font-medium text-ink">Enabled</span>
