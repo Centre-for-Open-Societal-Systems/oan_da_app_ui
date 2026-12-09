@@ -11,6 +11,8 @@ export interface SupervisorRow {
   id: string;
   name: string;
   user: string | null;
+  /** The supervisor's DA-ID from the DA Hierarchy node, shown under the name. */
+  daId?: string | null;
   /** The designation as set on the node; "Supervisor" when it has none. */
   title: string;
   /** Who the supervisor reports to; null at the top of the tree. */
@@ -63,6 +65,7 @@ export function supervisorRows(tree: TeamTreeNode | null): SupervisorRow[] {
         id: node.name,
         name: personName(node),
         user: node.user,
+        daId: node.da_id ?? null,
         title: node.designation?.trim() || "Supervisor",
         reportsTo: parent?.user ? personName(parent) : null,
         area: areaOfNode(node),

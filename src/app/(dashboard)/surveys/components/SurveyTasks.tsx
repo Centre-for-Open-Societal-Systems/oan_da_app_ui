@@ -121,7 +121,11 @@ export function SurveyTasks() {
     {
       key: "actions", header: "Actions", align: "center",
       cell: (s) =>
-        s.status === "Closed" ? <span className="whitespace-nowrap text-[12.5px] text-subtle">Window closed</span>
+        // The API says Closed both when the window has ended and when the survey was closed before its window ended
+        // (Close on the template). Only the first is "Window closed" (DA-545).
+        s.status === "Closed" ? (
+          <span className="whitespace-nowrap text-[12.5px] text-subtle">{s.window_close && s.window_close < today ? "Window closed" : "Closed by the survey owner"}</span>
+        )
           : s.window_open > today ? <span className="whitespace-nowrap text-[12.5px] text-subtle">Opens {s.window.open}</span>
             : <RowAction href={`/surveys/${s.id}`} tone="solid">Collect response</RowAction>,
     },

@@ -20,7 +20,7 @@ import {
   type Plot,
   type Visit,
 } from "@/features/farmers";
-import { listVisits } from "@/features/visits";
+import { listVisits, withVisitKebeles } from "@/features/visits";
 import { ProfileHeader } from "./ProfileHeader";
 import { ProfileStats } from "./ProfileStats";
 import { DEFAULT_PROFILE_TAB, ProfileTabs, type ProfileTab } from "./ProfileTabs";
@@ -85,7 +85,8 @@ function FarmerProfile({ id }: { id: string }) {
       } else if (need === "visits") {
         // GET /visits?farmer_id=: the farmer's visits, oldest first, so the history reverses them (newest on top).
         // That list has no outcome or completed_at; the visit's purpose stands in as its summary.
-        listVisits({ farmer_id: code, limit: 50, start: 0 }).then(
+        // A visit saved without a Kebele shows its DA's (withVisitKebeles).
+        listVisits({ farmer_id: code, limit: 50, start: 0 }).then(async (res) => ({ ...res, items: await withVisitKebeles(res.items) })).then(
           (res) => {
             const items = res.items.map((v) => apiVisitToVisit({ ...v, outcome: v.purpose, completed_at: null })).reverse();
             // Last visit: the newest completed one.

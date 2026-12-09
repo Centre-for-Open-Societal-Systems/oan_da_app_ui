@@ -74,8 +74,10 @@ export function toWoredaHealth(data: WoredaSummaryResponse): WoredaProgrammeHeal
   };
 }
 
-/** The table filters the summary API understands. Each takes one exact value; the woreda itself is read from the token. */
+/** The filters the summary API understands. Each takes one exact value. */
 export interface WoredaFilters {
+  /** The Woreda code; the backend needs it named (it is not taken from the token). */
+  woreda?: string;
   /** Free text over kebele name and code, farmers, agents, visit %, status and last sync. */
   q?: string;
   /** A kebele code (not its display name). */
@@ -88,6 +90,7 @@ export interface WoredaFilters {
 /** The summary query string for a date range and the table filters; blank filters are left out. */
 export function woredaHealthQuery({ from, to }: DateRange, filters: WoredaFilters = {}): URLSearchParams {
   const query = new URLSearchParams({ from, to, limit: String(PAGE_LIMIT) });
+  if (filters.woreda) query.set("woreda", filters.woreda);
   const q = filters.q?.trim();
   if (q) query.set("q", q);
   if (filters.kebele) query.set("kebele", filters.kebele);

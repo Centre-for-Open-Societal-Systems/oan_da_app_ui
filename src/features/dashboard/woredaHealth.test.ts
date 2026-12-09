@@ -61,6 +61,10 @@ describe("woredaHealthQuery", () => {
     expect(query.get("agents")).toBe("2");
   });
 
+  it("names the Woreda, which the backend needs", () => {
+    expect(woredaHealthQuery(range, { woreda: "ET041006" }).get("woreda")).toBe("ET041006");
+  });
+
   it("keeps an agent count of zero and drops a blank search", () => {
     const query = woredaHealthQuery(range, { q: "   ", agents: 0 });
     expect(query.has("q")).toBe(false);

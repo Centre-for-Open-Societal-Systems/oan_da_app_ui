@@ -2,6 +2,7 @@ import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
+import { withVisitKebeles } from "./visitKebeles";
 import type { PlannerStatus, VisitRecord, VisitStatus } from "./types";
 
 /** One question a farmer asked and the advice given, on an Advisory visit. */
@@ -87,7 +88,9 @@ export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[
  * page is read and ordered here.
  */
 export async function listLatestVisits(q: Omit<VisitQuery, "limit" | "start">, limit: number): Promise<{ items: ApiVisit[]; all: ApiVisit[]; total: number; capped: boolean }> {
-  const { items: read, capped } = await listAllVisits(q);
+  // A visit saved without a Kebele shows its DA's (withVisitKebeles).
+  const { items: listed, capped } = await listAllVisits(q);
+  const read = await withVisitKebeles(listed);
   const all = q.date
     ? [...read].sort((a, b) => (visitTime(a) ?? "").localeCompare(visitTime(b) ?? ""))
     : newestFirst(newestFirst(read, visitTime), (v) => v.name);
