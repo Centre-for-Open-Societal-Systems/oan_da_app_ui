@@ -185,8 +185,14 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
         setError("Your account could not be read. Sign in again and retry.");
         return;
       }
-      // Every farmer's latitude / longitude must be complete and in range before anything is sent.
+      // Every farmer needs a registered plot picked (a farmer with none cannot be visited), and the plot's latitude /
+      // longitude must be in range before anything is sent.
       for (const f of selected) {
+        if (!(locations[f.id] ?? EMPTY_LOCATION).plotRef) {
+          const noPlot = "Pick the plot to visit. A farmer with no registered plot cannot be visited.";
+          setError(selected.length > 1 ? `${f.name}: ${noPlot}` : noPlot);
+          return;
+        }
         const { error: bad } = parseLocation(locations[f.id] ?? EMPTY_LOCATION);
         if (bad) {
           setError(selected.length > 1 ? `${f.name}: ${bad}` : bad);
