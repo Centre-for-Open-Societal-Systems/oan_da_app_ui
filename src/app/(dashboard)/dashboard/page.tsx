@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import { RoleDashboard } from "./components/RoleDashboard";
 import { AgentOverview } from "./components/AgentOverview";
 import { TodayPlanListSection } from "./components/TodayPlanListSection";
-import { TeamKebelesSection } from "./components/TeamKebelesSection";
+import { QuickActionsSection } from "./components/QuickActionsSection";
 import { SupervisorDashboard } from "./components/SupervisorDashboard";
 import { ExecutiveDashboard } from "./components/ExecutiveDashboard";
 import { AdminDashboard } from "./components/AdminDashboard";
@@ -26,7 +26,7 @@ export default function DashboardPage() {
         <div className="flex w-full flex-col gap-3 sm:gap-4">
           <AgentOverview />
           <TodayPlanListSection />
-          <TeamKebelesSection />
+          <QuickActionsSection />
         </div>
       }
     />
