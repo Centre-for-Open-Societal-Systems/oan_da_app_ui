@@ -98,7 +98,6 @@ export function AgentsRegistry() {
   const router = useRouter();
   const role = useAuthStore((s) => s.role);
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
-  const canImport = role === "Admin";
   const isDA = role === "DA";
   // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
   const showAttendance = role === "Supervisor" || role === "Admin";
@@ -399,15 +398,6 @@ export function AgentsRegistry() {
               >
                 Advisors
               </Link>
-            )}
-            {canImport && (
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="inline-flex shrink-0 whitespace-nowrap h-9 sm:h-10 items-center justify-center gap-2 rounded-xl bg-brand-green px-3 sm:px-4 text-[12.5px] sm:text-[13.5px] font-semibold text-white transition-colors hover:bg-brand-green-dark shadow-xs"
-              >
-                Import agents
-              </button>
             )}
             <ExportButton
               icon={false}

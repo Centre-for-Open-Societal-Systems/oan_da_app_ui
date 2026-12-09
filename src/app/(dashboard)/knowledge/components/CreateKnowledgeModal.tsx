@@ -197,10 +197,13 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
           <Button variant="outline" onClick={close} disabled={saving}>Cancel</Button>
           {canChooseStatus ? (
             <>
-              <Button variant="outline" onClick={() => submit("Draft")} disabled={saving || (touched && !valid)} className="gap-2">
-                {savingAs === "Draft" && <Spinner className="h-4 w-4" />}
-                Save as draft
-              </Button>
+              {/* A YouTube video has no draft: it is published or archived (DA-527). */}
+              {kind === "article" && (
+                <Button variant="outline" onClick={() => submit("Draft")} disabled={saving || (touched && !valid)} className="gap-2">
+                  {savingAs === "Draft" && <Spinner className="h-4 w-4" />}
+                  Save as draft
+                </Button>
+              )}
               <Button variant="brand" onClick={() => submit("Published")} disabled={saving || (touched && !valid)} className="gap-2">
                 {savingAs === "Published" && <Spinner className="h-4 w-4" />}
                 Publish

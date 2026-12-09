@@ -322,7 +322,7 @@ function supervisorColumns(label: (code: string) => string): Column<SupervisorRo
             <p className="truncate font-semibold text-ink text-[13.5px]">{r.name}</p>
             <p className="truncate text-[11.5px] text-muted">
               {r.title}
-              {r.user && r.user !== r.name ? ` · ${r.user}` : ""}
+              {r.daId ? ` · ${r.daId}` : ""}
             </p>
           </div>
         </div>

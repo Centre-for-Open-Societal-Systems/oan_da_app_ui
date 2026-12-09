@@ -161,13 +161,14 @@ export function ServicesWorkspace({ farmer }: { farmer: Farmer }) {
           rowKey={(r) => r.application_id}
           minWidth="760px"
           paginate={false}
+          showCount={false}
           state={loading ? "loading" : listError ? "error" : "ready"}
           onRetry={() => setReload((n) => n + 1)}
           emptyTitle={listError ?? "No credit applications for this farmer yet"}
           emptyHint={listError ? undefined : "Applications the partner bank receives for this farmer appear here."}
         />
         {listError && <p className="px-5 pb-4 text-[13px] text-danger" role="alert">{listError}</p>}
-        {pagination && pagination.total_pages > 1 && (
+        {pagination && (
           <TablePagination
             page={pagination.page}
             pageSize={PAGE_SIZE}
