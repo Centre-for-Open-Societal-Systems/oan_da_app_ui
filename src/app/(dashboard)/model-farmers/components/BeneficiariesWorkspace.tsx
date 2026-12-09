@@ -672,6 +672,7 @@ export function BeneficiariesWorkspace() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
+          showDateRange={false}
           onApply={(next) => applyFilters({ farmer: next.farmer ?? new Set(), kebele: next.kebele ?? new Set(), segment: next.segment ?? new Set() })}
         />
       </Card>
