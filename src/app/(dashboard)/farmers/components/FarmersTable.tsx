@@ -349,7 +349,7 @@ export function FarmersTable() {
           </table>
         </div>
 
-        <TablePagination {...paginationProps} itemLabel="farmers" showTotal={false} />
+        <TablePagination {...paginationProps} itemLabel="farmers" />
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}

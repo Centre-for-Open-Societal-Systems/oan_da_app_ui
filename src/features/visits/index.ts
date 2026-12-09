@@ -9,6 +9,7 @@ export * from "./components/VisitStatusPill";
 export * from "./api";
 export * from "./planner";
 export { kebeleName, loadKebeleNames } from "./kebeleNames";
+export { withVisitKebeles } from "./visitKebeles";
 export * from "./components/StartVisitModal";
 export * from "./components/LogOutcomeModal";
 export * from "./components/CancelVisitModal";

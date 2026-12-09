@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import { Banner } from "@/components/ui/Banner";
@@ -121,10 +122,23 @@ export function SurveyCapture({ id }: { id: string }) {
   const parameters = useMemo(() => [CONSENT_STEP, ...(task?.parameters ?? []).filter((p) => p.type !== "consent" && p.type !== "auto")], [task]);
   const visibleParams = useMemo(() => parameters.filter((p) => !p.condition || answers[p.condition.parameterId] === p.condition.equals), [parameters, answers]);
 
+  // Typed answers are lost on reload, close or Back, so the user is asked first (DA-580) until the response is sent.
+  const router = useRouter();
+  const unsent = Object.keys(answers).length > 0 && status !== "Synced" && status !== "Queued";
+  const leaveCapture = () => {
+    if (!unsent || window.confirm("Leave without saving? The answers typed here will be lost.")) router.push("/surveys");
+  };
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
+
   if (loadError) {
     return (
       <div className="flex w-full flex-col gap-4">
-        <BackLink href="/surveys" label="Back to Surveys" />
+        <BackLink onClick={leaveCapture} label="Back to Surveys" />
         <Card className="shadow-card"><EmptyState tone="error" title="Couldn't open this survey" hint={loadError} actionLabel="Retry" onAction={() => { setLoadError(null); refresh(); }} /></Card>
       </div>
     );
@@ -132,7 +146,7 @@ export function SurveyCapture({ id }: { id: string }) {
   if (!task) {
     return (
       <div className="flex w-full flex-col gap-4">
-        <BackLink href="/surveys" label="Back to Surveys" />
+        <BackLink onClick={leaveCapture} label="Back to Surveys" />
         <Card className="shadow-card"><p className="py-10 text-center text-[14px] text-ink-soft">Loading survey…</p></Card>
       </div>
     );
@@ -237,7 +251,7 @@ export function SurveyCapture({ id }: { id: string }) {
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <BackLink href="/surveys" label="Back to Surveys" />
+      <BackLink onClick={leaveCapture} label="Back to Surveys" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
         {/* Task context */}
@@ -521,7 +535,7 @@ export function SurveyCapture({ id }: { id: string }) {
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() => setStep(n)}
+                        disabled={submitting || (!consent && p.type !== "consent")} onClick={() => setStep(n)}
                         aria-current={isCurrent ? "step" : undefined}
                         aria-label={`${p.type === "consent" ? "Consent" : `Question ${questionNo(p)}`}${answered ? ", answered" : flagged ? ", needs an answer" : ""}`}
                         className={cn(
@@ -575,6 +589,9 @@ export function SurveyCapture({ id }: { id: string }) {
                   Previous
                 </Button>
                 {isLast ? (
+                  <div className="flex items-center gap-3">
+                  {/* Says why Submit is off (DA-578): the consent comes first. */}
+                  {!consent && !declined && <span className="text-[12.5px] text-muted">{"Take the farmer's consent first to submit."}</span>}
                   <Button
                     type="submit"
                     variant={declined ? "outline" : "brand"}
@@ -583,6 +600,7 @@ export function SurveyCapture({ id }: { id: string }) {
                   >
                     {submitting ? "Submitting…" : declined ? "End response (Declined)" : "Submit response"}
                   </Button>
+                  </div>
                 ) : (
                   // Navigation: requires consent if on consent step
                   <Button
@@ -590,7 +608,14 @@ export function SurveyCapture({ id }: { id: string }) {
                     variant="brand"
                     className="h-10 px-5 sm:px-6 font-semibold text-[13.5px]"
                     disabled={submitting || (current?.type === "consent" && !consent)}
-                    onClick={() => setStep(index + 1)}
+                    onClick={() => {
+                      // A required question must be answered before Next (DA-582); the banner and red marks say which are missing.
+                      if (current?.required && !isAnswered(current)) {
+                        setShowErrors(true);
+                        return;
+                      }
+                      setStep(index + 1);
+                    }}
                   >
                     Next
                   </Button>

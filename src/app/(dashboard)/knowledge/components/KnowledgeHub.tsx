@@ -143,18 +143,20 @@ export function KnowledgeHub() {
   const [articles, setArticles] = useState<Loaded<KbArticleSummary> | null>(null);
   const [videos, setVideos] = useState<Loaded<KbVideo> | null>(null);
 
-  // Category and status are filtered by the API; the search box filters what was loaded.
-  const key = `${isYoutube ? "v" : "a"}|${category}|${canCreate ? status : ""}|${reload}`;
+  // Category and status are filtered by the API; the search box filters what was loaded. A video has no Draft status
+  // (DA-527), so a Draft pick from the Articles tab does not filter the videos.
+  const listStatus = isYoutube && status === "Draft" ? "" : status;
+  const key = `${isYoutube ? "v" : "a"}|${category}|${canCreate ? listStatus : ""}|${reload}`;
   useEffect(() => {
     let live = true;
-    const q = { category: category || undefined, status: canCreate && status ? status : undefined };
+    const q = { category: category || undefined, status: canCreate && listStatus ? listStatus : undefined };
     const fail = (err: unknown) => ({ key, error: err instanceof Error ? err.message : "Could not load the Knowledge Base." });
     if (isYoutube) listKbVideos(q).then((p) => live && setVideos({ key, items: p.items }), (e) => live && setVideos(fail(e)));
     else listKbArticles(q).then((p) => live && setArticles({ key, items: p.items }), (e) => live && setArticles(fail(e)));
     return () => {
       live = false;
     };
-  }, [key, isYoutube, category, status, canCreate]);
+  }, [key, isYoutube, category, listStatus, canCreate]);
 
   const current = isYoutube ? videos : articles;
   const loading = !current || current.key !== key;
@@ -299,12 +301,12 @@ export function KnowledgeHub() {
               {canCreate && (
                 <Select
                   aria-label="Status"
-                  value={status}
+                  value={listStatus}
                   onChange={(e) => setStatus(e.target.value as KbStatus | "")}
                   className="h-9 w-auto min-w-[110px] sm:min-w-[120px] text-[12.5px] sm:text-[13px]"
                 >
                   <option value="">All statuses</option>
-                  {KB_STATUSES.map((s) => (
+                  {KB_STATUSES.filter((s) => !(isYoutube && s === "Draft")).map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </Select>
