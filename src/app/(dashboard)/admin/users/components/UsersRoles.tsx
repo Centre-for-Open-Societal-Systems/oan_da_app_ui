@@ -98,8 +98,8 @@ export function UsersRoles() {
     };
   }, [hasBackendSession]);
 
-  // The user's name (DA-ID for a DA's assignment as a second key), else the id itself.
-  const userName = (u: RbacAssignment) => nameOf(u.userId) ?? nameOf(u.daId) ?? u.userId;
+  // The user's name (DA-ID for a DA's assignment as a second key), else the DA-ID. The internal user id is never shown.
+  const userName = (u: RbacAssignment) => nameOf(u.userId) ?? nameOf(u.daId) ?? (u.daId || "—");
   const assignedByName = (u: RbacAssignment) => nameOf(u.assignedBy) ?? u.assignedBy;
 
   // Scopes are stored as area-master codes; the names make the table readable. Older rows that hold a name show as is.
@@ -133,7 +133,7 @@ export function UsersRoles() {
       (filters.active.size === 0 || filters.active.has(activeLabel(u))) &&
       (filters.region.size === 0 || filters.region.has(u.regionScope)) &&
       (filters.scope.size === 0 || filters.scope.has(u.woredaScope)) &&
-      matchesQuery(query, u, userName(u), assignedByName(u), ROLE_LABELS[u.role], activeLabel(u)),
+      matchesQuery(query, userName(u), u.daId, scopeText(u.regionScope), scopeText(u.woredaScope), u.effectiveFrom, u.effectiveTo, assignedByName(u), ROLE_LABELS[u.role], activeLabel(u)),
   );
 
   const columns: Column<RbacAssignment>[] = [
@@ -143,7 +143,7 @@ export function UsersRoles() {
       cell: (u) => (
         <span>
           <span className="font-medium text-ink">{userName(u)}</span>
-          {userName(u) !== u.userId && <span className="block text-[12px] text-muted">{u.userId}</span>}
+          {u.daId && userName(u) !== u.daId && <span className="block font-mono text-[12px] text-muted">{u.daId}</span>}
         </span>
       ),
     },
