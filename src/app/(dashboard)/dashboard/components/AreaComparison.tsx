@@ -5,11 +5,12 @@ import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
-import { Pill } from "@/components/ui/Pill";
+import { Pill, type PillTone } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { listMyTeam } from "@/features/agents";
-import { STATUS_TONE, type KebeleStatus } from "@/features/dashboard";
+import type { KebeleCoverage } from "@/features/assignments";
+import { formatDateTime, STATUS_TONE, type KebeleStatus } from "@/features/dashboard";
 import { listKbGeo, type KbGeo } from "@/features/communication";
 import { countKebeleFarmers, listFarmers } from "@/features/farmers";
 import { GRIEVANCE_PAGE_MAX, listGrievances, type ApiGrievance } from "@/features/grievances";
@@ -24,11 +25,20 @@ const GRIEVANCE_PAGES_MAX = 20;
 type SortKey = "grievances" | "name";
 
 const STATUSES: KebeleStatus[] = ["On track", "Watch", "At risk"];
+const COVERAGE_STATES: KebeleCoverage["coverage"][] = ["Full", "Agent on leave", "Flagged", "Uncovered"];
+const COVERAGE_TONE: Record<KebeleCoverage["coverage"], PillTone> = { Full: "green", "Agent on leave": "amber", Flagged: "amber", Uncovered: "red" };
+const BAR_COLOUR: Record<KebeleStatus, string> = { "On track": "bg-brand-green", Watch: "bg-orange-600", "At risk": "bg-danger" };
+const TRACK_COLOUR: Record<KebeleStatus, string> = { "On track": "bg-green-100", Watch: "bg-yellow-100", "At risk": "bg-red-50" };
+const PCT_COLOUR: Record<KebeleStatus, string> = { "On track": "text-brand-green", Watch: "text-orange-600", "At risk": "text-danger" };
 
-/** What the Supervisor's dashboard knows of a Kebele besides the counts: its status (GET /dashboard/summary), by code. */
+/**
+ * What the Supervisor's dashboard knows of a Kebele besides the counts: its programme health (GET /dashboard/summary:
+ * visit %, last sync, status) and its coverage (GET /assignments/coverage). Keyed by Kebele code.
+ */
 export interface KebeleExtra {
   name: string;
-  status: KebeleStatus | null;
+  health: { visitPct: number; lastSync: string | null; status: KebeleStatus } | null;
+  coverage: KebeleCoverage["coverage"] | null;
 }
 
 interface AreaRow {
@@ -87,20 +97,64 @@ async function woredasOf(region: string): Promise<AreaRow[]> {
   return perZone.flat().sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The Supervisor's extra column: each Kebele's Status, filterable. */
-function statusColumn(extra: Record<string, KebeleExtra>, statusFilter: Set<string>, onStatus: (next: Set<string>) => void): Column<AreaRow> {
+/** The Supervisor's extra columns: Visit % (with its bar), Last sync, Status and Coverage, the last two filterable. */
+function extraColumns(
+  extra: Record<string, KebeleExtra>,
+  statusFilter: Set<string>,
+  coverageFilter: Set<string>,
+  onStatus: (next: Set<string>) => void,
+  onCoverage: (next: Set<string>) => void,
+): Column<AreaRow>[] {
   const all = Object.values(extra);
-  const statusOptions: FilterOption[] = STATUSES.map((st) => ({ value: st, label: st, count: all.filter((e) => e.status === st).length }));
-  return {
-    key: "status",
-    header: <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={statusFilter} onApply={onStatus} />,
-    align: "center",
-    className: "px-2 sm:px-3 text-center whitespace-nowrap",
-    cell: (a) => {
-      const st = extra[a.code]?.status;
-      return st ? <Pill tone={STATUS_TONE[st]}>{st}</Pill> : <span className="text-[13px] text-subtle">—</span>;
+  const statusOptions: FilterOption[] = STATUSES.map((st) => ({ value: st, label: st, count: all.filter((e) => e.health?.status === st).length }));
+  const coverageOptions: FilterOption[] = COVERAGE_STATES.map((st) => ({ value: st, label: st, count: all.filter((e) => e.coverage === st).length }));
+  return [
+    {
+      key: "visit",
+      header: "Visit %",
+      className: "px-2.5 sm:px-3.5 whitespace-nowrap",
+      cell: (a) => {
+        const h = extra[a.code]?.health;
+        return h ? (
+          <div className="flex items-center gap-3">
+            <div className={cn("h-2 w-24 overflow-hidden rounded-full", TRACK_COLOUR[h.status])}>
+              <div className={cn("h-full rounded-full", BAR_COLOUR[h.status])} style={{ width: `${h.visitPct}%` }} />
+            </div>
+            <span className={cn("text-[13px] font-semibold", PCT_COLOUR[h.status])}>{h.visitPct}%</span>
+          </div>
+        ) : (
+          <span className="text-[13px] text-subtle">—</span>
+        );
+      },
     },
-  };
+    {
+      key: "sync",
+      header: "Last sync",
+      align: "center",
+      className: "px-2 sm:px-3 text-center whitespace-nowrap",
+      cell: (a) => <span className="text-[13px] text-slate-700">{formatDateTime(extra[a.code]?.health?.lastSync ?? null) ?? "—"}</span>,
+    },
+    {
+      key: "status",
+      header: <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={statusFilter} onApply={onStatus} />,
+      align: "center",
+      className: "px-2 sm:px-3 text-center whitespace-nowrap",
+      cell: (a) => {
+        const h = extra[a.code]?.health;
+        return h ? <Pill tone={STATUS_TONE[h.status]}>{h.status}</Pill> : <span className="text-[13px] text-subtle">—</span>;
+      },
+    },
+    {
+      key: "coverage",
+      header: <FilterDropdown label="Coverage" allLabel="All coverage states" options={coverageOptions} selected={coverageFilter} onApply={onCoverage} />,
+      align: "center",
+      className: "px-2 sm:px-3 text-center whitespace-nowrap",
+      cell: (a) => {
+        const c = extra[a.code]?.coverage;
+        return c ? <Pill tone={COVERAGE_TONE[c] ?? "slate"}>{c}</Pill> : <span className="text-[13px] text-subtle">—</span>;
+      },
+    },
+  ];
 }
 
 const countText = (value: number | null | undefined) => (value === undefined ? "…" : value === null ? "—" : value.toLocaleString());
@@ -113,7 +167,7 @@ type AreaComparisonProps =
   | { level: "woreda"; region?: string }
   /**
    * Supervisor: the Kebeles of their own Woreda side by side, with their Farmers, Agents and Grievances, and from
-   * `extra` their Status (a Kebele only `extra` knows of is listed too).
+   * `extra` their Visit %, Last sync, Status and Coverage (a Kebele only `extra` knows of is listed too).
    */
   | { level: "kebele"; woreda: string; woredaName?: string; extra?: Record<string, KebeleExtra> };
 
@@ -131,6 +185,7 @@ export function AreaComparison(props: AreaComparisonProps) {
   const extra = props.level === "kebele" ? props.extra : undefined;
   const fixedRegion = props.level === "woreda" ? (props.region ?? "") : "";
   const [statusFilter, setStatusFilter] = useState<Set<string>>(new Set());
+  const [coverageFilter, setCoverageFilter] = useState<Set<string>>(new Set());
 
   const [regions, setRegions] = useState<KbGeo[] | null>(null);
   const [regionsError, setRegionsError] = useState<string | null>(null);
@@ -207,12 +262,13 @@ export function AreaComparison(props: AreaComparisonProps) {
     const rows = all.filter(
       (a) =>
         (!q || a.name.toLowerCase().includes(q) || a.sub.toLowerCase().includes(q)) &&
-        (statusFilter.size === 0 || (!!extra?.[a.code]?.status && statusFilter.has(extra[a.code].status!))),
+        (statusFilter.size === 0 || (!!extra?.[a.code]?.health && statusFilter.has(extra[a.code].health!.status))) &&
+        (coverageFilter.size === 0 || (!!extra?.[a.code]?.coverage && coverageFilter.has(extra[a.code].coverage!))),
     );
     if (sort === "name") return rows;
     const g = grievances && grievances !== "error" ? grievances : {};
     return [...rows].sort((a, b) => (g[b.code] ?? 0) - (g[a.code] ?? 0) || a.name.localeCompare(b.name));
-  }, [areas, parent, query, sort, grievances, extra, fixedWoredaName, statusFilter]);
+  }, [areas, parent, query, sort, grievances, extra, fixedWoredaName, statusFilter, coverageFilter]);
 
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
 
@@ -254,7 +310,7 @@ export function AreaComparison(props: AreaComparisonProps) {
     ...(isWoreda ? [numberColumn("kebeles", "Kebeles", (a) => counts[a.code]?.kebeles)] : []),
     numberColumn("agents", "Agents", (a) => counts[a.code]?.agents),
     numberColumn("grievances", "Grievances", (a) => grievancesOf(a.code)),
-    ...(extra ? [statusColumn(extra, statusFilter, (next) => { setStatusFilter(next); setPage(1); })] : []),
+    ...(extra ? extraColumns(extra, statusFilter, coverageFilter, (next) => { setStatusFilter(next); setPage(1); }, (next) => { setCoverageFilter(next); setPage(1); }) : []),
   ];
 
   return (
@@ -312,7 +368,7 @@ export function AreaComparison(props: AreaComparisonProps) {
         columns={columns}
         rows={loading || noParent ? [] : pageRows}
         rowKey={(a) => a.code}
-        minWidth={isWoreda ? "min-w-[720px] xl:min-w-full" : extra ? "min-w-[720px] xl:min-w-full" : "min-w-[600px] xl:min-w-full"}
+        minWidth={isWoreda ? "min-w-[720px] xl:min-w-full" : extra ? "min-w-[1080px] xl:min-w-full" : "min-w-[600px] xl:min-w-full"}
         paginate={false}
         state={regionsError || areas?.error ? "error" : loading ? "loading" : "ready"}
         onRetry={() => window.location.reload()}
