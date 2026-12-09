@@ -22,6 +22,7 @@ import { GrievanceStats, type GrievanceStatCard } from "./GrievanceStats";
 import { RaiseGrievanceButton } from "./RaiseGrievanceButton";
 import { ServiceStatusBanner } from "./ServiceStatusBanner";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Ticket ID", "Farmer", "Details", "Category", "Status", "Location"]);
 
@@ -43,6 +44,8 @@ function toOptions(values: string[]): FilterOption[] {
 type Loaded = { reload: number; rows: Grievance[]; total: number; cards: GrievanceSummaryCard[]; error: string | null; at: Date };
 
 export function GrievancesTable() {
+  /** The Executive only reads grievances: no Raise Grievance and no Upload Evidence. */
+  const readOnly = useAuthStore((st) => st.role) === "Executive";
   // GET /grievances is scoped by DA Services: a DA gets their own tickets, a Supervisor their Woreda's.
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -129,10 +132,12 @@ export function GrievancesTable() {
         title="Grievances"
         description="Raise and track grievances for yourself or on behalf of a farmer. Triage and resolution happen in the external Grievance Service - this surface is read-only for case handling."
         actions={
-          <RaiseGrievanceButton
-            onSubmitted={refresh}
-            className="w-full sm:w-auto inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-green px-5 text-[14px] font-semibold text-white transition-colors hover:bg-brand-green-dark shadow-xs"
-          />
+          readOnly ? undefined : (
+            <RaiseGrievanceButton
+              onSubmitted={refresh}
+              className="w-full sm:w-auto inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-brand-green px-5 text-[14px] font-semibold text-white transition-colors hover:bg-brand-green-dark shadow-xs"
+            />
+          )
         }
       />
       <ServiceStatusBanner loading={loading} error={loaded?.error ?? null} lastLoaded={loaded?.at ?? null} total={loaded?.total ?? 0} shown={all.length} onRetry={refresh} />
@@ -263,7 +268,7 @@ export function GrievancesTable() {
                       <GrievanceStatusPill status={g.status} />
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 text-center align-middle">
-                      <GrievanceActionMenu ticketId={g.ticketId} onUploadEvidence={() => setUploading(g)} onView={() => setSelected(g)} />
+                      <GrievanceActionMenu ticketId={g.ticketId} onUploadEvidence={readOnly ? undefined : () => setUploading(g)} onView={() => setSelected(g)} />
                     </td>
                   </tr>
                 );

@@ -6,7 +6,7 @@ import { caseFromApi, fetchGrievance, fetchGrievanceTimeline } from "../api";
 import { buildCase } from "../data";
 import type { Grievance } from "../types";
 import { GrievanceEvidenceList } from "./GrievanceEvidenceList";
-import { GrievancePriorityPill, GrievanceStatusPill } from "./GrievancePills";
+import { GrievanceStatusPill } from "./GrievancePills";
 import { GrievanceTimeline } from "./GrievanceTimeline";
 import { GrievanceVoiceNotes } from "./GrievanceVoiceNotes";
 
@@ -77,7 +77,6 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-medium text-slate-600">{grievance.ticketId}</span>
-              {grievance.priority && <GrievancePriorityPill priority={grievance.priority} className="px-2.5 py-0.5" />}
             </div>
             <h2 id="grievance-title" className="mt-2 text-[17px] font-semibold text-ink">{grievance.title}</h2>
             {loadError && <p className="mt-1 text-[13px] text-danger">{loadError}</p>}

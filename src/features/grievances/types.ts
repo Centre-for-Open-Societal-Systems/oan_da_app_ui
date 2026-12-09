@@ -10,8 +10,6 @@ export type GrievanceStatus =
   | "Pending Submitter"
   | "Closed";
 
-export type GrievancePriority = "Low" | "Medium" | "High" | "Critical";
-
 export type GrievanceCategory = "Inputs" | "Schemes" | "Payments" | "Markets" | "Extension" | "Land";
 
 export interface Grievance {
@@ -29,8 +27,6 @@ export interface Grievance {
   category: string;
   /** The Grievance Service status code/label (its own vocabulary); sample rows use the names below. */
   status: string;
-  /** The service list carries no priority, so this is set only on sample rows and from the detail. */
-  priority?: GrievancePriority;
   submittedAt: string; // e.g. "May 28, 2026, 10:42 AM"
   attachments: number;
   responses: number;
