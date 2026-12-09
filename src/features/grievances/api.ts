@@ -314,7 +314,6 @@ export async function fetchGrievanceTimeline(ticketId: string): Promise<ApiGriev
 export interface SubmitGrievanceRequest {
   subject: string;
   description: string;
-  priority: string;
   /** "Self" or "Farmer". */
   raised_for: string;
   /** The Farmer-ID; the backend refuses raised_for "Farmer" without it. */
@@ -408,7 +407,7 @@ export function formatGrievanceTime(iso: string | null | undefined): string {
 }
 
 /**
- * An API ticket in the table's shape. The list carries no submitter or priority, so those stay empty;
+ * An API ticket in the table's shape. The list carries no submitter, so that stays empty;
  * every API ticket counts as raised by a DA (the service records the signed-in DA or officer as complainant).
  */
 export function toGrievance(g: ApiGrievance): Grievance {

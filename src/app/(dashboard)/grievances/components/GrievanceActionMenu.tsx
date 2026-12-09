@@ -4,7 +4,8 @@ import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 
 interface Props {
   ticketId: string;
-  onUploadEvidence: () => void;
+  /** Left out for a reader (the Executive): the menu then offers View only. */
+  onUploadEvidence?: () => void;
   onView: () => void;
 }
 
@@ -15,7 +16,7 @@ export function GrievanceActionMenu({ ticketId, onUploadEvidence, onView }: Prop
       openOnHover
       label={`Actions for grievance ${ticketId}`}
       items={[
-        { label: "Upload Evidence", icon: MENU_ICONS.upload, onSelect: onUploadEvidence },
+        ...(onUploadEvidence ? [{ label: "Upload Evidence", icon: MENU_ICONS.upload, onSelect: onUploadEvidence }] : []),
         { label: "View", icon: MENU_ICONS.view, onSelect: onView },
       ]}
     />

@@ -51,7 +51,6 @@ type Result = { kind: "draft" } | { kind: "sent"; result: SubmitGrievanceResult 
 
 const DA_SUBMITTER_TYPE = "Development Agent";
 const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
-const PRIORITIES = ["Low", "Medium", "High", "Critical"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
 /** A typed Farmer ID is looked up once it has this many characters, after typing pauses for the delay. */
@@ -127,7 +126,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   // Classification
   const [serviceCategory, setServiceCategory] = useState("");
   const [grievanceType, setGrievanceType] = useState("");
-  const [priority, setPriority] = useState("Medium");
 
   // Administrative area: the Kebele from the Master Data picker (AreaPicker). The levels /me fills for the role are
   // locked (a DA's down to the Kebele, a Supervisor's to the Woreda, an Executive's to the Zone); the rest are picked.
@@ -232,7 +230,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
       const sent = await submitGrievance({
         subject: subject.trim(),
         description: grievanceDescription(description, hasVoiceNote, minDescription),
-        priority,
         raised_for: forWhom === "farmer" ? "Farmer" : "Self",
         farmer_id: forWhom === "farmer" ? farmerRef.trim() : undefined,
 
@@ -435,9 +432,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                 <option value="">{grievanceTypes.length === 0 ? "—" : "Select…"}</option>
                 {grievanceTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
-            </FormField>
-            <FormField label="Priority" htmlFor="grv-priority" required>
-              <Select id="grv-priority" value={priority} onChange={(e) => setPriority(e.target.value)}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</Select>
             </FormField>
           </div>
 
