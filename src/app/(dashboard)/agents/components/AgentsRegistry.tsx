@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -16,7 +16,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentImport } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listDaAgents, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type AgentFilters, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentImport } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
@@ -81,9 +81,9 @@ const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<strin
 
 // FR-02 §3.2.1–3.2.2: the registry columns (without Active Status, Approval Status, Last Updated and the access
 // toggle, left out on request), combinable/resettable filters, search by DA-ID or name. Rows come from
-// the DA Hierarchy through POST /da-services/da-agents (the Development Agents the caller may see). The whole list is
-// read page by page (listWholeTeam) and search, filters, paging and export then run in the browser. The filter menus
-// are counted over that same read (the list sends no facets). The
+// the DA Hierarchy through POST /da-services/da-agents (the Development Agents the caller may see): one page per call,
+// with the search, the filters and the paging applied by the server. The filter menus' options are counted over the
+// whole list, read once when a menu or the Advanced Filters opens; Export reads every matching DA. The
 // Supervisor and the Admin also get each DA's check in / check out today. A DA (My Teams) gets the same grid, read-only:
 // no row links (the /agents pages are closed to DAs), no import, and their own row marked "You".
 export function AgentsRegistry() {
@@ -111,28 +111,65 @@ export function AgentsRegistry() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [attempt, setAttempt] = useState(0);
-  // Every Development Agent the caller sees, read once (POST /da-services/da-agents, page by page). Search, filters,
-  // paging and export all work on this list, so the page makes no other call for the DAs.
-  const [everyAgent, setEveryAgent] = useState<ApiAgent[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    listWholeTeam()
-      .then((agents) => current && setEveryAgent(agents))
-      .catch((err: unknown) => current && setLoadError(describeAgentError(err)));
-    return () => {
-      current = false;
-    };
-  }, [attempt]);
-  const areaNames = useAreaNames((everyAgent ?? []).flatMap((a) => [a.region, a.woreda, a.kebele]));
-  // The filter menus count and name their options from the same list.
-  const facets: AgentFacets = useMemo(() => facetsOf(everyAgent ?? [], (code) => areaNames[code] ?? code), [everyAgent, areaNames]);
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+
+  // The server-side filters as the request sends them (lists of codes); a change of any of them is a new request.
+  const serverFilters = useMemo<AgentFilters>(
+    () => ({ region: [...filters.region], woreda: [...filters.woreda], kebele: [...filters.kebele], specialisation: [...filters.specialisation] }),
+    [filters],
+  );
+  const filterKey = JSON.stringify(serverFilters);
+
+  // The page on screen: POST /da-services/da-agents with the search, the filters and the paging. The server applies all
+  // of them, so a page is one call; a response to an older request is dropped.
+  const requestKey = JSON.stringify([attempt, searchText, filterKey, page, pageSize]);
+  const [pageRead, setPageRead] = useState<{ key: string; agents: ApiAgent[]; total: number } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    const key = JSON.stringify([attempt, searchText, filterKey, page, pageSize]);
+    listDaAgents({ search: searchText, filters: JSON.parse(filterKey) as AgentFilters, limit: pageSize, start: (page - 1) * pageSize })
+      .then(({ agents, total }) => {
+        if (!current) return;
+        setPageRead({ key, agents, total });
+        setLoadError(null);
+      })
+      .catch((err: unknown) => current && setLoadError(describeAgentError(err)));
+    return () => {
+      current = false;
+    };
+  }, [attempt, searchText, filterKey, page, pageSize]);
+  const pageLoaded = pageRead?.key === requestKey ? pageRead : null;
+
+  // The filter menus' options and counts come from the whole list, read once when a menu or the Advanced Filters opens
+  // (not on page load). Reset after an import, when the list changes.
+  const [facetAgents, setFacetAgents] = useState<ApiAgent[] | null>(null);
+  const facetsAsked = useRef(false);
+  const loadFacets = useCallback(() => {
+    if (facetsAsked.current) return;
+    facetsAsked.current = true;
+    listWholeTeam()
+      .then((agents) => setFacetAgents(agents))
+      .catch(() => {
+        // Not kept: the next open asks again.
+        facetsAsked.current = false;
+      });
+  }, []);
+  useEffect(() => {
+    if (isFiltersOpen) loadFacets();
+  }, [isFiltersOpen, loadFacets]);
+  const areaNames = useAreaNames((facetAgents ?? []).flatMap((a) => [a.region, a.woreda, a.kebele]));
+  const facets: AgentFacets = useMemo(() => facetsOf(facetAgents ?? [], (code) => areaNames[code] ?? code), [facetAgents, areaNames]);
+
+  const loaded = useMemo(
+    () => (pageLoaded || loadError ? { error: loadError, total: pageLoaded?.total ?? 0, rows: (pageLoaded?.agents ?? []).map(apiAgentToAgent) } : null),
+    [pageLoaded, loadError],
+  );
 
   // One request per pause in typing, not per key press.
   useEffect(() => {
@@ -143,27 +180,10 @@ export function AgentsRegistry() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  // The search (DA-ID or full name) and the filters, applied to the list read above.
-  const filtered = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    return (everyAgent ?? []).filter(
-      (a) =>
-        (!q || a.da_id.toLowerCase().includes(q) || (a.full_name ?? "").toLowerCase().includes(q)) &&
-        (Object.keys(FIELD) as (keyof Filters)[]).every((key) => filters[key].size === 0 || filters[key].has(String(a[FIELD[key]] ?? ""))),
-    );
-  }, [everyAgent, searchText, filters]);
-  // The page on screen.
-  const pageRows = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]);
-  const loaded = useMemo(
-    () => (everyAgent || loadError ? { error: loadError, total: filtered.length, rows: pageRows.map(apiAgentToAgent) } : null),
-    [everyAgent, loadError, filtered.length, pageRows],
-  );
-
   // "Reports to": the fallbacks of useReportsTo (the DA Hierarchy tree, then my_profile), once the list has answered.
-  const reportsToName = useReportsTo({ ready: everyAgent !== null && !loadError, teamBossName: null, isDA, profileBossId });
+  const reportsToName = useReportsTo({ ready: pageLoaded !== null && !loadError, teamBossName: null, isDA, profileBossId });
 
-  // The registry reads every DA's record, so a page can take a few seconds on the first load.
-  const loading = everyAgent === null && loadError === null;
+  const loading = pageLoaded === null && loadError === null;
   // A specialisation comes as its DA_SPECIALISATION code; the grid, the filter and the export show its name.
   const { nameAgent, specialisationName } = useAgentCodeNames();
   const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map(nameAgent)), [loading, loaded, nameAgent]);
@@ -190,7 +210,7 @@ export function AgentsRegistry() {
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
   ];
 
-  // The filters are applied to the list read above; the signed-in user's own row goes to the top.
+  // The signed-in user's own row goes to the top of the page on screen (the server sends the rows in its own order).
   const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
   // Today's punches: the list carries check_in / check_out for the Supervisor and the Admin (the include_attendance flag),
@@ -227,8 +247,8 @@ export function AgentsRegistry() {
     setNotice(null);
     setExportError(null);
     try {
-      // Every DA matching the search and filters: the list already read, not another call.
-      const agents = filtered.map(apiAgentToAgent).map(nameAgent);
+      // Every DA matching the search and filters: read for the export (every page), not the page on screen.
+      const agents = (await listWholeTeam({ search: searchText, filters: serverFilters })).map(apiAgentToAgent).map(nameAgent);
       const exported: ExportRow[] = ownRowsFirst(agents, isMe).map((a) => ({ ...a, isMe: isMe(a) }));
       downloadTable(format, `da-registry-${fileDate()}`, exported, showAttendance ? [...CSV_COLUMNS, ...ATTENDANCE_CSV_COLUMNS] : CSV_COLUMNS, "DA master registry");
       setNotice(
@@ -285,14 +305,14 @@ export function AgentsRegistry() {
     {
       // Specialisation in place of Education Tier.
       key: "specialisation",
-      header: <FilterDropdown label="Specialisation" allLabel="All specialisations" options={specialisationOptions} selected={filters.specialisation} onApply={setFilter("specialisation")} />,
+      header: <FilterDropdown label="Specialisation" allLabel="All specialisations" options={specialisationOptions} selected={filters.specialisation} onApply={setFilter("specialisation")} onOpen={loadFacets} />,
       align: "center",
       className: "px-2 sm:px-3 text-center whitespace-nowrap",
       cell: (a) => <span className="whitespace-nowrap text-[13px] text-slate-700">{a.specialisation}</span>,
     },
     {
       key: "kebele",
-      header: <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />,
+      header: <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} onOpen={loadFacets} />,
       className: "px-2.5 sm:px-3.5 whitespace-nowrap",
       cell: (a) => (
         a.kebele === UNASSIGNED ? (
@@ -453,6 +473,9 @@ export function AgentsRegistry() {
         onClose={() => setImportOpen(false)}
         onImported={(imported) => {
           setNotice(importNotice(imported));
+          // The page and the filter options both come from the list that changed.
+          facetsAsked.current = false;
+          setFacetAgents(null);
           setAttempt((n) => n + 1);
         }}
       />
