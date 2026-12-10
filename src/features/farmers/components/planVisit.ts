@@ -169,8 +169,23 @@ export function nowHm() {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** True when the visit is for today and its time is earlier than now. */
-export const isPastTimeToday = (date: string, time: string) => date === todayIso() && time !== "" && time < nowHm();
+/**
+ * A today's visit time this many minutes before now is still accepted. The default time is the time the form opened, and
+ * a DA can take a few minutes to fill it in; without the grace the default itself would be refused on submit.
+ */
+export const PAST_TIME_GRACE_MIN = 15;
+
+const minutesOf = (hm: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/** True when the visit is for today and its time is more than PAST_TIME_GRACE_MIN minutes before `now`. */
+export function isPastTimeToday(date: string, time: string, now: Date = new Date()): boolean {
+  if (date !== todayIso(now) || time === "") return false;
+  const current = now.getHours() * 60 + now.getMinutes();
+  return minutesOf(time) < current - PAST_TIME_GRACE_MIN;
+}
 
 export const FORM_ID = "plan-visit-form";
 

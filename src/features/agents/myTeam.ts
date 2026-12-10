@@ -9,7 +9,7 @@ export const MY_TEAM_MAX_PAGE = 500;
  * (for an export or a count of the whole list, not just the page on screen).
  */
 export async function listWholeTeam(
-  { search, filters }: { search?: string; filters?: AgentFilters } = {},
+  { search, filters }: { search?: string; filters?: AgentFilters & { zone?: string[] } } = {},
   list: typeof listDaAgents = listDaAgents,
 ): Promise<ApiAgent[]> {
   const agents: ApiAgent[] = [];

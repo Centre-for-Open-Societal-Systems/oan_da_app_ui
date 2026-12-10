@@ -81,8 +81,9 @@ const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<strin
 
 // FR-02 §3.2.1–3.2.2: the registry columns (without Active Status, Approval Status, Last Updated and the access
 // toggle, left out on request), combinable/resettable filters, search by DA-ID or name. Rows come from
-// the DA Hierarchy through POST /da-services/da-agents (the Development Agents the caller may see). Search, filters and
-// paging run on the server. The filter menus are counted over the agents read (the list sends no facets). The
+// the DA Hierarchy through POST /da-services/da-agents (the Development Agents the caller may see). The whole list is
+// read page by page (listWholeTeam) and search, filters, paging and export then run in the browser. The filter menus
+// are counted over that same read (the list sends no facets). The
 // Supervisor and the Admin also get each DA's check in / check out today. A DA (My Teams) gets the same grid, read-only:
 // no row links (the /agents pages are closed to DAs), no import, and their own row marked "You".
 export function AgentsRegistry() {
@@ -189,7 +190,7 @@ export function AgentsRegistry() {
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
   ];
 
-  // The backend has already applied the filters; the signed-in user's own row goes to the top.
+  // The filters are applied to the list read above; the signed-in user's own row goes to the top.
   const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
   // Today's punches: the list carries check_in / check_out for the Supervisor and the Admin (the include_attendance flag),

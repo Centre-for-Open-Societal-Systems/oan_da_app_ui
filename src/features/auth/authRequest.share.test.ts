@@ -51,6 +51,26 @@ describe("authRequest sharing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps a read POST from clearing the shared GETs", async () => {
+    fetchMock.mockImplementation(async () => json({ status: "success", data: [] }));
+
+    await authRequest("/da-services/x");
+    await authRequest("/da-services/da-agents", { method: "POST", body: {}, read: true });
+    await authRequest("/da-services/x");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the read flag nowhere: the POST goes out as an ordinary request", async () => {
+    fetchMock.mockImplementation(async () => json({ status: "success", data: [] }));
+
+    await authRequest("/da-services/da-agents", { method: "POST", body: { a: 1 }, read: true });
+
+    const sent = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(sent.method).toBe("POST");
+    expect(JSON.parse(String(sent.body))).toEqual({ a: 1 });
+  });
+
   it("does not keep a failed GET", async () => {
     fetchMock.mockImplementationOnce(async () => json({ message: "down" }, 500));
     fetchMock.mockImplementation(async () => json({ status: "success", data: [] }));

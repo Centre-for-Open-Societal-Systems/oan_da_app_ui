@@ -80,6 +80,14 @@ describe("listDaAgents", () => {
     expect(init.body).toEqual({ region: [], zone: [], woreda: [], kebele: ["ET04-W01-K03"], specialisation: [], user: [], da_id: [], search: "DA-0000", limit: 20, start: 20, include_attendance: true });
   });
 
+  it("sends the Zone and marks the POST as a read, so it does not clear the shared GETs", async () => {
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    await listDaAgents({ filters: { region: ["ET04"], zone: ["ET04-Z01"] }, includeAttendance: false });
+    const [, init] = authRequest.mock.calls[0] as [string, { body: Record<string, unknown>; read?: boolean }];
+    expect(init.body).toMatchObject({ region: ["ET04"], zone: ["ET04-Z01"] });
+    expect(init.read).toBe(true);
+  });
+
   it("sends the attendance flag off when it is not asked for", async () => {
     authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
     await listDaAgents({ includeAttendance: false });

@@ -148,15 +148,18 @@ export const includeAttendanceFor = (role: string | null | undefined) => role ==
 export interface ListDaAgentsParams {
   /** Part of a DA-ID or full name. */
   search?: string;
-  /** Codes per field, e.g. { kebele: ["ET04-W01-K03"] }. Only region, woreda, kebele and specialisation are sent. */
-  filters?: AgentFilters;
+  /** Codes per field, e.g. { kebele: ["ET04-W01-K03"] }. Region, zone, woreda, kebele and specialisation are sent. */
+  filters?: AgentFilters & { zone?: string[] };
   limit?: number;
   start?: number;
   /** Overrides the role's flag (see includeAttendanceFor). */
   includeAttendance?: boolean;
 }
 
-/** One row as the Agents screens read it (see apiAgentToAgent). Status and approval are not sent; Fayda ID is, once the backend sends it. */
+/**
+ * One row as the Agents screens read it (see apiAgentToAgent). da-agents does not send status or approval, so those
+ * are placeholders here: the registry does not show them, and an agent's own page reads its record from elsewhere.
+ */
 const daAgentRowToApiAgent = (r: DaAgentRow): ApiAgent => ({
   da_id: r.da_id,
   user: r.user,
@@ -183,10 +186,10 @@ const daAgentRowToApiAgent = (r: DaAgentRow): ApiAgent => ({
  */
 export async function listDaAgents({ search, filters = {}, limit = 50, start = 0, includeAttendance }: ListDaAgentsParams = {}): Promise<{ agents: ApiAgent[]; total: number }> {
   const attendance = includeAttendance ?? includeAttendanceFor(useAuthStore.getState().role);
-  const codes = (field: keyof AgentFilters) => filters[field] ?? [];
+  const codes = (field: keyof AgentFilters | "zone") => filters[field] ?? [];
   const body = {
     region: codes("region"),
-    zone: [],
+    zone: codes("zone"),
     woreda: codes("woreda"),
     kebele: codes("kebele"),
     specialisation: codes("specialisation"),
@@ -202,7 +205,7 @@ export async function listDaAgents({ search, filters = {}, limit = 50, start = 0
   const key = JSON.stringify([useAuthStore.getState().user?.id ?? "", body]);
   let read = inFlightDaAgents.get(key);
   if (!read) {
-    read = authRequest<{ data: DaAgentRow[]; meta?: { total?: number } }>("/da-services/da-agents", { method: "POST", body })
+    read = authRequest<{ data: DaAgentRow[]; meta?: { total?: number } }>("/da-services/da-agents", { method: "POST", body, read: true })
       .then((res) => {
         const rows = res.data ?? [];
         return { agents: rows.map(daAgentRowToApiAgent), total: res.meta?.total ?? rows.length };

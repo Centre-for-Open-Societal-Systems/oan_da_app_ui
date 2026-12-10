@@ -72,16 +72,16 @@ async function countKebele(code: string): Promise<AreaCounts> {
 function useAgentCountsUnder(parent: string, rowsAreWoredas: boolean, region: string): Record<string, number> | null {
   const [counts, setCounts] = useState<{ parent: string; counts: Record<string, number> } | null>(null);
   useEffect(() => {
-    // A Zone's Woredas are counted from its Region's DAs (the DA list filters by Region; the Zone is read off each row).
+    // A Zone's Woredas are counted from the DAs of that Zone (the DA list filters by Region and Zone); a Woreda's Kebeles
+    // from the DAs of that Woreda.
     if (!parent || (rowsAreWoredas && !region)) return;
     let current = true;
-    const key = rowsAreWoredas ? `region:${region}` : `woreda:${parent}`;
-    sharedRead(`area-agents:${key}`, AREA_COUNT_MS, () => listWholeTeam({ filters: rowsAreWoredas ? { region: [region] } : { woreda: [parent] } }))
+    const key = rowsAreWoredas ? `region:${region}:zone:${parent}` : `woreda:${parent}`;
+    sharedRead(`area-agents:${key}`, AREA_COUNT_MS, () => listWholeTeam({ filters: rowsAreWoredas ? { region: [region], zone: [parent] } : { woreda: [parent] } }))
       .then((agents) => {
         if (!current) return;
         const byArea: Record<string, number> = {};
         for (const a of agents) {
-          if (rowsAreWoredas && a.zone !== parent) continue;
           const area = rowsAreWoredas ? a.woreda : a.kebele;
           if (area) byArea[area] = (byArea[area] ?? 0) + 1;
         }

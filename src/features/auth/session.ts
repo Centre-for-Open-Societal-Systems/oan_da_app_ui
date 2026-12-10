@@ -96,21 +96,33 @@ const GET_SHARE_MS = 15_000;
 const getReads = new Map<string, { at: number; promise: Promise<unknown> }>();
 const clearGetReads = () => getReads.clear();
 
+export type AuthRequestInit = Omit<ApiRequest, "accessToken" | "csrfToken"> & {
+  /**
+   * A POST that only reads (e.g. POST /da-services/da-agents): it does not clear the shared GETs, since it changes
+   * nothing. Leave it out for any call that writes.
+   */
+  read?: boolean;
+};
+
 /**
  * apiRequest for signed-in calls: attaches the Bearer token and X-CSRF-Token. A rejected Keycloak pair is cleared and
  * the sign-in starts again (AuthGuard sends the signed-out user to /login); other sessions retry once with a refresh.
- * Identical GETs are shared (see GET_SHARE_MS); a write goes straight through and clears them.
+ * Identical GETs are shared (see GET_SHARE_MS) and the same response object is handed to every caller: do not change
+ * it in place. A write goes straight through and clears them; a `read: true` POST goes through without clearing.
  */
-export function authRequest<T>(path: string, init: Omit<ApiRequest, "accessToken" | "csrfToken"> = {}): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
+export function authRequest<T>(path: string, init: AuthRequestInit = {}): Promise<T> {
+  const { read, ...request } = init;
+  const method = (request.method ?? "GET").toUpperCase();
   if (method !== "GET") {
-    clearGetReads();
-    return sendAuthRequest<T>(path, init).finally(clearGetReads);
+    if (!read) clearGetReads();
+    return sendAuthRequest<T>(path, request).finally(() => {
+      if (!read) clearGetReads();
+    });
   }
   const key = `${useAuthStore.getState().user?.id ?? ""}|${path}`;
   const known = getReads.get(key);
   if (known && Date.now() - known.at < GET_SHARE_MS) return known.promise as Promise<T>;
-  const promise: Promise<T> = sendAuthRequest<T>(path, init).catch((err: unknown) => {
+  const promise: Promise<T> = sendAuthRequest<T>(path, request).catch((err: unknown) => {
     if (getReads.get(key)?.promise === promise) getReads.delete(key);
     throw err;
   });

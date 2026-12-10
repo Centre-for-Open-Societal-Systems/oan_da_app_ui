@@ -49,11 +49,6 @@ function storeRows(path: string, rows: unknown[]): void {
 }
 
 /**
- * The rows of one Master Data list. Read once per page load (and kept for an hour in the tab): the same request shares
- * one call. A read that fails rejects and is forgotten, so the next call asks again. The rows are shared: do not change
- * them in place.
- */
-/**
  * The request as it is sent and cached. A geo list ignores the paging parameters (page 2 repeats page 1, so one call
  * gets the whole list): they are left out, so every caller of the same list shares one request whatever it passes.
  */
@@ -62,6 +57,14 @@ function canonical(request: MasterDataRequest): MasterDataRequest {
   return { data_type: request.data_type, field_name: request.field_name, parent: request.parent };
 }
 
+/**
+ * The rows of one Master Data list. Read once per page load and kept for an hour in this tab's sessionStorage (keys
+ * starting "oan-master-data:"), so a page refresh does not read the geo lists again. A Master Data change shows once that
+ * stored copy is older than the hour in this tab; a new tab reads the list fresh (sessionStorage is per tab), and this tab
+ * sees it at once after its keys are removed from sessionStorage. Sign-out does not clear them: the lists are not per user. The same request shares one
+ * call. A read that fails rejects and is forgotten, so the next call asks again. The rows are shared: do not change them
+ * in place.
+ */
 export function getMasterData<T = MasterDataRow>(request: MasterDataRequest): Promise<T[]> {
   const path = `/da-services/get_master_data${queryString({ ...canonical(request) })}`;
   let found = cache.get(path) as Promise<T[]> | undefined;
