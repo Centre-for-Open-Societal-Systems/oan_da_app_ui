@@ -17,7 +17,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
-import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
+import { areaFilterOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Expertise Area", "MoA Unit", "Region", "Woreda"]);
 
@@ -63,10 +63,8 @@ export function AdvisorDirectory({
 
   const expertiseOptions = optionsOf(advisors.map((a) => a.expertise));
   // Region and Woreda options: the areas of the user's own area from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region");
-  const woredaNames = useScopeAreaNames("woreda");
-  const regionOptions = areaFilterOptions(advisors.map((a) => a.region), regionNames);
-  const woredaOptions = areaFilterOptions(advisors.map((a) => a.woreda), woredaNames);
+  const regionOptions = areaFilterOptions(advisors.map((a) => a.region));
+  const woredaOptions = areaFilterOptions(advisors.map((a) => a.woreda));
   const filterFields: FilterFieldConfig[] = [
     { key: "expertise", label: "Expertise Area", allLabel: "All expertise areas", placeholder: "All Expertise Areas", options: expertiseOptions },
     { key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: regionOptions },

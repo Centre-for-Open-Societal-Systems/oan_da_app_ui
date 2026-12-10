@@ -71,8 +71,8 @@ export function TeamComplianceTable() {
   // Every Kebele and Woreda of the user's own area from the geo Master Data, then those the rows hold.
   // No API for the team's training compliance yet: the grid and its filters hold no sample rows.
   const data = NO_ROWS;
-  const kebeleOptions = useAreaFilterOptions("kebele", data.map((r) => r.kebele));
-  const woredaOptions = useAreaFilterOptions("woreda", data.map((r) => r.woreda));
+  const kebeleOptions = useAreaFilterOptions(data.map((r) => r.kebele));
+  const woredaOptions = useAreaFilterOptions(data.map((r) => r.woreda));
   const agentOptions = valueOptions(data.map((r) => r.name));
   const incentiveOptions = valueOptions(data.map((r) => r.incentive));
   const filterFields = withFieldOptions(COMPLIANCE_FILTER_FIELDS, { kebele: kebeleOptions, woreda: woredaOptions, agent: agentOptions, incentive: incentiveOptions });

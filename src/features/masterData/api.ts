@@ -24,26 +24,78 @@ export interface MasterDataRow {
 
 const cache = new Map<string, Promise<unknown[]>>();
 
+// The lists change rarely, so a read is kept in this tab's sessionStorage too: a page refresh (or a new tab's first
+// visit within the hour) does not read them again.
+const STORE_PREFIX = "oan-master-data:";
+const STORE_TTL_MS = 60 * 60 * 1000;
+
+function storedRows(path: string): unknown[] | null {
+  try {
+    const raw = sessionStorage.getItem(STORE_PREFIX + path);
+    if (!raw) return null;
+    const { at, rows } = JSON.parse(raw) as { at: number; rows: unknown[] };
+    return Date.now() - at < STORE_TTL_MS && Array.isArray(rows) ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeRows(path: string, rows: unknown[]): void {
+  try {
+    sessionStorage.setItem(STORE_PREFIX + path, JSON.stringify({ at: Date.now(), rows }));
+  } catch {
+    // Storage full or blocked: the list is simply read again on the next page load.
+  }
+}
+
 /**
- * The rows of one Master Data list. Read once per page load: the same request shares one call. A read that fails
- * rejects and is forgotten, so the next call asks again. The rows are shared: do not change them in place.
+ * The request as it is sent and cached. A geo list ignores the paging parameters (page 2 repeats page 1, so one call
+ * gets the whole list): they are left out, so every caller of the same list shares one request whatever it passes.
+ */
+function canonical(request: MasterDataRequest): MasterDataRequest {
+  if (request.data_type !== "geo") return { ...request };
+  return { data_type: request.data_type, field_name: request.field_name, parent: request.parent };
+}
+
+/**
+ * The rows of one Master Data list. Read once per page load and kept for an hour in this tab's sessionStorage (keys
+ * starting "oan-master-data:"), so a page refresh does not read the geo lists again. A Master Data change shows once that
+ * stored copy is older than the hour in this tab; a new tab reads the list fresh (sessionStorage is per tab), and this tab
+ * sees it at once after its keys are removed from sessionStorage. Sign-out does not clear them: the lists are not per user. The same request shares one
+ * call. A read that fails rejects and is forgotten, so the next call asks again. The rows are shared: do not change them
+ * in place.
  */
 export function getMasterData<T = MasterDataRow>(request: MasterDataRequest): Promise<T[]> {
-  const path = `/da-services/get_master_data${queryString({ ...request })}`;
+  const path = `/da-services/get_master_data${queryString({ ...canonical(request) })}`;
   let found = cache.get(path) as Promise<T[]> | undefined;
   if (!found) {
-    found = authRequest<{ data?: T[] | null }>(path)
-      .then((res) => (Array.isArray(res.data) ? res.data : []))
-      .catch((err: unknown) => {
-        cache.delete(path);
-        throw err;
-      });
+    const stored = storedRows(path) as T[] | null;
+    found = stored
+      ? Promise.resolve(stored)
+      : authRequest<{ data?: T[] | null }>(path)
+          .then((res) => {
+            const rows = Array.isArray(res.data) ? res.data : [];
+            storeRows(path, rows);
+            return rows;
+          })
+          .catch((err: unknown) => {
+            cache.delete(path);
+            throw err;
+          });
     cache.set(path, found);
   }
   return found;
 }
 
-/** For tests: forget every list read so far. */
+/** For tests: forget every list read so far, in memory and in this tab's storage. */
 export function resetMasterData(): void {
   cache.clear();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(STORE_PREFIX)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // No storage: nothing to forget.
+  }
 }

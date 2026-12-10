@@ -7,6 +7,7 @@ import { revokeRefreshToken } from "@/lib/authApi";
 import { endIamSession } from "@/lib/iam";
 import { endOidcSession } from "@/lib/oidc";
 import { forgetBrowserCredential } from "@/lib/browserCredential";
+import { resetSharedReads } from "@/lib/sharedRead";
 
 export interface AuthUser {
   id: string;
@@ -125,12 +126,18 @@ export const useAuthStore = create<AuthState>()(
       sessionExpired: false,
       setUser: (user) => set({ user, isAuthenticated: true }),
       // A new sign-in ends the "Session expired" state, or the dashboard would show the dialog again.
-      signIn: (user, role, tokens, profile) => set({ user, role, tokens: tokens ?? null, profile: completeProfile(profile), isAuthenticated: true, sessionExpired: false }),
+      signIn: (user, role, tokens, profile) => {
+        // Reads kept for the previous session (scoped to its role and areas) must not answer for the new one.
+        resetSharedReads();
+        set({ user, role, tokens: tokens ?? null, profile: completeProfile(profile), isAuthenticated: true, sessionExpired: false });
+      },
       setSession: (user, role, profile) => set({ user, role, profile: completeProfile(profile) }),
       setTokens: (tokens) => set({ tokens }),
       logout: () => {
         // Drafts hold farmer and visit personal data; none of it may outlive the session.
         clearAllDrafts();
+        // Shared reads are scoped to the caller's role and areas, not the user id: none of them may outlive the session.
+        resetSharedReads();
         // A shared device: the browser must not sign the next person in with this user's saved password.
         forgetBrowserCredential();
         // Revoke server-side too, so a copied refresh token is useless once the user has logged out.

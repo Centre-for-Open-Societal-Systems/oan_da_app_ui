@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { agentEmail, apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, listAgents, listMyTeam } from "./api";
+import { resetSharedReads } from "@/lib/sharedRead";
+import { agentEmail, apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, includeAttendanceFor, listAgents, listDaAgents } from "./api";
 
 const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
@@ -9,6 +10,7 @@ const page = (rows: unknown[], total: number) => ({ data: rows, meta: { total } 
 
 beforeEach(() => {
   authRequest.mockReset();
+  resetSharedReads();
 });
 
 describe("importStatusLabel", () => {
@@ -64,36 +66,66 @@ describe("apiAgentToAgent", () => {
   });
 });
 
-describe("listMyTeam", () => {
-  it("reads the team from /agents/my-team with comma-separated filters", async () => {
-    const facets = { kebele: [{ value: "ET04-W01-K03", label: "Bako 03", count: 1 }] };
-    const root = { name: "sup@x", user: "sup@x", full_name: "Sup", designation: null, region: "ET04", zone: null, woreda: "ET04-W01", kebele: null, is_group: true };
-    authRequest.mockResolvedValueOnce({ data: { team: "woreda", root, areas: ["ET04-W01"], agents: [{ da_id: "DA-000001" }, { da_id: "DA-000002" }], total: 2, facets } });
+describe("listDaAgents", () => {
+  const row = { name: "x@iam.internal", user: "x@iam.internal", full_name: "Abebe", da_id: "DA-000001", designation: "Agent", region: "ET04", zone: "ET04-Z01", woreda: "ET04-W01", kebele: "ET04-W01-K03", specialisation: "SP-1", mobile_number: "0911", farmer_count: 3, parent_da_hierarchy: "p", is_group: 0 };
 
-    const team = await listMyTeam({ search: "DA-0000", filters: { kebele: ["ET04-W01-K03", "unassigned"], active_status: [] }, limit: 20, start: 20 });
+  it("POSTs the search, the codes per filter, the paging and the attendance flag", async () => {
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 7 } });
 
-    const url = authRequest.mock.calls[0][0] as string;
-    const params = new URLSearchParams(url.split("?")[1]);
-    expect(url.startsWith("/da-services/agents/my-team?")).toBe(true);
-    expect(params.get("search")).toBe("DA-0000");
-    expect(params.get("kebele")).toBe("ET04-W01-K03,unassigned");
-    expect(params.has("active_status")).toBe(false);
-    expect(params.get("limit")).toBe("20");
-    expect(params.get("start")).toBe("20");
-    expect(team).toMatchObject({ team: "woreda", root, areas: ["ET04-W01"], total: 2, facets });
-    expect(team.agents).toHaveLength(2);
+    await listDaAgents({ search: "DA-0000", filters: { kebele: ["ET04-W01-K03"] }, limit: 20, start: 20, includeAttendance: true });
+
+    const [path, init] = authRequest.mock.calls[0] as [string, { method: string; body: Record<string, unknown> }];
+    expect(path).toBe("/da-services/da-agents");
+    expect(init.method).toBe("POST");
+    expect(init.body).toEqual({ region: [], zone: [], woreda: [], kebele: ["ET04-W01-K03"], specialisation: [], user: [], da_id: [], search: "DA-0000", limit: 20, start: 20, include_attendance: true });
   });
 
-  it("asks for 50 from the start by default", async () => {
-    authRequest.mockResolvedValueOnce({ data: { team: "all", root: null, agents: [], total: 0 } });
-    await listMyTeam();
-    const params = new URLSearchParams((authRequest.mock.calls[0][0] as string).split("?")[1]);
-    expect([params.get("limit"), params.get("start")]).toEqual(["50", "0"]);
+  it("sends the Zone and marks the POST as a read, so it does not clear the shared GETs", async () => {
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    await listDaAgents({ filters: { region: ["ET04"], zone: ["ET04-Z01"] }, includeAttendance: false });
+    const [, init] = authRequest.mock.calls[0] as [string, { body: Record<string, unknown>; read?: boolean }];
+    expect(init.body).toMatchObject({ region: ["ET04"], zone: ["ET04-Z01"] });
+    expect(init.read).toBe(true);
   });
 
-  it("reads a response without the optional fields as an empty team", async () => {
-    authRequest.mockResolvedValueOnce({ data: {} });
-    expect(await listMyTeam()).toEqual({ team: "none", root: null, areas: [], reportsTo: null, agents: [], total: 0, facets: {} });
+  it("sends the attendance flag off when it is not asked for", async () => {
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    await listDaAgents({ includeAttendance: false });
+    expect((authRequest.mock.calls[0][1] as { body: Record<string, unknown> }).body.include_attendance).toBe(false);
+  });
+
+  it("maps a row to the agent shape, with the attendance only when the flag sent it", async () => {
+    authRequest.mockResolvedValueOnce({ data: [{ ...row, check_in: "08:05:00", check_out: null }], meta: { total: 1 } });
+    const { agents, total } = await listDaAgents({ includeAttendance: true });
+    expect(total).toBe(1);
+    expect(agents[0]).toMatchObject({ da_id: "DA-000001", full_name: "Abebe", kebele: "ET04-W01-K03", phone: "0911", farmer_count: 3, check_in: "08:05:00", check_out: null });
+
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    const plain = await listDaAgents({ includeAttendance: false });
+    expect("check_in" in plain.agents[0]).toBe(false);
+  });
+
+  it("shares one call for the same request while it is in flight", async () => {
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    const [a, b] = await Promise.all([listDaAgents({ includeAttendance: true, limit: 50 }), listDaAgents({ includeAttendance: true, limit: 50 })]);
+    expect(authRequest).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+    // Once settled, the next read is a fresh call.
+    authRequest.mockResolvedValueOnce({ data: [row], meta: { total: 1 } });
+    await listDaAgents({ includeAttendance: true, limit: 50 });
+    expect(authRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives an empty list for a response without data", async () => {
+    authRequest.mockResolvedValueOnce({ data: null });
+    expect(await listDaAgents({ includeAttendance: false })).toEqual({ agents: [], total: 0 });
+  });
+});
+
+describe("includeAttendanceFor", () => {
+  it("is on for the Supervisor and the Admin only", () => {
+    expect(["Supervisor", "Admin"].map(includeAttendanceFor)).toEqual([true, true]);
+    expect(["DA", "Executive", "CommsOfficer", null].map(includeAttendanceFor)).toEqual([false, false, false, false]);
   });
 });
 

@@ -8,7 +8,7 @@ import { TimePicker } from "@/components/ui/TimePicker";
 import { todayIso } from "@/lib/utils";
 import type { Farmer } from "../types";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { DURATIONS, PRIORITY_LEVELS, type PlotLocation, type PriorityLevel, type VisitPreset } from "./planVisit";
+import { DURATIONS, isPastTimeToday, nowHm, PRIORITY_LEVELS, type PlotLocation, type PriorityLevel, type VisitPreset } from "./planVisit";
 import { PlotLocationFields } from "./PlotLocationFields";
 
 interface VisitDetailsFieldsProps {
@@ -43,8 +43,10 @@ export function VisitDetailsFields({
 }: VisitDetailsFieldsProps) {
   const today = todayIso();
   const [date, setDate] = useState(today);
-  const [time, setTime] = useState("09:00");
+  // The time starts at the current time; for today's date a time already past is flagged (and refused on submit).
+  const [time, setTime] = useState(nowHm);
   const pastDate = date !== "" && date < today;
+  const pastTime = isPastTimeToday(date, time);
 
   return (
     <>
@@ -65,7 +67,7 @@ export function VisitDetailsFields({
             required
           />
         </FormField>
-        <FormField label="Time" htmlFor="visit-time" required>
+        <FormField label="Time" htmlFor="visit-time" required hint={pastTime ? "For today, pick the current time or later." : undefined} hintTone={pastTime ? "error" : "muted"}>
           <TimePicker
             id="visit-time"
             name="time"

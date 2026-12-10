@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
-import type { KbGeo } from "@/features/communication";
 import {
   AREA_LABELS,
   AREA_LEVELS,
@@ -16,7 +15,6 @@ import {
   emptyAreaFilter,
   toAreaFilter,
   useAreaNames,
-  useScopeAreas,
   type AreaFilterSelection,
   type AreaLevel,
 } from "@/features/geo";
@@ -387,15 +385,8 @@ function SupervisorsInScope() {
   const rows = useMemo(() => supervisorRows(tree), [tree]);
   const rowCodes = useMemo(() => [...new Set(rows.flatMap((r) => AREA_LEVELS.flatMap((l) => r.covers[l])))], [rows]);
   const names = useAreaNames(rowCodes);
-  // The filter lists: the areas of the user's own area from the geo Master Data, plus any area a supervisor is in.
-  const regions = useScopeAreas("region");
-  const zones = useScopeAreas("zone");
-  const woredas = useScopeAreas("woreda");
-  const kebeles = useScopeAreas("kebele");
-  const geo: Record<AreaLevel, KbGeo[]> = { region: regions ?? [], zone: zones ?? [], woreda: woredas ?? [], kebele: kebeles ?? [] };
-  const geoNames: Record<string, string> = Object.fromEntries(AREA_LEVELS.flatMap((l) => geo[l].map((a) => [a.code, a.name])));
-  const allNames = { ...geoNames, ...names };
-  const label = (code: string) => allNames[code] ?? code;
+  // The filter lists come from the table's own rows (the areas the supervisors cover); the names come from the geo names.
+  const label = (code: string) => names[code] ?? code;
 
   const parents = useMemo(() => areaParents(tree), [tree]);
   const [query, setQuery] = useState("");
@@ -412,7 +403,7 @@ function SupervisorsInScope() {
   const filterFields: FilterFieldConfig[] = AREA_LEVELS.map((level, i) => {
     const above: Partial<AreaFilterSelection> = Object.fromEntries(AREA_LEVELS.slice(0, i).map((l) => [l, shown[l]]));
     const inAbove = rows.filter((r) => supervisorInAreas(r, above));
-    const codes = [...new Set([...geo[level].map((a) => a.code), ...rows.flatMap((r) => r.covers[level])])];
+    const codes = [...new Set(rows.flatMap((r) => r.covers[level]))];
     const options = codesUnder(level, codes, above, parents)
       .map((code) => ({ value: code, label: label(code), count: inAbove.filter((r) => r.covers[level].includes(code)).length }))
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -427,7 +418,7 @@ function SupervisorsInScope() {
     };
   });
 
-  const filtered = rows.filter((r) => supervisorInAreas(r, filters) && supervisorMatchesQuery(r, query, allNames));
+  const filtered = rows.filter((r) => supervisorInAreas(r, filters) && supervisorMatchesQuery(r, query, names));
   const activeCount = countAreaFilters(filters);
   const narrowed = activeCount > 0 || query.trim() !== "";
   const loading = state.status === "loading";

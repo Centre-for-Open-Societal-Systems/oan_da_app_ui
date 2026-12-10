@@ -40,7 +40,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AreaPicker, EMPTY_AREA, areaFilterOptions, useAreaNames, useScopeKebeles, type AreaSelection } from "@/features/geo";
+import { AreaPicker, EMPTY_AREA, areaFilterOptions, useAreaNames, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
 const SEGMENT_STYLE: Partial<Record<PillTone, { card: string; tile: string; count: string }>> = {
@@ -176,7 +176,7 @@ export function BeneficiariesWorkspace() {
   const [links, setLinks] = useState<(Loaded<ApiFarmerBeneficiary[]> & { key: string; total: number }) | null>(null);
   // Server paging of GET /farmer-beneficiaries (limit / start).
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZES[PAGE_SIZES.length - 1]);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   // Farmer IDs seen on the pages loaded so far: the options of the Farmer filter.
   const [seenFarmerIds, setSeenFarmerIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -353,18 +353,10 @@ export function BeneficiariesWorkspace() {
     applyFilters((prev) => ({ ...prev, segment: prev.segment.size === 1 && prev.segment.has(id) ? new Set() : new Set([id]) }));
   const singleSegment = filters.segment.size === 1 ? [...filters.segment][0] : null;
 
-  // Filter options for the table's columns: the farmers seen on the pages loaded so far (by Farmer ID, named from the
-  // Farmer Registry), and every Kebele from the geo Master Data (get_master_data, field_name=kebele) of the user's Woreda
-  // (DA, Supervisor) or Zone (Executive); never the table's values.
+  // Filter options for the table's columns, from the table's own rows: the farmers (by Farmer ID, named from the Farmer
+  // Registry) and the Kebeles (labelled with their names).
   const farmerOptions = optionsOf(rows.map((b) => b.farmerId), [...seenFarmerIds].sort((a, b) => nameOf(a).localeCompare(nameOf(b))), nameOf);
-  const scopeKebeles = useScopeKebeles();
-  const apiKebeles = scopeKebeles ?? [];
-  const kebeleNames: Record<string, string> = { ...areaNames, ...Object.fromEntries(apiKebeles.map((k) => [k.code, k.name])) };
-  const kebeleOptions = areaFilterOptions(
-    rows.map((b) => b.kebeleCode),
-    [...new Set(apiKebeles.map((k) => k.code))],
-    (code) => kebeleNames[code] ?? code,
-  );
+  const kebeleOptions = areaFilterOptions(rows.map((b) => b.kebeleCode), (code) => areaNames[code] ?? code);
   const segmentOptions = optionsOf(rows.map((b) => b.segment), segmentList.map((s) => s.name), titleOf);
 
   const filterFields: FilterFieldConfig[] = [
@@ -685,6 +677,7 @@ export function BeneficiariesWorkspace() {
             rowKey={(b) => b.id}
             minWidth="min-w-[980px] xl:min-w-full"
             paginate={false}
+            showCount={false}
             state={linksLoading ? "loading" : "ready"}
             onRowClick={(b) => router.push(farmerHref(b))}
             emptyTitle={!links ? "Loading Model Farmers…" : activeFilterCount === 0 && !query.trim() ? "No Model Farmers yet" : "No Model Farmers match the selected filters"}

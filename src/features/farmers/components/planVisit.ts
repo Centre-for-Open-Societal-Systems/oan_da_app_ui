@@ -1,4 +1,5 @@
 import { isLatitude, isLongitude } from "@/lib/coords";
+import { todayIso } from "@/lib/utils";
 import { FARMERS } from "../data";
 import type { Farmer } from "../types";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
@@ -160,6 +161,30 @@ export function splitPriority(label: string): { level: "Low" | "Medium" | "High"
 export function readVisitDetails() {
   const value = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
   return { purpose: value("visit-purpose").trim(), date: value("visit-date"), time: value("visit-time"), duration: value("visit-duration"), priority: value("visit-priority") };
+}
+
+/** The current local time as "HH:MM": the Plan a Visit time by default. */
+export function nowHm() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * A today's visit time this many minutes before now is still accepted. The default time is the time the form opened, and
+ * a DA can take a few minutes to fill it in; without the grace the default itself would be refused on submit.
+ */
+export const PAST_TIME_GRACE_MIN = 15;
+
+const minutesOf = (hm: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/** True when the visit is for today and its time is more than PAST_TIME_GRACE_MIN minutes before `now`. */
+export function isPastTimeToday(date: string, time: string, now: Date = new Date()): boolean {
+  if (date !== todayIso(now) || time === "") return false;
+  const current = now.getHours() * 60 + now.getMinutes();
+  return minutesOf(time) < current - PAST_TIME_GRACE_MIN;
 }
 
 export const FORM_ID = "plan-visit-form";

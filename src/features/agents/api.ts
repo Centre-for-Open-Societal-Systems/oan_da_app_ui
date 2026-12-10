@@ -1,6 +1,8 @@
 import { authRequest } from "@/features/auth";
 import { queryString } from "@/lib/query";
 import { ApiError } from "@/lib/api";
+import { sharedRead } from "@/lib/sharedRead";
+import { useAuthStore } from "@/store/useAuthStore";
 import { teamRowAttendance } from "./attendance";
 import type { ActiveStatus, Agent, ApprovalStatus, FaydaStatus, TeamMember } from "./types";
 
@@ -114,46 +116,121 @@ export interface TeamTreeNode extends HierarchyNode {
   reports: TeamTreeNode[];
 }
 
-export interface ListMyTeamParams {
-  /** Part of a DA-ID or name. */
-  search?: string;
-  /** Narrow within the team, e.g. { kebele: ["ET04-W01-K03"] }; never widens it. */
-  filters?: AgentFilters;
-  limit?: number;
-  start?: number;
-}
-
-export interface MyTeam {
-  team: TeamKind;
-  /** The DA Hierarchy node the team hangs from (the caller, or the root); null for "none". */
-  root: HierarchyNode | null;
-  /** The Supervisor's Woreda codes ("woreda") or the DA's Kebele code ("kebele"); [] otherwise or with no posting. */
-  areas: string[];
-  /** The caller's boss in the DA Hierarchy (their parent node); null at the top or with no node. */
-  reportsTo: HierarchyNode | null;
-  agents: ApiAgent[];
-  total: number;
-  facets: AgentFacets;
+/** One row of POST /da-services/da-agents: a Development Agent of the DA Hierarchy. */
+export interface DaAgentRow {
+  name: string;
+  user: string | null;
+  full_name: string | null;
+  da_id: string;
+  designation: string | null;
+  region: string | null;
+  zone: string | null;
+  woreda: string | null;
+  kebele: string | null;
+  specialisation: string | null;
+  mobile_number: string | null;
+  /** The DA's Fayda ID (16 digits). Sent once the backend adds it to the DA_AGENT_FIELDS of /da-agents; null until then. */
+  fayda_id?: string | null;
+  farmer_count: number | null;
+  parent_da_hierarchy: string | null;
+  is_group: number;
+  /** Only with include_attendance: today's first Punch In / last Punch Out, "HH:MM:SS", null without a punch. */
+  check_in?: string | null;
+  check_out?: string | null;
 }
 
 /**
- * GET /da-services/agents/my-team: the signed-in user's team: an Admin every DA, a Supervisor the DAs posted to their
- * Woreda, someone else with people under them their reports from the DA Hierarchy (every level), a DA the DAs posted
- * to their Kebele (them included). Filters, search and paging run on the server; facets count the whole team.
+ * The include_attendance flag: the Supervisor and the Admin get each DA's check in / check out for today; a DA's own
+ * screens do not ask for it (true only for these two roles).
  */
-export async function listMyTeam({ search, filters, limit = 50, start = 0 }: ListMyTeamParams = {}): Promise<MyTeam> {
-  const res = await authRequest<{ data: { team?: TeamKind; root?: HierarchyNode | null; areas?: string[]; reports_to?: HierarchyNode | null; agents?: ApiAgent[]; total?: number; facets?: AgentFacets } }>(
-    `/da-services/agents/my-team${queryString({ search, ...filterParams(filters), limit, start })}`,
-  );
-  const d = res.data;
-  return { team: d.team ?? "none", root: d.root ?? null, areas: d.areas ?? [], reportsTo: d.reports_to ?? null, agents: d.agents ?? [], total: d.total ?? 0, facets: d.facets ?? {} };
+export const includeAttendanceFor = (role: string | null | undefined) => role === "Supervisor" || role === "Admin";
+
+export interface ListDaAgentsParams {
+  /** Part of a DA-ID or full name. */
+  search?: string;
+  /** Codes per field, e.g. { kebele: ["ET04-W01-K03"] }. Region, zone, woreda, kebele and specialisation are sent. */
+  filters?: AgentFilters & { zone?: string[] };
+  limit?: number;
+  start?: number;
+  /** Overrides the role's flag (see includeAttendanceFor). */
+  includeAttendance?: boolean;
 }
 
-/** GET /da-services/agents/my-team/tree: the same team as a tree by reporting line; `tree` is null for "none". */
-export async function fetchMyTeamTree(): Promise<{ team: TeamKind; tree: TeamTreeNode | null }> {
-  const res = await authRequest<{ data: { team?: TeamKind; tree?: TeamTreeNode | null } }>("/da-services/agents/my-team/tree");
-  return { team: res.data.team ?? "none", tree: res.data.tree ?? null };
+/**
+ * One row as the Agents screens read it (see apiAgentToAgent). da-agents does not send status or approval, so those
+ * are placeholders here: the registry does not show them, and an agent's own page reads its record from elsewhere.
+ */
+const daAgentRowToApiAgent = (r: DaAgentRow): ApiAgent => ({
+  da_id: r.da_id,
+  user: r.user,
+  full_name: r.full_name ?? "",
+  active_status: "",
+  approval_status: "",
+  designation: r.designation,
+  region: r.region,
+  zone: r.zone,
+  woreda: r.woreda,
+  kebele: r.kebele,
+  specialisation: r.specialisation,
+  phone: r.mobile_number,
+  fayda_id: r.fayda_id ?? null,
+  farmer_count: r.farmer_count,
+  // Present only when the attendance flag is on, so teamRowAttendance reads a row without it as "not sent".
+  ...("check_in" in r ? { check_in: r.check_in, check_out: r.check_out } : {}),
+});
+
+/**
+ * POST /da-services/da-agents: the Development Agents of the DA Hierarchy the caller may see (User Permissions apply),
+ * searched, filtered and paged on the server. Used for every list of DAs: the registry, My Teams, the counts and the
+ * attendance.
+ */
+export async function listDaAgents({ search, filters = {}, limit = 50, start = 0, includeAttendance }: ListDaAgentsParams = {}): Promise<{ agents: ApiAgent[]; total: number }> {
+  const attendance = includeAttendance ?? includeAttendanceFor(useAuthStore.getState().role);
+  const codes = (field: keyof AgentFilters | "zone") => filters[field] ?? [];
+  const body = {
+    region: codes("region"),
+    zone: codes("zone"),
+    woreda: codes("woreda"),
+    kebele: codes("kebele"),
+    specialisation: codes("specialisation"),
+    user: [],
+    da_id: [],
+    search: search || undefined,
+    limit,
+    start,
+    include_attendance: attendance,
+  };
+  // The same request while the first is still in flight (React Strict Mode runs a mount effect twice in development,
+  // and a screen may ask for the same page twice) shares that one call.
+  const key = JSON.stringify([useAuthStore.getState().user?.id ?? "", body]);
+  let read = inFlightDaAgents.get(key);
+  if (!read) {
+    read = authRequest<{ data: DaAgentRow[]; meta?: { total?: number } }>("/da-services/da-agents", { method: "POST", body, read: true })
+      .then((res) => {
+        const rows = res.data ?? [];
+        return { agents: rows.map(daAgentRowToApiAgent), total: res.meta?.total ?? rows.length };
+      })
+      .finally(() => inFlightDaAgents.delete(key));
+    inFlightDaAgents.set(key, read);
+  }
+  return read;
 }
+
+/** The POST /da-services/da-agents reads in flight, by user and body. Nothing is kept once one settles. */
+const inFlightDaAgents = new Map<string, Promise<{ agents: ApiAgent[]; total: number }>>();
+
+/** GET /da-services/agents/my-team/tree: the same team as a tree by reporting line; `tree` is null for "none". */
+export function fetchMyTeamTree(): Promise<{ team: TeamKind; tree: TeamTreeNode | null }> {
+  // Shared by every screen that reads the tree (Org Hierarchy's two tabs, Model Farmers, the names): one call per user
+  // for a minute, however often they mount.
+  const user = useAuthStore.getState().user?.id ?? "";
+  return sharedRead(`my-team-tree:${user}`, MY_TEAM_TREE_TTL_MS, async () => {
+    const res = await authRequest<{ data: { team?: TeamKind; tree?: TeamTreeNode | null } }>("/da-services/agents/my-team/tree");
+    return { team: res.data.team ?? "none", tree: res.data.tree ?? null };
+  });
+}
+
+const MY_TEAM_TREE_TTL_MS = 60_000;
 
 /** GET /da-services/agents/{da_id}: one DA, read live from the registry; 403 outside the caller's scope. */
 export async function fetchAgentRecord(daId: string): Promise<ApiAgent> {

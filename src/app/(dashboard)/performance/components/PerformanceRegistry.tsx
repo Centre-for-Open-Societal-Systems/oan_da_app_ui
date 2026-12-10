@@ -73,7 +73,7 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
   const data = NO_ROWS;
   const tierOptions = PERFORMANCE_TIER_OPTIONS.map((o) => ({ ...o, count: data.filter((r) => r.tier === o.value).length }));
   const statusOptions = valueOptions(data.map((r) => r.status));
-  const kebeleOptions = useAreaFilterOptions("kebele", data.map((r) => r.kebele));
+  const kebeleOptions = useAreaFilterOptions(data.map((r) => r.kebele));
   const agentOptions = valueOptions(data.map((r) => r.name));
   const filterFields = withFieldOptions(PERFORMANCE_FILTER_FIELDS, {
     kebele: kebeleOptions,

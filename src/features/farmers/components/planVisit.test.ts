@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, planFarmers, toggleFarmer } from "./planVisit";
+import { isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, planFarmers, toggleFarmer } from "./planVisit";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -119,5 +119,28 @@ describe("parseLocation", () => {
     expect(parseLocation({ lat: "abc", lng: "37" }).error).toMatch(/Latitude/);
     expect(parseLocation({ lat: "91", lng: "37" }).error).toMatch(/Latitude/);
     expect(parseLocation({ lat: "9", lng: "181" }).error).toMatch(/Longitude/);
+  });
+});
+
+describe("isPastTimeToday", () => {
+  // Local time, so the test does not depend on the machine's zone.
+  const at = (h: number, m: number) => new Date(2026, 11, 10, h, m, 0);
+  const today = "2026-12-10";
+
+  it("refuses a time more than the grace before now, today only", () => {
+    expect(isPastTimeToday(today, "09:00", at(10, 0))).toBe(true);
+    expect(isPastTimeToday("2026-12-11", "09:00", at(10, 0))).toBe(false);
+    expect(isPastTimeToday(today, "", at(10, 0))).toBe(false);
+  });
+
+  it("accepts the time the form opened with, even when filled in a few minutes later", () => {
+    expect(isPastTimeToday(today, "10:00", at(10, 0))).toBe(false);
+    expect(isPastTimeToday(today, "10:00", at(10, PAST_TIME_GRACE_MIN))).toBe(false);
+    expect(isPastTimeToday(today, "10:00", at(10, PAST_TIME_GRACE_MIN + 1))).toBe(true);
+  });
+
+  it("compares minutes across midnight-adjacent times", () => {
+    expect(isPastTimeToday(today, "00:05", at(0, 10))).toBe(false);
+    expect(isPastTimeToday(today, "23:50", at(0, 5))).toBe(false);
   });
 });

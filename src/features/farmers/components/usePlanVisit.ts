@@ -13,6 +13,7 @@ import {
   parseLocation,
   type PlotLocation,
   joinNames,
+  isPastTimeToday,
   matchFarmers,
   mergeBatchRows,
   type BatchRow,
@@ -200,6 +201,10 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
         }
       }
       const details = readVisitDetails();
+      if (isPastTimeToday(details.date, details.time)) {
+        setError("For today, pick the current time or later.");
+        return;
+      }
       const reason = priorityReason.trim();
       const requests = selected.map((f) => {
         const loc = locations[f.id] ?? EMPTY_LOCATION;

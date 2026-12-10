@@ -5,6 +5,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { getFarmer } from "@/features/farmers";
+import { useAuthStore } from "@/store/useAuthStore";
 import { canAddEvidence, fetchVisit, formatVisitTime, toVisitRecord, visitStatusLabel, type ApiVisitDetail } from "../api";
 import { VISIT_TIMELINE } from "../data";
 import type { VisitRecord, VisitTimelineEntry } from "../types";
@@ -26,16 +27,30 @@ export function VisitDetailsModal({ visit, ...rest }: VisitDetailsModalProps) {
   return <VisitDetails visit={visit} {...rest} />;
 }
 
-const toTimeline = (detail: ApiVisitDetail): VisitTimelineEntry[] =>
-  detail.timeline.map((e) => ({ label: e.label, by: e.by ?? undefined, when: formatVisitTime(e.when), done: e.done }));
+const toTimeline = (detail: ApiVisitDetail, actorName: (by: string | null) => string | undefined): VisitTimelineEntry[] =>
+  detail.timeline.map((e) => ({ label: e.label, by: actorName(e.by), when: formatVisitTime(e.when), done: e.done }));
 
 function VisitDetails({ visit: row, onClose, onReschedule, canReschedule = true }: VisitDetailsModalProps & { visit: VisitRecord }) {
   const farmer = getFarmer(row.farmerId);
+  const me = useAuthStore((s) => s.user);
+  // The timeline's "by" is the actor's internal user id: shown as their name (the signed-in user, or the visit's DA),
+  // and never as the raw id.
+  const actorName = (by: string | null): string | undefined => {
+    if (!by) return undefined;
+    const b = by.toLowerCase();
+    if (me && [me.id, me.email].some((x) => !!x && x.toLowerCase() === b)) return me.name;
+    if (row.ownerUser && row.ownerUser.toLowerCase() === b) return row.agent;
+    return /@iam\.internal$/i.test(by) ? undefined : by;
+  };
   // Backend visits carry a physical status; their timeline and stored evidence come from GET /visits/{id}.
   const isApiVisit = row.physicalStatus !== undefined;
   const [detail, setDetail] = useState<ApiVisitDetail | null>(null);
-  // The fresh copy from GET /visits/{id} once read (the row may be older); the row's avatar / email are kept.
-  const visit: VisitRecord = detail ? { ...toVisitRecord(detail), farmerAvatar: row.farmerAvatar, farmerEmail: row.farmerEmail } : row;
+  // The fresh copy from GET /visits/{id} once read (the row may be older); the row's avatar / email, and its Kebele
+  // (the list's fallback when the visit has none), are kept.
+  const fresh = detail ? toVisitRecord(detail) : null;
+  const visit: VisitRecord = fresh
+    ? { ...fresh, kebele: fresh.kebele === "—" ? row.kebele : fresh.kebele, farmerAvatar: row.farmerAvatar, farmerEmail: row.farmerEmail }
+    : row;
   const status = visitStatusLabel(visit);
 
   useEffect(() => {
@@ -51,7 +66,7 @@ function VisitDetails({ visit: row, onClose, onReschedule, canReschedule = true 
     };
   }, [isApiVisit, row.id]);
 
-  const timeline = isApiVisit ? (detail ? toTimeline(detail) : []) : VISIT_TIMELINE;
+  const timeline = isApiVisit ? (detail ? toTimeline(detail, actorName) : []) : VISIT_TIMELINE;
   const hasLocation = detail?.location_lat != null && detail?.location_lng != null;
 
   // Rows without a value (older visits, or before GET /visits/{id} answers) are left out.

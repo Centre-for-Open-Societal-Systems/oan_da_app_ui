@@ -39,11 +39,11 @@ import {
   type AssociationMode,
   type FarmerAssignmentRecord,
 } from "@/features/assignments";
-import { isSeparatedAgent, listMyTeam, type ApiAgent } from "@/features/agents";
+import { isSeparatedAgent, listDaAgents, type ApiAgent } from "@/features/agents";
 import { LAZY_OPTIONS_LIMIT, LAZY_SEARCH_DEBOUNCE_MS, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
-import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useScopeAreaNames, useScopeAreas, type AreaSelection } from "@/features/geo";
+import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, type AreaSelection } from "@/features/geo";
 import { useUserNames } from "@/features/users";
 import { AssignmentActivityCard } from "./AssignmentActivityCard";
 
@@ -266,23 +266,15 @@ export function AssignmentsWorkspace() {
 
   // Kebele and Woreda options: the areas of the user's own area from the geo Master Data only (not the table's values).
   // With Woredas picked, the Kebeles are those Master Data lists under them; plus the "no kebele yet" bucket.
-  const scopeKebeles = useScopeAreas("kebele");
-  const masterWoredas = useScopeAreas("woreda");
-  const woredaNameList = useScopeAreaNames("woreda");
-  const kebelesFor = (woredas: Set<string>) => {
-    const codes = new Set((masterWoredas ?? []).filter((w) => woredas.has(w.name)).map((w) => w.code));
-    const kebeles = (scopeKebeles ?? []).filter((k) => woredas.size === 0 || codes.has(k.parent)).map((k) => k.name);
-    return [...new Set([...kebeles, NO_KEBELE])];
-  };
+  // The Kebeles offered are the table's own, under the Woredas picked (or all when none is).
   const pruneKebeles = (next: AgentFilters): AgentFilters => {
-    const allowed = new Set([...kebelesFor(next.woreda), ...rows.filter((r) => has(next.woreda, r.woreda)).map((r) => r.kebele ?? NO_KEBELE)]);
+    const allowed = new Set(rows.filter((r) => next.woreda.size === 0 || next.woreda.has(r.woreda ?? "")).map((r) => r.kebele ?? NO_KEBELE));
     return { ...next, kebele: new Set([...next.kebele].filter((k) => allowed.has(k))) };
   };
 
-  const woredaOptions = areaFilterOptions(rows.map((r) => r.woreda), woredaNameList);
+  const woredaOptions = areaFilterOptions(rows.map((r) => r.woreda));
   const kebeleOptions = areaFilterOptions(
-    rows.filter((r) => has(filters.woreda, r.woreda)).map((r) => r.kebele ?? NO_KEBELE),
-    kebelesFor(filters.woreda),
+    rows.filter((r) => filters.woreda.size === 0 || filters.woreda.has(r.woreda ?? "")).map((r) => r.kebele ?? NO_KEBELE),
     (k) => (k === NO_KEBELE ? "No kebele yet" : k),
   );
   const statusOptions = optionsOf(rows.map((r) => r.status), STATUSES);
@@ -327,12 +319,12 @@ export function AssignmentsWorkspace() {
   };
   const currentKebele = (daId: string) => rows.find((r) => r.daId === daId && r.assignmentStatus === "Effective")?.kebele ?? null;
 
-  // Assign Farmer · Agent: the user's team (My Teams, GET /agents/my-team) posted to the picked Kebele, without the user.
+  // Assign Farmer · Agent: the Development Agents (POST /da-services/da-agents) posted to the picked Kebele, without the user.
   const farmerKebele = draft?.kind === "farmer" ? draft.kebele : "";
   const farmerAgents = useLazyOptions(
     `fa-agent:${farmerKebele}`,
     async (search) =>
-      farmerKebele ? (await listMyTeam({ search: search || undefined, filters: { kebele: [farmerKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a)) : [],
+      farmerKebele ? (await listDaAgents({ search: search || undefined, filters: { kebele: [farmerKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a)) : [],
     (err) => messageOf(err, "Could not load your team."),
   );
   // Assign Farmer · Farmer: My Farmers (GET /farmers) of the picked Kebele, as the My Farmers Kebele filter sends it.
@@ -344,15 +336,15 @@ export function AssignmentsWorkspace() {
         : [],
     (err) => messageOf(err, "Could not load the farmers of this Kebele."),
   );
-  // Assign Kebele · Agent: the user's team (My Teams, GET /agents/my-team) in the picked Woreda or not posted yet. The
-  // team comes from the DA Hierarchy, where every member has a portal User, which POST /assignments needs; a GET /agents
-  // registry row has no user when no login's username matches its DA-ID exactly.
+  // Assign Kebele · Agent: the Development Agents (POST /da-services/da-agents) posted to the picked Woreda. The list
+  // matches a Woreda code exactly, so a DA with no Woreda yet is not offered here (the old "unassigned" filter is gone).
+  // The DA Hierarchy holds each member's portal User, which POST /assignments needs.
   const kebeleWoreda = draft?.kind === "kebele" ? draft.woreda : "";
   const kebeleAgents = useLazyOptions(
     `ak-agent:${kebeleWoreda}`,
     async (search) =>
       kebeleWoreda
-        ? (await listMyTeam({ search: search || undefined, filters: { woreda: [kebeleWoreda, "unassigned"] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
+        ? (await listDaAgents({ search: search || undefined, filters: { woreda: [kebeleWoreda] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
         : [],
     (err) => messageOf(err, "Could not load your team."),
   );
@@ -666,6 +658,7 @@ export function AssignmentsWorkspace() {
               rows={officerFarmerRows}
               rowKey={(f) => f.id}
               paginate={false}
+              showCount={false}
               minWidth="min-w-[1060px] xl:min-w-full"
               onRowClick={(f) => router.push(farmerHref(f.farmer_id))}
               state={allFarmersLoading ? "loading" : allFarmersError ? "error" : "ready"}
