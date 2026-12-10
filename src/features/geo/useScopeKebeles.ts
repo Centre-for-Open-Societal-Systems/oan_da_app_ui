@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { listKbGeo, type KbGeo } from "@/features/communication";
 import type { AreaLevel, AreaPreset } from "./areaPreset";
 import { useUserAreaPreset } from "./AreaPicker";
+import { useAreaNames } from "./useAreaNames";
 
 const PARENT: Record<AreaLevel, AreaLevel | null> = { region: null, zone: "region", woreda: "zone", kebele: "woreda" };
 
@@ -65,21 +66,25 @@ export function useScopeAreaNames(level: AreaLevel): string[] {
 }
 
 /**
- * Filter options for an area column: `order` (useScopeAreaNames: the geo Master Data's areas) first, each with how many
- * rows hold it (0 when none), then the areas the rows hold that `order` does not list, sorted. The second part keeps the
- * filter usable when the Master Data list is empty (an Admin, Communications Officer or Super Admin has no area to read
- * it under) or the rows name an area another way. Empty values and "—" are not offered.
+ * Filter options for an area column, from the table's own values: one option per distinct value the rows hold, with how
+ * many rows hold it, sorted by label. Empty values and "—" are not offered. `labelOf` gives the label (a Kebele code
+ * shows its name); by default the value is its own label.
  */
-export function areaFilterOptions(values: (string | null | undefined)[], order: readonly string[], label?: (v: string) => string): { value: string; label: string; count: number }[] {
-  const listed = new Set(order);
-  const extra = [...new Set(values.filter((v): v is string => !!v && v.trim() !== "" && v !== "—" && !listed.has(v)))].sort((a, b) => a.localeCompare(b));
-  return [...order, ...extra].map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
+export function areaFilterOptions(values: (string | null | undefined)[], labelOf?: (value: string) => string): { value: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    if (!v || v.trim() === "" || v === "—") continue;
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([value, count]) => ({ value, label: labelOf ? labelOf(value) : value, count }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** Filter options for an area column: the user's area from the geo Master Data, then the rows' other areas (see areaFilterOptions). */
-export function useAreaFilterOptions(level: AreaLevel, values: (string | null | undefined)[]): { value: string; label: string; count: number }[] {
-  const order = useScopeAreaNames(level);
-  return areaFilterOptions(values, order);
+/** areaFilterOptions with the geo names of codes as labels (useAreaNames reads them; a name not read yet shows its code). */
+export function useAreaFilterOptions(values: (string | null | undefined)[]): { value: string; label: string; count: number }[] {
+  const names = useAreaNames(values);
+  return areaFilterOptions(values, (code) => names[code] ?? code);
 }
 
 /** `fields` with the options of the named keys swapped in (e.g. a Kebele field's options from useAreaFilterOptions). */

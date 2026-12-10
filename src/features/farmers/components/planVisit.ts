@@ -1,4 +1,5 @@
 import { isLatitude, isLongitude } from "@/lib/coords";
+import { todayIso } from "@/lib/utils";
 import { FARMERS } from "../data";
 import type { Farmer } from "../types";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
@@ -161,6 +162,15 @@ export function readVisitDetails() {
   const value = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
   return { purpose: value("visit-purpose").trim(), date: value("visit-date"), time: value("visit-time"), duration: value("visit-duration"), priority: value("visit-priority") };
 }
+
+/** The current local time as "HH:MM": the Plan a Visit time by default. */
+export function nowHm() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** True when the visit is for today and its time is earlier than now. */
+export const isPastTimeToday = (date: string, time: string) => date === todayIso() && time !== "" && time < nowHm();
 
 export const FORM_ID = "plan-visit-form";
 

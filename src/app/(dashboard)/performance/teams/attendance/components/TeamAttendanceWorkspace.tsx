@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { Banner } from "@/components/ui/Banner";
-import { useScopeAreas } from "@/features/geo";
 import {
   formatDayMonth,
   formatIsoDate,
@@ -116,17 +115,9 @@ export function TeamAttendanceWorkspace({
   const agents = source.agents;
   const activeFilterCount = AREA_FILTER_KEYS.filter((k) => areaFilters[k].size > 0).length;
 
-  // The options: the user's own areas from the geo Master Data (get_master_data), not the team's values.
-  const geo: Record<AreaFilterKey, ReturnType<typeof useScopeAreas>> = {
-    region: useScopeAreas("region"),
-    zone: useScopeAreas("zone"),
-    woreda: useScopeAreas("woreda"),
-    kebele: useScopeAreas("kebele"),
-  };
-  // The Master Data's areas first, then the team's own postings it does not list (an Admin has no Master Data list
-  // below Region); each with how many of the team's DAs are posted there.
+  // The options: the areas the team's own DAs are posted in, each with how many of them are posted there.
   const areaFields: FilterFieldConfig[] = AREA_FILTER_KEYS.map((k) => {
-    const names = new Map((geo[k] ?? []).map((a) => [a.code, a.name] as const));
+    const names = new Map<string, string>();
     for (const a of team) {
       const code = a.areas?.[k];
       if (code && !names.has(code)) names.set(code, a.areaNames?.[k] || code);

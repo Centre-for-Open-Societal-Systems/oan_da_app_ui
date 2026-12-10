@@ -1,16 +1,16 @@
 import { logFailedRequest } from "@/lib/devLog";
-import { fetchAgentRecord, fetchMyTeamTree, listMyTeam, type AgentFilters, type ApiAgent, type HierarchyNode } from "./api";
+import { fetchAgentRecord, fetchMyTeamTree, listDaAgents, type AgentFacets, type AgentFilters, type ApiAgent, type HierarchyNode } from "./api";
 
-/** The most rows GET /agents/my-team returns in one call. */
+/** The most rows POST /da-services/da-agents returns in one call. */
 export const MY_TEAM_MAX_PAGE = 500;
 
 /**
- * Every agent of the signed-in user's team that matches the search and filters, read page by page from
- * GET /agents/my-team (for an export of the whole team, not just the page on screen).
+ * Every Development Agent that matches the search and filters, read page by page from POST /da-services/da-agents
+ * (for an export or a count of the whole list, not just the page on screen).
  */
 export async function listWholeTeam(
   { search, filters }: { search?: string; filters?: AgentFilters } = {},
-  list: typeof listMyTeam = listMyTeam,
+  list: typeof listDaAgents = listDaAgents,
 ): Promise<ApiAgent[]> {
   const agents: ApiAgent[] = [];
   for (let start = 0; ; start += MY_TEAM_MAX_PAGE) {
@@ -19,6 +19,28 @@ export async function listWholeTeam(
     // Stop at the total, or on a short or empty page in case the total is missing.
     if (page.agents.length < MY_TEAM_MAX_PAGE || agents.length >= page.total) return agents;
   }
+}
+
+/** The fields the filter menus list, as the old facets named them. */
+const FACET_FIELDS = ["region", "woreda", "kebele", "specialisation"] as const;
+
+/**
+ * The filter menus' options and counts, counted over these agents (the new list sends no facets). `labelOf` names a
+ * code, e.g. a Region's name; the code itself when it is left out.
+ */
+export function facetsOf(agents: ApiAgent[], labelOf: (code: string) => string = (code) => code): AgentFacets {
+  const facets: AgentFacets = {};
+  for (const field of FACET_FIELDS) {
+    const counts = new Map<string, number>();
+    for (const a of agents) {
+      const value = a[field];
+      if (typeof value === "string" && value) counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    facets[field] = [...counts]
+      .map(([value, count]) => ({ value, label: labelOf(value), count }))
+      .sort((x, y) => x.label.localeCompare(y.label));
+  }
+  return facets;
 }
 
 export { mapWithLimit } from "@/lib/async";

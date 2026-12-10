@@ -55,11 +55,10 @@ describe("fetchKpis", () => {
       agents: { value: 42 },
       farmers: { value: 128 },
     });
+    // The three visit tiles share one read of the Completed visits (not one read per tile).
     const visitUrls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/visits?"));
     const params = visitUrls.map((u) => new URL(u, "http://x").searchParams.toString());
-    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&limit=500&start=0");
-    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&visit_type=Follow-up&limit=500&start=0");
-    expect(params).toContain("status=Completed&from=2026-10-30&to=2026-11-28&visit_type=Advisory&limit=500&start=0");
+    expect(params).toEqual(["status=Completed&from=2026-10-30&to=2026-11-28&limit=500&start=0"]);
   });
 
   it("marks only the tile whose call failed", async () => {

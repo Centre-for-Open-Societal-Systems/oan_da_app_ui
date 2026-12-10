@@ -16,10 +16,10 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, fetchTodayAttendance, hierarchyNodeName, importStatusLabel, lacksRegistryFields, listMyTeam, withRegistryFields, listWholeTeam, mapWithLimit, ownRowsFirst, useAgentCodeNames, useReportsTo, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentFilters, type AgentImport, type HierarchyNode, type TeamKind } from "@/features/agents";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentImport } from "@/features/agents";
+import { useAreaNames } from "@/features/geo";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
-import { logFailedRequest } from "@/lib/devLog";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import { ImportAgentsModal } from "./ImportAgentsModal";
@@ -49,12 +49,6 @@ const ATTENDANCE_CSV_COLUMNS: CsvColumn<ExportRow>[] = [
   { header: "Hours logged", value: (a) => a.today?.hours ?? "" },
 ];
 
-/** Today's attendance calls the export runs at once (one per DA; there is no team-wide attendance API). */
-const EXPORT_ATTENDANCE_CONCURRENCY = 6;
-
-/** Today's attendance per DA-ID: undefined while loading, null when it could not be read (or the DA has no portal user). */
-type AttendanceMap = Record<string, TodayAttendance | null | undefined>;
-
 const importNotice = (imported: AgentImport) =>
   `${imported.file_name ?? "The file"} was handed to the DA Registry (${imported.rows ?? "?"} agents, ${importStatusLabel(imported.status).toLowerCase()}${imported.registry_import_id ? `, registry import ${imported.registry_import_id}` : ""}). Rows it accepts wait for its two-stage approval; rows it refuses appear under Import exceptions.`;
 
@@ -78,9 +72,6 @@ const FIELD: Record<keyof Filters, AgentFilterField> = {
 // Picking a Region resets the Woredas and Kebeles under it; picking a Woreda resets the Kebeles.
 const DEPENDENTS: Partial<Record<keyof Filters, (keyof Filters)[]>> = { region: ["woreda", "kebele"], woreda: ["kebele"] };
 
-const toApiFilters = (filters: Filters): AgentFilters =>
-  Object.fromEntries((Object.keys(FIELD) as (keyof Filters)[]).map((key) => [FIELD[key], [...filters[key]].sort()]));
-
 /** A filter's options from the facets; a chosen value the facets no longer list stays, with a count of 0. */
 const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<string>): FilterOption[] => {
   const options: FilterOption[] = (facets[FIELD[key]] ?? []).map(({ value, label, count }) => ({ value, label, count }));
@@ -90,9 +81,9 @@ const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<strin
 
 // FR-02 §3.2.1–3.2.2: the registry columns (without Active Status, Approval Status, Last Updated and the access
 // toggle, left out on request), combinable/resettable filters, search by DA-ID or name. Rows come from
-// the DA Registry through GET /da-services/agents/my-team (Admin: every DA; Supervisor: the DAs posted to their
-// Woreda; another manager: everyone who reports to them in the DA Hierarchy; a DA: the DAs posted to their Kebele). Search, filters and paging run on the server; the
-// filter menus list the backend's facets, counted over the whole team. A DA (My Teams) gets the same grid, read-only:
+// the DA Hierarchy through POST /da-services/da-agents (the Development Agents the caller may see). Search, filters and
+// paging run on the server. The filter menus are counted over the agents read (the list sends no facets). The
+// Supervisor and the Admin also get each DA's check in / check out today. A DA (My Teams) gets the same grid, read-only:
 // no row links (the /agents pages are closed to DAs), no import, and their own row marked "You".
 export function AgentsRegistry() {
   const router = useRouter();
@@ -100,12 +91,13 @@ export function AgentsRegistry() {
   // Bulk import needs the registry's Intake Officer role, which only the OAN Administrator holds.
   const isDA = role === "DA";
   // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
-  const showAttendance = role === "Supervisor" || role === "Admin";
+  const showAttendance = includeAttendanceFor(role);
   const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
   const myEmail = useAuthStore((s) => s.user?.email || s.user?.id || "").toLowerCase();
   // /me sends no DA-ID, so the signed-in user's own DA-ID comes from GET /profile/my_profile (shared, cached), which
   // also names (by DA-ID) whom they report to: the last fallback for "Reports to", for every role.
-  const myProfile = useMyProfile()?.profile;
+  // Read for the DA-ID and the boss only: the Admin's grid shows neither (its "You" mark matches by login email).
+  const myProfile = useMyProfile(role !== "Admin")?.profile;
   const profileBossId = typeof myProfile?.reports_to === "string" ? myProfile.reports_to.trim() || null : null;
   const myDaId = profileDaId ?? (myProfile?.da_id || null);
   /** The signed-in user's own row: by DA-ID, or by the portal user (email) bound to the DA record. */
@@ -116,15 +108,24 @@ export function AgentsRegistry() {
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZES[PAGE_SIZES.length - 1]);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ key: string; rows: Agent[]; total: number; error: string | null } | null>(null);
-  // The last facets the backend sent; kept while the next page loads so the filter menus do not empty.
-  const [facets, setFacets] = useState<AgentFacets>({});
-  // How the backend chose the team ("all" for an Admin); "all" until the first answer.
-  const [team, setTeam] = useState<TeamKind>("all");
-  // Whom the signed-in user reports to in the DA Hierarchy, shown beside Export.
-  const [boss, setBoss] = useState<HierarchyNode | null>(null);
+  // Every Development Agent the caller sees, read once (POST /da-services/da-agents, page by page). Search, filters,
+  // paging and export all work on this list, so the page makes no other call for the DAs.
+  const [everyAgent, setEveryAgent] = useState<ApiAgent[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    listWholeTeam()
+      .then((agents) => current && setEveryAgent(agents))
+      .catch((err: unknown) => current && setLoadError(describeAgentError(err)));
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
+  const areaNames = useAreaNames((everyAgent ?? []).flatMap((a) => [a.region, a.woreda, a.kebele]));
+  // The filter menus count and name their options from the same list.
+  const facets: AgentFacets = useMemo(() => facetsOf(everyAgent ?? [], (code) => areaNames[code] ?? code), [everyAgent, areaNames]);
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -141,38 +142,27 @@ export function AgentsRegistry() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  const apiFilters = useMemo(() => toApiFilters(filters), [filters]);
-  const filterKey = JSON.stringify(apiFilters);
-  const requestKey = `${searchText}|${page}|${pageSize}|${attempt}|${filterKey}`;
-  useEffect(() => {
-    let current = true;
-    // One call for every officer (GET /agents/my-team): the backend takes the team from the DA Hierarchy (Admin every
-    // DA, a manager their reports), applies the filters and sends the facets for the filter menus.
-    listMyTeam({ search: searchText || undefined, filters: JSON.parse(filterKey) as AgentFilters, limit: pageSize, start: (page - 1) * pageSize })
-      .then(({ agents, total, facets: next, team: nextTeam, reportsTo }) => {
-        if (!current) return;
-        setLoaded({ key: requestKey, rows: agents.map(apiAgentToAgent), total, error: null });
-        setFacets(next);
-        setTeam(nextTeam);
-        setBoss(reportsTo);
-        // Rows whose DA Hierarchy node has no Fayda ID / Specialisation / phone get them from the registry record.
-        if (agents.some(lacksRegistryFields)) {
-          void withRegistryFields(agents).then(
-            (filled) => current && setLoaded((prev) => (prev?.key === requestKey ? { ...prev, rows: filled.map(apiAgentToAgent) } : prev)),
-          );
-        }
-      })
-      .catch((err: unknown) => current && setLoaded({ key: requestKey, rows: [], total: 0, error: describeAgentError(err) }));
-    return () => {
-      current = false;
-    };
-  }, [searchText, page, pageSize, attempt, requestKey, filterKey]);
+  // The search (DA-ID or full name) and the filters, applied to the list read above.
+  const filtered = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return (everyAgent ?? []).filter(
+      (a) =>
+        (!q || a.da_id.toLowerCase().includes(q) || (a.full_name ?? "").toLowerCase().includes(q)) &&
+        (Object.keys(FIELD) as (keyof Filters)[]).every((key) => filters[key].size === 0 || filters[key].has(String(a[FIELD[key]] ?? ""))),
+    );
+  }, [everyAgent, searchText, filters]);
+  // The page on screen.
+  const pageRows = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]);
+  const loaded = useMemo(
+    () => (everyAgent || loadError ? { error: loadError, total: filtered.length, rows: pageRows.map(apiAgentToAgent) } : null),
+    [everyAgent, loadError, filtered.length, pageRows],
+  );
 
-  // "Reports to": the team list's reports_to, else the fallbacks of useReportsTo, once the team list has answered.
-  const reportsToName = useReportsTo({ ready: loaded !== null && !loaded.error, teamBossName: hierarchyNodeName(boss), isDA, profileBossId });
+  // "Reports to": the fallbacks of useReportsTo (the DA Hierarchy tree, then my_profile), once the list has answered.
+  const reportsToName = useReportsTo({ ready: everyAgent !== null && !loadError, teamBossName: null, isDA, profileBossId });
 
   // The registry reads every DA's record, so a page can take a few seconds on the first load.
-  const loading = loaded === null || loaded.key !== requestKey;
+  const loading = everyAgent === null && loadError === null;
   // A specialisation comes as its DA_SPECIALISATION code; the grid, the filter and the export show its name.
   const { nameAgent, specialisationName } = useAgentCodeNames();
   const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map(nameAgent)), [loading, loaded, nameAgent]);
@@ -192,9 +182,9 @@ export function AgentsRegistry() {
   const kebeleOptions = options("kebele");
   const woredaOptions = options("woreda");
   const filterFields: FilterFieldConfig[] = [
-    // Region and Woreda filters show for every DA (Admin) or when the team spans more than one.
-    ...(team === "all" || options("region").length > 1 ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: options("region") }] : []),
-    ...(team === "all" || woredaOptions.length > 1 ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
+    // Region and Woreda filters show for the Admin (every DA) or when the list spans more than one.
+    ...(role === "Admin" || options("region").length > 1 ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: options("region") }] : []),
+    ...(role === "Admin" || woredaOptions.length > 1 ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
     { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
   ];
@@ -202,28 +192,8 @@ export function AgentsRegistry() {
   // The backend has already applied the filters; the signed-in user's own row goes to the top.
   const rows = useMemo(() => ownRowsFirst(source, isMe), [source, isMe]);
 
-  // Today's punches: GET /agents/my-team rows carry check_in / check_out, so nothing else is read. Only a row without
-  // them (an older backend) is read per DA (GET /attendance-punches?user=).
-  const [attendance, setAttendance] = useState<AttendanceMap>({});
-  useEffect(() => {
-    if (!showAttendance || rows.length === 0) return;
-    let current = true;
-    // A DA without a portal user has no punches to read; the cells show "—" for them.
-    for (const a of rows) {
-      if (!a.user || a.today) continue;
-      fetchTodayAttendance(a.user).then(
-        (today) => current && setAttendance((prev) => ({ ...prev, [a.daId]: today })),
-        (err: unknown) => {
-          logFailedRequest(`Today's attendance of ${a.daId}`, err);
-          if (current) setAttendance((prev) => ({ ...prev, [a.daId]: null }));
-        },
-      );
-    }
-    return () => {
-      current = false;
-    };
-  }, [showAttendance, rows]);
-
+  // Today's punches: the list carries check_in / check_out for the Supervisor and the Admin (the include_attendance flag),
+  // so no attendance is read per DA.
   const attendanceColumns: Column<Agent>[] = showAttendance
     ? [
         {
@@ -231,57 +201,38 @@ export function AgentsRegistry() {
           header: "Check in",
           align: "center",
           className: "px-2 sm:px-3 text-center whitespace-nowrap",
-          cell: (a) => {
-            const today = a.today ?? (a.user ? attendance[a.daId] : null);
-            if (today === undefined) return <span className="text-[12.5px] text-muted">…</span>;
-            return (
-              <span className="text-[13px] text-slate-700" title={today ? undefined : a.user ? "Attendance could not be loaded" : "No portal user for this DA"}>
-                {today?.checkIn ?? "—"}
-              </span>
-            );
-          },
+          cell: (a) => (
+            <span className="text-[13px] text-slate-700" title={a.today?.hours ? `${a.today.hours} logged` : undefined}>
+              {a.today?.checkIn ?? "—"}
+            </span>
+          ),
         },
         {
           key: "checkOut",
           header: "Check out",
           align: "center",
           className: "px-2 sm:px-3 text-center whitespace-nowrap",
-          cell: (a) => {
-            const today = a.today ?? attendance[a.daId];
-            return (
-              <span className="text-[13px] text-slate-700" title={today?.hours ? `${today.hours} logged` : undefined}>
-                {today?.checkOut ?? "—"}
-              </span>
-            );
-          },
+          cell: (a) => (
+            <span className="text-[13px] text-slate-700">{a.today?.checkOut ?? "—"}</span>
+          ),
         },
       ]
     : [];
 
-  // The whole team matching the search and filters (every page of GET /agents/my-team), with today's check in and
-  // check out for the Supervisor and the Admin: from the rows themselves, else (an older backend) read per DA.
+  // The whole list matching the search and filters (every page of POST /da-services/da-agents), with today's check in
+  // and check out for the Supervisor and the Admin.
   const exportWholeTeam = async (format: ExportFormat) => {
     setExporting(true);
     setNotice(null);
     setExportError(null);
     try {
-      const team = ownRowsFirst((await withRegistryFields(await listWholeTeam({ search: searchText || undefined, filters: apiFilters }))).map(apiAgentToAgent).map(nameAgent), isMe);
-      const exported: ExportRow[] = await mapWithLimit(team, EXPORT_ATTENDANCE_CONCURRENCY, async (a) => {
-        const row: ExportRow = { ...a, isMe: isMe(a) };
-        if (!showAttendance || !a.user) return row;
-        if (a.today) return row;
-        if (attendance[a.daId] !== undefined) return { ...row, today: attendance[a.daId] };
-        const today = await fetchTodayAttendance(a.user).catch((err: unknown) => {
-          logFailedRequest(`Today's attendance of ${a.daId}`, err);
-          return null;
-        });
-        return { ...row, today };
-      });
-      const missing = showAttendance ? exported.filter((r) => r.user && r.today === null).length : 0;
+      // Every DA matching the search and filters: the list already read, not another call.
+      const agents = filtered.map(apiAgentToAgent).map(nameAgent);
+      const exported: ExportRow[] = ownRowsFirst(agents, isMe).map((a) => ({ ...a, isMe: isMe(a) }));
       downloadTable(format, `da-registry-${fileDate()}`, exported, showAttendance ? [...CSV_COLUMNS, ...ATTENDANCE_CSV_COLUMNS] : CSV_COLUMNS, "DA master registry");
       setNotice(
         `Exported all ${exported.length} agent${exported.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)})` +
-          (showAttendance ? ` with today's check in and check out${missing ? `; attendance could not be read for ${missing}` : ""}.` : "."),
+          (showAttendance ? " with today's check in and check out." : "."),
       );
     } catch (err) {
       setExportError(describeAgentError(err));
@@ -456,8 +407,12 @@ export function AgentsRegistry() {
             rowKey={(a) => a.daId}
             minWidth="min-w-[1060px] xl:min-w-full"
             paginate={false}
+            showCount={false}
             state={loading ? "loading" : loaded?.error ? "error" : "ready"}
-            onRetry={() => setAttempt((n) => n + 1)}
+            onRetry={() => {
+              setLoadError(null);
+              setAttempt((n) => n + 1);
+            }}
             onRowClick={isDA ? undefined : (a) => router.push(`/agents/${a.daId}`)}
             emptyTitle={searchText || activeFilterCount > 0 ? "No agents match the search or filters" : isDA ? "No agents in your Kebele" : "No agents in your scope"}
             emptyHint={searchText || activeFilterCount > 0 ? "Clear a filter or try a different search." : isDA ? "Your Kebele colleagues appear here once the DA Registry posts you and them to a Kebele." : "Agents appear here once the DA Registry publishes records in your Region or Woreda."}

@@ -11,7 +11,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaLabel } from "@/features/assignments";
-import { useAreaNames, useScopeAreas } from "@/features/geo";
+import { useAreaNames } from "@/features/geo";
 import { listRbacAssignments, toPortalRoleFromBackend, type RbacAssignmentRecord } from "@/features/users";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/rbac";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
@@ -113,13 +113,9 @@ export function UsersRoles() {
 
   const roleOptions = optionsOf(users.map((u) => u.role), ROLES, (r) => ROLE_LABELS[r as Role]);
   const activeOptions = optionsOf(users.map(activeLabel), ["Active", "Inactive"]);
-  // Scope options: the Regions (and the Woredas of the user's own area) from the geo Master Data only.
-  const apiRegions = useScopeAreas("region") ?? [];
-  const apiWoredas = useScopeAreas("woreda") ?? [];
-  const apiAreaNames = Object.fromEntries([...apiRegions, ...apiWoredas].map((a) => [a.code, a.name]));
-  const scopeOptionText = (code: string) => (apiAreaNames[code] && !areaNames[code] ? `${apiAreaNames[code]} (${code})` : scopeText(code));
-  const regionOptions = optionsOf(users.map((u) => u.regionScope), apiRegions.map((a) => a.code), scopeOptionText);
-  const scopeOptions = optionsOf(users.map((u) => u.woredaScope), apiWoredas.map((a) => a.code), scopeOptionText);
+  // Scope options: the Regions and Woredas the users hold, from the table's own rows.
+  const regionOptions = optionsOf(users.map((u) => u.regionScope), undefined, scopeText);
+  const scopeOptions = optionsOf(users.map((u) => u.woredaScope), undefined, scopeText);
   const filterFields: FilterFieldConfig[] = [
     { key: "role", label: "Role", allLabel: "All roles", placeholder: "All Roles", options: roleOptions },
     { key: "active", label: "Active", allLabel: "All users", placeholder: "All", options: activeOptions },

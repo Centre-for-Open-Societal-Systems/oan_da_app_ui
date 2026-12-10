@@ -16,7 +16,7 @@ import { matchesQuery } from "@/lib/search";
 import { KeyDates } from "../lifecycle/components/KeyDates";
 import { ICONS } from "../lifecycle/components/shared";
 import { PageIntro, SELECT_CLASS, SummaryTile, has, optionsOf } from "../leave-admin/shared";
-import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
+import { areaFilterOptions } from "@/features/geo";
 
 interface RegionRow {
   region: string;
@@ -53,9 +53,8 @@ export function LeaveOverview() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Every Region from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region");
   const options = {
-    region: areaFilterOptions(ROWS.map((r) => r.region), regionNames),
+    region: areaFilterOptions(ROWS.map((r) => r.region)),
     leaveYear: optionsOf(ROWS.map((r) => r.leaveYear)),
     policy: optionsOf(ROWS.map((r) => r.policy)),
   };

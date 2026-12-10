@@ -9,9 +9,10 @@ import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
 import { createKbCategory, isKbCategoryEnabled, listKbCategoryRows, updateKbCategory, type KbCategory } from "@/features/communication";
 import { newestFirst } from "@/lib/utils";
+import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 
 const FORM_ID = "kb-category-form";
-const EMPTY = { name: "", nameAm: "", sortOrder: "", enabled: true };
+const EMPTY = { name: "", sortOrder: "", enabled: true };
 
 interface KbCategoriesModalProps {
   onClose: () => void;
@@ -77,7 +78,6 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
     try {
       const created = await createKbCategory({
         category_name: categoryName,
-        ...(form.nameAm.trim() && { category_name_am: form.nameAm.trim() }),
         ...(sortOrder !== undefined && { sort_order: sortOrder }),
         enabled: form.enabled ? 1 : 0,
       });
@@ -93,6 +93,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
   };
 
   const rows = list?.rows ?? [];
+  const { pageRows, paginationProps } = usePagination(rows);
 
   return (
     <Modal
@@ -114,7 +115,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
         <form id={FORM_ID} onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
           {error && <Banner tone="error" onDismiss={() => setError(null)}>{error}</Banner>}
           {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-end gap-3.5 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <label htmlFor="kb-cat-name" className="text-[13.5px] font-medium text-ink">
                 Category name <span className="text-danger">*</span>
@@ -122,18 +123,14 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
               <Input id="kb-cat-name" value={form.name} onChange={(e) => change({ name: e.target.value })} placeholder="e.g. Fertilizers and Pesticides" required maxLength={140} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="kb-cat-name-am" className="text-[13.5px] font-medium text-ink">Category name (Amharic)</label>
-              <Input id="kb-cat-name-am" value={form.nameAm} onChange={(e) => change({ nameAm: e.target.value })} placeholder="Optional" />
-            </div>
-            <div className="flex flex-col gap-1.5">
               <label htmlFor="kb-cat-sort" className="text-[13.5px] font-medium text-ink">Sort order</label>
               <Input id="kb-cat-sort" type="number" step={1} value={form.sortOrder} onChange={(e) => change({ sortOrder: e.target.value })} placeholder="0" />
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-medium text-ink">Enabled</span>
-              <div className="flex h-9 items-center gap-2">
+              <span className="text-[13.5px] font-medium text-ink">Show as tab</span>
+              <div className="flex h-10 items-center gap-2.5 rounded-lg border border-line bg-white px-3">
                 <Switch checked={form.enabled} onChange={(enabled) => change({ enabled })} label="Show this category as a tab" />
-                <span className="text-[13px] text-muted">{form.enabled ? "Shown as a tab" : "Hidden"}</span>
+                <span className="text-[13px] text-muted">{form.enabled ? "Shown" : "Hidden"}</span>
               </div>
             </div>
           </div>
@@ -145,38 +142,39 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
           {!list && <p className="mt-2 text-[13px] text-muted">Loading categories…</p>}
           {list && !list.error && rows.length === 0 && <p className="mt-2 text-[13px] text-muted">No categories yet.</p>}
           {rows.length > 0 && (
-            <div className="mt-2 overflow-x-auto rounded-lg border border-line">
-              <table className="w-full min-w-[460px] text-left text-[13px]">
-                <thead className="bg-surface text-[12px] font-semibold text-slate-600">
-                  <tr>
-                    <th className="px-3 py-2">#</th>
-                    <th className="px-3 py-2">Category name</th>
-                    <th className="px-3 py-2">Amharic</th>
-                    <th className="px-3 py-2 text-right">Sort order</th>
-                    <th className="px-3 py-2 text-center">Enabled</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {rows.map((c, i) => (
-                    <tr key={c.category_id} className={cn(!isKbCategoryEnabled(c) && "bg-slate-50/70 text-muted")}>
-                      <td className="px-3 py-2 text-muted">{i + 1}</td>
-                      <td className="px-3 py-2 font-medium text-ink">{c.category_name || c.category_id}</td>
-                      <td className="px-3 py-2 text-slate-700">{c.category_name_am || "—"}</td>
-                      <td className="px-3 py-2 text-right text-slate-700">{c.sort_order ?? 0}</td>
-                      <td className="px-3 py-2">
-                        <div className="flex justify-center">
-                          <Switch
-                            checked={isKbCategoryEnabled(c)}
-                            onChange={(enabled) => setEnabled(c, enabled)}
-                            disabled={toggling === c.category_id}
-                            label={`${isKbCategoryEnabled(c) ? "Disable" : "Enable"} ${c.category_name || c.category_id}`}
-                          />
-                        </div>
-                      </td>
+            <div className="mt-2 overflow-hidden rounded-lg border border-line">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[360px] text-left text-[13px]">
+                  <thead className="bg-surface text-[12px] font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2">#</th>
+                      <th className="px-3 py-2">Category name</th>
+                      <th className="px-3 py-2 text-right">Sort order</th>
+                      <th className="px-3 py-2 text-center">Enabled</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {pageRows.map((c) => (
+                      <tr key={c.category_id} className={cn(!isKbCategoryEnabled(c) && "bg-slate-50/70 text-muted")}>
+                        <td className="px-3 py-2 text-muted">{rows.indexOf(c) + 1}</td>
+                        <td className="px-3 py-2 font-medium text-ink">{c.category_name || c.category_id}</td>
+                        <td className="px-3 py-2 text-right text-slate-700">{c.sort_order ?? 0}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex justify-center">
+                            <Switch
+                              checked={isKbCategoryEnabled(c)}
+                              onChange={(enabled) => setEnabled(c, enabled)}
+                              disabled={toggling === c.category_id}
+                              label={`${isKbCategoryEnabled(c) ? "Disable" : "Enable"} ${c.category_name || c.category_id}`}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination {...paginationProps} itemLabel="categories" />
             </div>
           )}
         </div>

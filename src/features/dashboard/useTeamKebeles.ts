@@ -1,24 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { listMyTeam, type ApiAgent } from "@/features/agents";
+import { listDaAgents, type ApiAgent } from "@/features/agents";
 import { useGeoChildren } from "@/features/geo";
 import { kebeleRowsFromTeam, teamWoredas, type TeamKebeleRow } from "./teamKebeles";
 
-/** My Teams pages hold at most 500 DAs. */
+/** Rows per page of POST /da-services/da-agents (its maximum is 500). */
 const PAGE = 500;
 
 /**
- * Every DA of the user's team (GET /agents/my-team, page by page) and the Woredas the API names for it. `areas` are
- * Woreda codes only for a "woreda" team (a Supervisor); a DA's "kebele" team names their Kebele there instead.
+ * Every Development Agent the caller sees (POST /da-services/da-agents, page by page) and the Woreda codes among them.
+ * The list sends no team scope or Woreda list, so the Woredas are those of the agents read.
  */
 async function fetchWholeTeam(): Promise<{ areas: string[]; agents: ApiAgent[] }> {
-  const first = await listMyTeam({ limit: PAGE, start: 0 });
+  const first = await listDaAgents({ limit: PAGE, start: 0 });
   const agents = [...first.agents];
   while (agents.length < first.total) {
-    const next = await listMyTeam({ limit: PAGE, start: agents.length });
+    const next = await listDaAgents({ limit: PAGE, start: agents.length });
     if (next.agents.length === 0) break;
     agents.push(...next.agents);
   }
-  return { areas: first.team === "woreda" ? first.areas : [], agents };
+  const areas = [...new Set(agents.map((a) => a.woreda).filter((w): w is string => !!w))];
+  return { areas, agents };
 }
 
 export interface TeamKebeles {

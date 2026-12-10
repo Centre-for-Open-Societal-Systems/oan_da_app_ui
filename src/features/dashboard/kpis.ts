@@ -1,4 +1,4 @@
-import { ADVISORY_VISIT_TYPE, listAllVisits } from "@/features/visits";
+import { ADVISORY_VISIT_TYPE, listAllVisits, type ApiVisit } from "@/features/visits";
 import { fetchGrievanceSummary } from "@/features/grievances";
 import { listAgents } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
@@ -30,22 +30,15 @@ export async function fetchRaisedGrievances(): Promise<number> {
 /** The visit_type of a Follow Ups Completed visit (DA Visit's options); Advisories use ADVISORY_VISIT_TYPE. */
 export const FOLLOW_UP_VISIT_TYPE = "Follow-up";
 
-/**
- * Completed visits of `visitType` in the range: GET /visits?status=Completed&from&to&visit_type=. The backend does not
- * filter by visit_type yet, so the rows are read (500 a page) and counted by their visit_type; once it does, the
- * pages hold only that type and the count is the same.
- */
-export async function countCompletedVisits(visitType: string, { from, to }: DateRange): Promise<number> {
-  return (await listAllVisits({ status: "Completed", from, to, visit_type: visitType })).items.filter((v) => v.visit_type === visitType).length;
-}
+/** The Completed visits of the range, read once and shared by the three visit tiles (see fetchKpis). */
+type CompletedVisits = () => Promise<ApiVisit[]>;
 
-const FETCHERS: Record<KpiKey, ((range: DateRange) => Promise<number>) | null> = {
+const FETCHERS: Record<KpiKey, ((range: DateRange, completed: CompletedVisits) => Promise<number>) | null> = {
   // GET /visits?status=Completed&from&to, every page counted (meta.total is only the page's size)
-  visitsCompleted: async ({ from, to }) => (await listAllVisits({ status: "Completed", from, to })).items.length,
-  // GET /visits?status=Completed&visit_type=Follow-up, counted by visit_type
-  followUpsCompleted: (range) => countCompletedVisits(FOLLOW_UP_VISIT_TYPE, range),
-  // GET /visits?status=Completed&visit_type=Advisory, counted by visit_type
-  advisoriesCompleted: (range) => countCompletedVisits(ADVISORY_VISIT_TYPE, range),
+  visitsCompleted: async (_range, completed) => (await completed()).length,
+  // The same rows counted by visit_type (the backend does not filter by visit_type yet)
+  followUpsCompleted: async (_range, completed) => (await completed()).filter((v) => v.visit_type === FOLLOW_UP_VISIT_TYPE).length,
+  advisoriesCompleted: async (_range, completed) => (await completed()).filter((v) => v.visit_type === ADVISORY_VISIT_TYPE).length,
   // GET /grievances/summary; not date-ranged.
   raisedGrievances: () => fetchRaisedGrievances(),
   // GET /agents → data.total (DA Registry today; moves to the DA Hierarchy API when it ships).
@@ -56,7 +49,11 @@ const FETCHERS: Record<KpiKey, ((range: DateRange) => Promise<number>) | null> =
 
 /** Reads every tile in `keys` at once; one failing call only marks its own tile. */
 export async function fetchKpis(keys: KpiKey[], range: DateRange): Promise<Record<KpiKey, KpiValue>> {
-  const results = await Promise.allSettled(keys.map((k) => (FETCHERS[k] ? FETCHERS[k](range) : Promise.resolve(null))));
+  // One read of the Completed visits for the visit tiles, however many of them are shown.
+  let completedRead: Promise<ApiVisit[]> | undefined;
+  const completed: CompletedVisits = () =>
+    (completedRead ??= listAllVisits({ status: "Completed", from: range.from, to: range.to }).then((r) => r.items));
+  const results = await Promise.allSettled(keys.map((k) => (FETCHERS[k] ? FETCHERS[k](range, completed) : Promise.resolve(null))));
   const out = {} as Record<KpiKey, KpiValue>;
   keys.forEach((k, i) => {
     const r = results[i];

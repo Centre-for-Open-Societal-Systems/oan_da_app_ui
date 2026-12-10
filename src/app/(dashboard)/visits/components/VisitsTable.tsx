@@ -23,7 +23,7 @@ import { Banner } from "@/components/ui/Banner";
 import type { ApiVisit, VisitRecord } from "@/features/visits";
 import { VisitsStats } from "./VisitsStats";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
-import { areaFilterOptions, useScopeAreaNames } from "@/features/geo";
+import { areaFilterOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Date & time", "Agent", "Farmer", "Kebele", "Purpose", "Status"]);
 
@@ -98,9 +98,7 @@ export function VisitsTable() {
   const source = loading ? [] : loaded.rows;
   const error = loading ? null : loaded.error;
   const agentOptions = optionsOf(source.map((v) => v.agent));
-  // Every Kebele of the user's own area from the geo Master Data (get_master_data), not the table's values.
-  const kebeleNames = useScopeAreaNames("kebele");
-  const kebeleOptions = areaFilterOptions(source.map((v) => v.kebele), kebeleNames);
+  const kebeleOptions = areaFilterOptions(source.map((v) => v.kebele));
   const statuses = source.map(visitStatusLabel);
   const statusOptions = optionsOf(statuses, [...STATUS_ORDER.filter((s) => statuses.includes(s)), ...new Set(statuses.filter((s) => !STATUS_ORDER.includes(s)))]);
   const filterFields: FilterFieldConfig[] = [
@@ -266,7 +264,7 @@ export function VisitsTable() {
                   </td>
                   {!isDA && <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">{v.agent}</td>}
                   <td className="px-4 py-3.5">
-                    <PersonCell truncate name={v.farmerName} avatar={v.farmerAvatar} subtitle={v.farmerEmail || undefined} className="max-w-[190px] sm:max-w-[240px]" />
+                    <PersonCell truncate name={v.farmerName} avatar={v.farmerAvatar} subtitle={v.farmerId} className="max-w-[190px] sm:max-w-[240px]" />
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">{v.kebele}</td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">{v.visitType ?? "—"}</td>

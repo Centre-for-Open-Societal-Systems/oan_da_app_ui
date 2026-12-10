@@ -89,11 +89,39 @@ const csrfTokenNow = () => useAuthStore.getState().tokens?.csrfToken ?? readCook
 /** A 401, or the staff CSRF rejection (403 naming the CSRF token): the stored pair is no good any more. */
 const isRejectedPair = (err: unknown) => err instanceof ApiError && (err.status === 401 || (err.status === 403 && /csrf/i.test(err.message)));
 
+// Signed-in GETs with the same path (query included) share one call: while in flight, and for GET_SHARE_MS after they
+// succeed. A page, its header and its cards often ask the same thing at once, and a remount asks again. Every write
+// (anything not a GET) clears them before and after it, so no screen shows data from before a change it made.
+const GET_SHARE_MS = 15_000;
+const getReads = new Map<string, { at: number; promise: Promise<unknown> }>();
+const clearGetReads = () => getReads.clear();
+
 /**
  * apiRequest for signed-in calls: attaches the Bearer token and X-CSRF-Token. A rejected Keycloak pair is cleared and
  * the sign-in starts again (AuthGuard sends the signed-out user to /login); other sessions retry once with a refresh.
+ * Identical GETs are shared (see GET_SHARE_MS); a write goes straight through and clears them.
  */
-export async function authRequest<T>(path: string, init: Omit<ApiRequest, "accessToken" | "csrfToken"> = {}): Promise<T> {
+export function authRequest<T>(path: string, init: Omit<ApiRequest, "accessToken" | "csrfToken"> = {}): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET") {
+    clearGetReads();
+    return sendAuthRequest<T>(path, init).finally(clearGetReads);
+  }
+  const key = `${useAuthStore.getState().user?.id ?? ""}|${path}`;
+  const known = getReads.get(key);
+  if (known && Date.now() - known.at < GET_SHARE_MS) return known.promise as Promise<T>;
+  const promise: Promise<T> = sendAuthRequest<T>(path, init).catch((err: unknown) => {
+    if (getReads.get(key)?.promise === promise) getReads.delete(key);
+    throw err;
+  });
+  getReads.set(key, { at: Date.now(), promise });
+  return promise;
+}
+
+/** Test helper: forget every shared GET. */
+export const resetAuthReads = clearGetReads;
+
+async function sendAuthRequest<T>(path: string, init: Omit<ApiRequest, "accessToken" | "csrfToken">): Promise<T> {
   // IAM session: the browser's IAM cookies are the credentials (the /v1 proxy sends them as Bearer + CSRF and
   // renews an expired token). A 401 that survives that renewal means the IAM session is over.
   if (useAuthStore.getState().tokens?.provider === "iam") {
