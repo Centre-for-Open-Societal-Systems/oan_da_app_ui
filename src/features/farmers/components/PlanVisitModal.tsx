@@ -13,6 +13,7 @@ import { FarmerPicker } from "./FarmerPicker";
 import { FarmerSearch } from "./FarmerSearch";
 import { SelectedFarmerCard } from "./SelectedFarmerCard";
 import { ADVISORY_VISIT, FORM_ID, MAX_BATCH_FARMERS, type VisitPreset } from "./planVisit";
+import { PlanAreaFields, usePlanArea } from "./PlanAreaFields";
 import { PlanGatheringFields, PlanGatheringSuccess } from "./PlanGatheringFields";
 import { PlanVisitSuccess } from "./PlanVisitSuccess";
 import { GATHERING_FORM_ID, usePlanGathering } from "./usePlanGathering";
@@ -45,7 +46,9 @@ interface PlanVisitModalProps {
 
 export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan", preset, allowGathering = false, lockFarmers = false }: PlanVisitModalProps) {
   const initial = farmers ?? (farmer ? [farmer] : []);
-  const v = usePlanVisit(initial, preset);
+  // The visit's area: the levels the user sees and their own (locked) levels, from their role and /me.
+  const planArea = usePlanArea();
+  const v = usePlanVisit(initial, preset, planArea.area.kebele || null);
   const g = usePlanGathering(initial, { isOfficer: v.isOfficer, assignee: v.assignee });
   // More farmers than a visit takes: open on the gathering tab.
   const tooManyForVisit = initial.length > MAX_BATCH_FARMERS;
@@ -159,10 +162,11 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
         </div>
       )}
 
-      {/* The DA both forms are for (officers only); one picker shared by the two tabs. */}
-      {v.isOfficer && !done && !(tab === "visit" && visitBlocked) && (
-        <div className="mb-4">
-          <DaPicker value={v.assignee} onChange={v.setAssignee} />
+      {/* The area for both forms, then the DA the visit goes to (officers only); shared by the two tabs. */}
+      {!done && !(tab === "visit" && visitBlocked) && (
+        <div className="mb-4 space-y-3">
+          <PlanAreaFields area={planArea.area} scope={planArea.scope} onPick={planArea.pick} />
+          {v.isOfficer && <DaPicker value={v.assignee} onChange={v.setAssignee} area={planArea.area} />}
         </div>
       )}
 

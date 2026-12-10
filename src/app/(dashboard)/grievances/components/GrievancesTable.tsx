@@ -240,14 +240,14 @@ export function GrievancesTable() {
                       {/* The farmer it was raised for: the name from the Farmer Registry by farmer_id, the Farmer ID
                           under it; "—" for a grievance raised for the DA themselves. */}
                       {g.farmerId ? (
-                        <PersonCell name={farmerNames[g.farmerId] || (g.farmerId in farmerNames ? g.farmerId : "Loading…")} subtitle={g.farmerId} />
+                        <PersonCell name={farmerNames[g.farmerId] || (g.farmerId in farmerNames ? g.farmerId : "Loading…")} subtitle={g.farmerId} truncate className="max-w-[220px]" />
                       ) : (
                         <span className="text-[13px] text-muted">—</span>
                       )}
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 align-middle">
                       {/* Whoever raised it: the DA (on their own behalf or for a farmer) or the farmer. */}
-                      <PersonCell name={g.submitter || "—"} />
+                      <PersonCell name={g.submitter || "—"} truncate hideAvatar className="max-w-[240px]" />
                     </td>
                     <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
                       {g.ticketId}

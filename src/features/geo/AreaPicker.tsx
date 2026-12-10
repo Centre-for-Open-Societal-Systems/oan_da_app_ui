@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/Select";
 import { listKbGeo, type KbGeo } from "@/features/communication";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AREA_LABELS, AREA_LEVELS, levelsDownTo, userAreaPreset, type AreaLevel, type AreaPick, type AreaPreset, type AreaSelection } from "./areaPreset";
+import { AREA_LABELS, AREA_LEVELS, GEO_CODE, areaCodesOf, levelsDownTo, userAreaPreset, type AreaLevel, type AreaPick, type AreaPreset, type AreaSelection } from "./areaPreset";
 
 /** The geo Master Data areas of `level` under `parent` (regions under "ET"); null parent = nothing to read yet. */
 function useGeo(level: AreaLevel, parent: string | null) {
@@ -32,9 +32,8 @@ const COUNTRY = "ET";
 
 /** The signed-in user's area preset (userAreaPreset of their role and /me location). */
 export function useUserAreaPreset(): AreaPreset {
-  const role = useAuthStore((s) => s.role);
   const location = useAuthStore((s) => s.profile?.location);
-  return useMemo(() => userAreaPreset(role, location), [role, location]);
+  return useMemo(() => userAreaPreset(location), [location]);
 }
 
 interface Level {
@@ -89,7 +88,7 @@ export function AreaPicker({ depth, preset: presetProp, initial, required, idPre
   const resolve = (level: AreaLevel, list: { areas: KbGeo[] | null; error: boolean }, parent: Level | null): Level => {
     const parentChosen = level === "region" || !!parent?.code;
     const fixed = preset[level];
-    if (fixed && asked(level) && (level === "region" || parent?.locked)) {
+    if (fixed && asked(level)) {
       if (!list.areas && !list.error) return { level, locked: true, resolving: true, code: fixed.code, name: fixed.name, options: null, parentChosen };
       if (list.error) return { level, locked: true, resolving: false, code: fixed.code, name: fixed.name, options: null, parentChosen };
       const wanted = fixed.name.trim().toLowerCase();
@@ -102,13 +101,21 @@ export function AreaPicker({ depth, preset: presetProp, initial, required, idPre
   };
 
   const parentOf = (level: Level) => (level.code && !level.resolving ? level.code : null);
+  // The code a level's list is read under: a locked level takes it from its own code (a Woreda's Zone and Region are in
+  // it), so the list loads whether or not the level above is picked; an input takes the level above once it is chosen.
+  const listParent = (level: AreaLevel, above: Level | null): string | null => {
+    const fixed = preset[level];
+    const up = AREA_LEVELS[AREA_LEVELS.indexOf(level) - 1];
+    if (fixed && GEO_CODE.test(fixed.code)) return up ? (areaCodesOf(fixed.code)[up] ?? null) : COUNTRY;
+    return above ? parentOf(above) : null;
+  };
   const regionList = useGeo("region", COUNTRY);
   const region = resolve("region", regionList, null);
-  const zoneList = useGeo("zone", asked("zone") ? parentOf(region) : null);
+  const zoneList = useGeo("zone", asked("zone") ? listParent("zone", region) : null);
   const zone = resolve("zone", zoneList, region);
-  const woredaList = useGeo("woreda", asked("woreda") ? parentOf(zone) : null);
+  const woredaList = useGeo("woreda", asked("woreda") ? listParent("woreda", zone) : null);
   const woreda = resolve("woreda", woredaList, zone);
-  const kebeleList = useGeo("kebele", asked("kebele") ? parentOf(woreda) : null);
+  const kebeleList = useGeo("kebele", asked("kebele") ? listParent("kebele", woreda) : null);
   const kebele = resolve("kebele", kebeleList, woreda);
   const rows = [region, zone, woreda, kebele].filter((l) => asked(l.level));
   const loadError = [regionList, zoneList, woredaList, kebeleList].some((l) => l.error);

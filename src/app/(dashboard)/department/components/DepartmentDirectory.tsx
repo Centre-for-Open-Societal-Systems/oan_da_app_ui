@@ -16,6 +16,7 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } f
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { DEPARTMENTS, DEPARTMENT_TYPES, type Department } from "@/features/superadmin";
 import { matchesQuery } from "@/lib/search";
+import { useOwnArea } from "@/features/geo";
 import { DepartmentFormModal, type DepartmentFormValues } from "./DepartmentFormModal";
 import { DepartmentViewModal } from "./DepartmentViewModal";
 
@@ -45,6 +46,8 @@ export function DepartmentDirectory() {
   const nameOptions = optionsOf(departments.map((d) => d.name));
   const typeOptions = optionsOf(departments.map((d) => d.type), DEPARTMENT_TYPES);
   const statusOptions = optionsOf(departments.map(statusLabel), ["Active", "Inactive"]);
+  // A Region the user's own /me area fixes is no filter: the rows are limited to it.
+  const own = useOwnArea();
   // Every Region from the geo Master Data, then those the rows hold.
   const regionOptions = optionsOf(departments.map((d) => d.region));
 
@@ -60,7 +63,7 @@ export function DepartmentDirectory() {
   const filterFields: FilterFieldConfig[] = [
     { key: "type", label: "Department type", allLabel: "All types", placeholder: "All Types", options: typeOptions },
     { key: "status", label: "Status", allLabel: "All statuses", placeholder: "All", options: statusOptions },
-    { key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: regionOptions },
+    ...(own.isFilter("region") ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: regionOptions }] : []),
   ];
 
   const nextCode = () => {

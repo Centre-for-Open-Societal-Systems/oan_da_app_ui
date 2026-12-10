@@ -40,7 +40,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { fetchMyTeamTree, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AreaPicker, EMPTY_AREA, areaFilterOptions, useAreaNames, type AreaSelection } from "@/features/geo";
+import { AreaPicker, EMPTY_AREA, areaFilterOptions, useAreaNames, useOwnArea, type AreaSelection } from "@/features/geo";
 
 // Card colours per segment tone: tinted panel, left accent, icon tile and member count.
 const SEGMENT_STYLE: Partial<Record<PillTone, { card: string; tile: string; count: string }>> = {
@@ -171,6 +171,8 @@ export function BeneficiariesWorkspace() {
   const isAdmin = role === "Admin";
   /** The Executive only reads Model Farmers: no Add Model Farmer. */
   const readOnly = role === "Executive";
+  // A Kebele the user's own /me area fixes is no filter: the list is read for that Kebele.
+  const own = useOwnArea();
 
   const [segments, setSegments] = useState<Loaded<ApiSegment[]> | null>(null);
   const [links, setLinks] = useState<(Loaded<ApiFarmerBeneficiary[]> & { key: string; total: number }) | null>(null);
@@ -361,7 +363,7 @@ export function BeneficiariesWorkspace() {
 
   const filterFields: FilterFieldConfig[] = [
     { key: "farmer", label: "Farmer", allLabel: "All farmers", placeholder: "All Farmers", options: farmerOptions },
-    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
+    ...(own.isFilter("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
     { key: "segment", label: "Package", allLabel: "All packages", placeholder: "All Packages", options: segmentOptions },
   ];
 

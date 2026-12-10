@@ -17,7 +17,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
-import { areaFilterOptions } from "@/features/geo";
+import { areaFilterOptions, useOwnArea } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Expertise Area", "MoA Unit", "Region", "Woreda"]);
 
@@ -57,6 +57,8 @@ export function AdvisorDirectory({
   onAddAdvisor?: () => void;
 }) {
   const [filters, setFilters] = useState<AdvisorFilters>(EMPTY);
+  // A Region or Woreda the user's own /me area fixes is no filter: the rows are limited to that area.
+  const own = useOwnArea();
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -67,8 +69,8 @@ export function AdvisorDirectory({
   const woredaOptions = areaFilterOptions(advisors.map((a) => a.woreda));
   const filterFields: FilterFieldConfig[] = [
     { key: "expertise", label: "Expertise Area", allLabel: "All expertise areas", placeholder: "All Expertise Areas", options: expertiseOptions },
-    { key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: regionOptions },
-    { key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions },
+    ...(own.isFilter("region") ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: regionOptions }] : []),
+    ...(own.isFilter("woreda") ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
   ];
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;

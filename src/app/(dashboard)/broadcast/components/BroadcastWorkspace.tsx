@@ -13,8 +13,8 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { MAX_BROADCAST_MESSAGE, SmsPreview, smsCounter } from "@/features/communication";
 import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } from "@/features/communication";
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
-import { useAreaNames } from "@/features/geo";
-import { broadcastToArea, broadcastToKebele, broadcastToWoreda } from "@/features/notifications";
+import { areaCodesOf, useGeoChildren, useUserAreaPreset } from "@/features/geo";
+import { broadcastToArea, broadcastToKebele } from "@/features/notifications";
 import { useAuthStore } from "@/store/useAuthStore";
 import { FileDropInput } from "@/components/ui/FileDropInput";
 import { ReceivedBroadcasts } from "./ReceivedBroadcasts";
@@ -37,31 +37,32 @@ function GeoSelect({ field, label, level, hint, allLabel, onSelect, onRetry }: {
   );
 }
 
+// A level GET /me gives: the user's own area, shown read-only.
+function OwnArea({ id, label, name }: { id: string; label: string; name: string }) {
+  return (
+    <FormField label={label} htmlFor={id} hint={`Your assigned ${label}.`}>
+      <Input id={id} value={name} readOnly aria-readonly="true" tabIndex={-1} className="cursor-not-allowed bg-surface text-ink-soft" />
+    </FormField>
+  );
+}
+
 // FR-10 / §4.4: Communications Officer crafts a message, picks audience + channels, dispatches.
 // In-app (POST /notifications/broadcast → the DAs' bell) is the only live channel; SMS/Telegram are
 // shown but disabled until a gateway is wired.
 export function BroadcastWorkspace() {
   const role = useAuthStore((s) => s.role);
   const canDispatch = role === "CommsOfficer" || role === "Admin" || role === "DA" || role === "Supervisor";
-  // A DA broadcasts to their own Kebele only: the Kebeles they are posted to, from /me.
-  const ownKebeleOnly = role === "DA";
-  const ownKebeles = useAuthStore((s) => (s.role === "DA" ? s.profile?.kebeles : undefined));
-  const [kebeleCode, setKebeleCode] = useState<string | null>(null);
-  const kebeleOptions = ownKebeles ?? [];
-  const kebele = ownKebeleOnly ? kebeleOptions.find((k) => k.code === kebeleCode) ?? kebeleOptions[0] ?? null : null;
-  // A Supervisor broadcasts to their own Woreda only: the Woreda on their /me scope.
-  const ownWoredaOnly = role === "Supervisor";
-  const ownWoreda = useAuthStore((s) => (s.role === "Supervisor" ? s.profile?.scope?.woredas?.[0] ?? null : null));
-  // The code is shown when the name cannot be read from the geo Master Data.
-  const ownWoredaName = useAreaNames([ownWoreda])[ownWoreda ?? ""] ?? null;
+  // The levels GET /me gives are the user's own: shown read-only and sent as they are. The others are picked.
+  const preset = useUserAreaPreset();
+  const [kebeleInput, setKebeleInput] = useState("");
   const params = useSearchParams();
   const signal = SIGNALS.find((s) => s.id === params.get("signal"));
 
   const [title, setTitle] = useState(signal ? signal.title : "");
   const [source, setSource] = useState<SignalSource>(signal?.source ?? "Informational");
   const [message, setMessage] = useState(signal ? signal.detail : "");
-  // Audience is a whole Woreda, or for a DA one of their Kebeles.
-  const { geo, select, retry } = useGeoCascade();
+  // The audience is the narrowest level picked (or /me gives): a Kebele, a Woreda, a Zone, a Region, or every DA.
+  const { geo, select, retry } = useGeoCascade({ region: preset.region?.code, zone: preset.zone?.code, woreda: preset.woreda?.code });
   // In-app, the only live channel, reaches Development Agents only, so that is the default for everyone until SMS / Telegram reach farmers.
   const [group, setGroup] = useState<RecipientGroup>("Development Agents");
   // In-app = the real notification-bell broadcast. Checked by default; SMS/Telegram are disabled stubs.
@@ -90,26 +91,30 @@ export function BroadcastWorkspace() {
     setSource("Informational");
     setGroup("Development Agents");
     setInApp(true);
-    setKebeleCode(null);
+    setKebeleInput("");
     select("region", "");
     setNotice(null);
     setError(null);
   };
 
   const toDAs = group === "Development Agents";
-  // A Supervisor's Woreda is fixed: their own code is what goes out. The Admin and the Communications Officer may pick a
-  // Region, Zone or Woreda, none of them required: the narrowest picked is the audience, and nothing picked is every DA.
-  const pickedArea = !ownKebeleOnly && !ownWoredaOnly;
-  const woreda = ownWoredaOnly ? (ownWoreda ? { code: ownWoreda, name: ownWoredaName ?? ownWoreda } : null) : geo.woreda.selected;
-  const area = ownKebeleOnly
-    ? kebele ? `${kebele.name} Kebele` : null
-    : ownWoredaOnly
-      ? woreda ? `${woreda.name} Woreda` : null
-      : woreda ? `${woreda.name} Woreda`
-      : geo.zone.selected ? `${geo.zone.selected.name} Zone`
-      : geo.region.selected ? `${geo.region.selected.name} Region`
-      : "every Region";
-  const areaLabel = area ?? (ownKebeleOnly ? "your Kebele" : "the selected Woreda");
+  // Each level as it is sent: the /me level, else the pick, else the code of the level below it that /me gives.
+  const effRegion = preset.region?.code ?? geo.region.selected?.code ?? areaCodesOf(preset.zone?.code ?? preset.woreda?.code ?? preset.kebele?.code).region ?? "";
+  const effZone = preset.zone?.code ?? geo.zone.selected?.code ?? areaCodesOf(preset.woreda?.code ?? preset.kebele?.code).zone ?? "";
+  const effWoreda = preset.woreda?.code ?? geo.woreda.selected?.code ?? areaCodesOf(preset.kebele?.code).woreda ?? "";
+  const kebeles = useGeoChildren("kebele", effWoreda ? [effWoreda] : []);
+  // A picked Kebele counts only while it is among the Woreda's Kebeles.
+  const effKebele = preset.kebele?.code ?? (kebeles?.some((k) => k.code === kebeleInput) ? kebeleInput : "");
+  const regionName = preset.region?.name || geo.region.selected?.name || effRegion;
+  const zoneName = preset.zone?.name || geo.zone.selected?.name || effZone;
+  const woredaName = preset.woreda?.name || geo.woreda.selected?.name || effWoreda;
+  const kebeleName = preset.kebele?.name || kebeles?.find((k) => k.code === effKebele)?.name || effKebele;
+  const area = effKebele ? `${kebeleName} Kebele`
+    : effWoreda ? `${woredaName} Woreda`
+    : effZone ? `${zoneName} Zone`
+    : effRegion ? `${regionName} Region`
+    : "every Region";
+  const areaLabel = area;
 
   const dispatch = async () => {
     setError(null);
@@ -119,17 +124,12 @@ export function BroadcastWorkspace() {
       setError("In-app delivery reaches Development Agents only. Choose “All Development Agents”, or wait for SMS / Telegram.");
       return;
     }
-    if (!area) return;
-    const target = ownKebeleOnly ? kebele : woreda;
-    if (!pickedArea && !target) return;
     setSending(true);
     try {
       const input = { title: title.trim(), body: message.trim(), href: "/notifications", source };
-      const res = pickedArea
-        ? await broadcastToArea({ ...input, region: geo.region.selected?.code, zone: geo.zone.selected?.code, woreda: geo.woreda.selected?.code })
-        : ownKebeleOnly
-          ? await broadcastToKebele({ ...input, kebeleCode: target!.code })
-          : await broadcastToWoreda({ ...input, woredaCode: target!.code });
+      const res = effKebele
+        ? await broadcastToKebele({ ...input, kebeleCode: effKebele })
+        : await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
       setNotice(
         res.duplicate
           ? `Already sent to ${area} — no duplicate created.`
@@ -188,26 +188,18 @@ export function BroadcastWorkspace() {
               </FormField>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {ownKebeleOnly ? (
-                  <FormField label="Kebele" htmlFor="bc-kebele" required hint={kebeleOptions.length ? "You broadcast to your own Kebele." : "No Kebele is assigned to you yet."}>
-                    {kebeleOptions.length > 1 ? (
-                      <Select id="bc-kebele" value={kebele?.code ?? ""} onChange={(e) => setKebeleCode(e.target.value)}>
-                        {kebeleOptions.map((k) => <option key={k.code} value={k.code}>{k.name}</option>)}
-                      </Select>
-                    ) : (
-                      <Input id="bc-kebele" value={kebele?.name ?? ""} readOnly disabled />
-                    )}
-                  </FormField>
-                ) : ownWoredaOnly ? (
-                  <FormField label="Woreda" htmlFor="bc-woreda" required hint={ownWoreda ? "You broadcast to your own Woreda." : "No Woreda on your account yet."}>
-                    <Input id="bc-woreda" value={woreda?.name ?? ""} readOnly disabled />
-                  </FormField>
+                {preset.region ? <OwnArea id="bc-region" label="Region" name={regionName} /> : <GeoSelect field="region" label="Region" level={geo.region} allLabel="All regions" hint="Leave empty to reach every Region." onSelect={(code) => select("region", code)} onRetry={() => retry("region")} />}
+                {preset.zone ? <OwnArea id="bc-zone" label="Zone" name={zoneName} /> : <GeoSelect field="zone" label="Zone" level={geo.zone} allLabel="All zones" onSelect={(code) => select("zone", code)} onRetry={() => retry("zone")} />}
+                {preset.woreda ? <OwnArea id="bc-woreda" label="Woreda" name={woredaName} /> : <GeoSelect field="woreda" label="Woreda" level={geo.woreda} allLabel="All woredas" onSelect={(code) => select("woreda", code)} onRetry={() => retry("woreda")} />}
+                {preset.kebele ? (
+                  <OwnArea id="bc-kebele" label="Kebele" name={kebeleName} />
                 ) : (
-                  <>
-                    <GeoSelect field="region" label="Region" level={geo.region} allLabel="All regions" hint="Leave empty to reach every Region." onSelect={(code) => select("region", code)} onRetry={() => retry("region")} />
-                    <GeoSelect field="zone" label="Zone" level={geo.zone} allLabel="All zones" onSelect={(code) => select("zone", code)} onRetry={() => retry("zone")} />
-                    <GeoSelect field="woreda" label="Woreda" level={geo.woreda} allLabel="All woredas" onSelect={(code) => select("woreda", code)} onRetry={() => retry("woreda")} />
-                  </>
+                  <FormField label="Kebele" htmlFor="bc-kebele" hint={!effWoreda ? "Pick a Woreda first." : kebeles === null ? "Loading…" : kebeles.length === 0 ? "No kebeles found." : "Leave empty to reach the whole Woreda."}>
+                    <Select id="bc-kebele" value={effKebele} disabled={!effWoreda || !kebeles?.length} onChange={(e) => setKebeleInput(e.target.value)}>
+                      <option value="">All kebeles</option>
+                      {(kebeles ?? []).map((k) => <option key={k.code} value={k.code}>{k.name}</option>)}
+                    </Select>
+                  </FormField>
                 )}
                 <FormField label="Recipients" htmlFor="bc-group" required hint={`${toDAs ? "Development Agents" : "Farmers"} in ${areaLabel}${toDAs ? "" : ". In-app delivery reaches Development Agents only."}`}>
                   <Select id="bc-group" value={group} onChange={(e) => setGroup(e.target.value as RecipientGroup)}>
@@ -242,7 +234,7 @@ export function BroadcastWorkspace() {
                   </div>
                   <span className="text-[11px] font-medium text-muted">Farmer handset view</span>
                 </div>
-                <SmsPreview text={message} sender={source === "Knowledge" ? "OpenAgriNet" : area ?? (ownKebeleOnly ? "Kebele" : "Woreda")} />
+                <SmsPreview text={message} sender={source === "Knowledge" ? "OpenAgriNet" : area} />
               </div>
 
               {/* Channels */}
@@ -351,7 +343,7 @@ export function BroadcastWorkspace() {
                     Handset
                   </span>
                 </div>
-                <SmsPreview text={message} sender={source === "Knowledge" ? "OpenAgriNet" : area ?? (ownKebeleOnly ? "Kebele" : "Woreda")} />
+                <SmsPreview text={message} sender={source === "Knowledge" ? "OpenAgriNet" : area} />
               </div>
             </div>
           </div>

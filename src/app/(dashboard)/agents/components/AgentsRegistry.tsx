@@ -17,7 +17,7 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } f
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listDaAgents, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type AgentFilters, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentImport } from "@/features/agents";
-import { useAreaNames } from "@/features/geo";
+import { useAreaNames, useOwnArea } from "@/features/geo";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
@@ -94,6 +94,14 @@ export function AgentsRegistry() {
   // The Supervisor's My Teams and the Admin's Agents list show each DA's check-in and check-out time today.
   const showAttendance = includeAttendanceFor(role);
   const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
+  // The area of the shared rule (useOwnArea): the levels /me gives are the user's own, applied to every list and left out
+  // of the Advanced Filters; the levels /me does not give are filters. (Zone is not a filter on this list.)
+  const own = useOwnArea();
+  const ownLevels = own.levels;
+  const lockedCodes = useMemo(
+    () => ({ region: own.fixed.region ?? null, woreda: own.fixed.woreda ?? null, kebele: own.fixed.kebele ?? null }),
+    [own],
+  );
   const myEmail = useAuthStore((s) => s.user?.email || s.user?.id || "").toLowerCase();
   // /me sends no DA-ID, so the signed-in user's own DA-ID comes from GET /profile/my_profile (shared, cached), which
   // also names (by DA-ID) whom they report to: the last fallback for "Reports to", for every role.
@@ -120,8 +128,13 @@ export function AgentsRegistry() {
 
   // The server-side filters as the request sends them (lists of codes); a change of any of them is a new request.
   const serverFilters = useMemo<AgentFilters>(
-    () => ({ region: [...filters.region], woreda: [...filters.woreda], kebele: [...filters.kebele], specialisation: [...filters.specialisation] }),
-    [filters],
+    () => ({
+      region: lockedCodes.region ? [lockedCodes.region] : [...filters.region],
+      woreda: lockedCodes.woreda ? [lockedCodes.woreda] : [...filters.woreda],
+      kebele: lockedCodes.kebele ? [lockedCodes.kebele] : [...filters.kebele],
+      specialisation: [...filters.specialisation],
+    }),
+    [filters, lockedCodes],
   );
   const filterKey = JSON.stringify(serverFilters);
 
@@ -166,9 +179,26 @@ export function AgentsRegistry() {
   const areaNames = useAreaNames((facetAgents ?? []).flatMap((a) => [a.region, a.woreda, a.kebele]));
   const facets: AgentFacets = useMemo(() => facetsOf(facetAgents ?? [], (code) => areaNames[code] ?? code), [facetAgents, areaNames]);
 
+  // da-agents rows carry area codes only: the page's Region, Woreda and Kebele names come from the geo lists.
+  const pageAgents = useMemo(() => pageLoaded?.agents ?? [], [pageLoaded]);
+  const pageAreaNames = useAreaNames(pageAgents.flatMap((a) => [a.region, a.woreda, a.kebele]));
   const loaded = useMemo(
-    () => (pageLoaded || loadError ? { error: loadError, total: pageLoaded?.total ?? 0, rows: (pageLoaded?.agents ?? []).map(apiAgentToAgent) } : null),
-    [pageLoaded, loadError],
+    () =>
+      pageLoaded || loadError
+        ? {
+            error: loadError,
+            total: pageLoaded?.total ?? 0,
+            rows: pageAgents.map((a) =>
+              apiAgentToAgent({
+                ...a,
+                region_name: a.region_name ?? (a.region ? pageAreaNames[a.region] : undefined) ?? null,
+                woreda_name: a.woreda_name ?? (a.woreda ? pageAreaNames[a.woreda] : undefined) ?? null,
+                kebele_name: a.kebele_name ?? (a.kebele ? pageAreaNames[a.kebele] : undefined) ?? null,
+              }),
+            ),
+          }
+        : null,
+    [pageLoaded, pageAgents, loadError, pageAreaNames],
   );
 
   // One request per pause in typing, not per key press.
@@ -202,11 +232,12 @@ export function AgentsRegistry() {
   const specialisationOptions = options("specialisation").map((o) => ({ ...o, label: specialisationName(o.value) || o.label }));
   const kebeleOptions = options("kebele");
   const woredaOptions = options("woreda");
+  // A level /me gives is the user's own: applied to the list, and no input for it. A level /me does not give is an input.
   const filterFields: FilterFieldConfig[] = [
     // Region and Woreda filters show for the Admin (every DA) or when the list spans more than one.
-    ...(role === "Admin" || options("region").length > 1 ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: options("region") }] : []),
-    ...(role === "Admin" || woredaOptions.length > 1 ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
-    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
+    ...(ownLevels.includes("region") && (role === "Admin" || options("region").length > 1) ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: options("region") }] : []),
+    ...(ownLevels.includes("woreda") && (role === "Admin" || woredaOptions.length > 1) ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
+    ...(ownLevels.includes("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
   ];
 

@@ -20,6 +20,12 @@ describe("visitTiles", () => {
     expect(tiles).toEqual({ planned: 2, overdue: 1, completed: 3, missed: 2, onTimeRate: "50%" });
   });
 
+  it("counts a Missed visit rescheduled since (Superseded, is_missed) as missed, as the backend's summary does", () => {
+    const superseded = { ...visit("Superseded", "2026-11-18 09:00:00"), is_missed: 1 };
+    expect(visitTiles([superseded]).missed).toBe(1);
+    expect(visitTiles([visit("Superseded", "2026-11-18 09:00:00")]).missed).toBe(0);
+  });
+
   it("shows no on-time rate without timed completed visits", () => {
     expect(visitTiles([])).toEqual({ planned: 0, overdue: 0, completed: 0, missed: 0, onTimeRate: "—" });
   });

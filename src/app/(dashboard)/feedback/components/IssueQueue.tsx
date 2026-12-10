@@ -16,7 +16,7 @@ import { Select } from "@/components/ui/Select";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { areaFilterOptions } from "@/features/geo";
+import { areaFilterOptions, useOwnArea } from "@/features/geo";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { ISSUE_CATEGORIES, ISSUE_SEVERITIES, type IssueCategory, type IssueSeverity } from "../types";
 
@@ -94,12 +94,14 @@ export function IssueQueue() {
   const assigneeOptions = optionsOf(issues.map((i) => i.assignee), ASSIGNEES);
   // The Woredas the issues hold (the table's own values).
   const woredaOptions = areaFilterOptions(issues.map((i) => i.woreda));
+  // A Woreda the user's own /me area fixes is no filter: the queue is limited to it.
+  const own = useOwnArea();
   const filterFields: FilterFieldConfig[] = [
     { key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions },
     { key: "severity", label: "Severity", allLabel: "All severities", placeholder: "All Severities", options: severityOptions },
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
     { key: "assignee", label: "Assignee", allLabel: "All assignees", placeholder: "All Assignees", options: assigneeOptions },
-    { key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions },
+    ...(own.isFilter("woreda") ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
   ];
 
   const rows = useMemo(() => {

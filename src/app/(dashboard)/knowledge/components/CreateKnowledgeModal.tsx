@@ -30,6 +30,7 @@ import {
   type KbVideo,
 } from "@/features/communication";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useUserAreaPreset } from "@/features/geo";
 import { AudienceFields, audienceScopes, initialAudience, type AudienceDraft } from "./AudienceFields";
 
 export type KnowledgeKind = "article" | "video";
@@ -98,10 +99,9 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
   // has no scheduling: a published item is visible at once, so a later date is only the date shown on it.
   const pickPublishDate = !item || item.status === "Draft";
   const [publishOn, setPublishOn] = useState(today);
-  // Audience by role: Supervisor's own Woreda, Executive's own Region, Admin anything (see AudienceFields).
-  const role = useAuthStore((s) => s.role);
-  const userScope = useAuthStore((s) => s.profile?.scope);
-  const [audience, setAudience] = useState<AudienceDraft>(() => initialAudience(role, userScope, item?.audience_scopes));
+  // Audience: the levels /me gives are the user's own, the rest are picked (see AudienceFields).
+  const areaPreset = useUserAreaPreset();
+  const [audience, setAudience] = useState<AudienceDraft>(() => initialAudience(areaPreset, item?.audience_scopes));
   // Article
   const [en, setEn] = useState<LangDraft>(() => langDraft(origEn));
   // Video
@@ -292,7 +292,7 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
         </Section>
 
         <Section title="Audience" hint="Development Agents in the selected areas see this content.">
-          <AudienceFields role={role} value={audience} onChange={setAudience} />
+          <AudienceFields value={audience} onChange={setAudience} />
         </Section>
       </div>
     </Modal>

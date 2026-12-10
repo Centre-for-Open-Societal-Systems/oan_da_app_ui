@@ -16,7 +16,7 @@ import { matchesQuery } from "@/lib/search";
 import { KeyDates } from "../lifecycle/components/KeyDates";
 import { ICONS } from "../lifecycle/components/shared";
 import { PageIntro, SELECT_CLASS, SummaryTile, has, optionsOf } from "../leave-admin/shared";
-import { areaFilterOptions } from "@/features/geo";
+import { areaFilterOptions, useOwnArea } from "@/features/geo";
 
 interface RegionRow {
   region: string;
@@ -51,6 +51,8 @@ export function LeaveOverview() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // A Region the user's own /me area fixes is no filter: the rows are limited to it.
+  const own = useOwnArea();
 
   // Every Region from the geo Master Data, then those the rows hold.
   const options = {
@@ -59,7 +61,7 @@ export function LeaveOverview() {
     policy: optionsOf(ROWS.map((r) => r.policy)),
   };
   const fields: FilterFieldConfig[] = [
-    { key: "region", label: "Region", allLabel: "All Regions", placeholder: "All Regions", options: options.region },
+    ...(own.isFilter("region") ? [{ key: "region", label: "Region", allLabel: "All Regions", placeholder: "All Regions", options: options.region }] : []),
     { key: "leaveYear", label: "Leave Year", allLabel: "All Leave Years", placeholder: "All Leave Years", options: options.leaveYear },
     { key: "policy", label: "Policy", allLabel: "All Policies", placeholder: "All Policies", options: options.policy },
   ];
