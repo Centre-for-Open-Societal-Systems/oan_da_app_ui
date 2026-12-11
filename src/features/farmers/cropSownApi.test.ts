@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/lib/api";
+import { resetAuthReads } from "@/features/auth";
 import { describeCropSownError, fetchGeoLevelValues, fetchIntakeForm, fetchRegisterTab, isCropsNotFound, listAllFarmerCrops, listFarmerCrops, saveFarmerCrop } from "./cropSownApi";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -63,10 +64,12 @@ describe("Crop Sown API", () => {
       String(input).endsWith("source=submission") ? json({ data: { crops: [{ submission_id: "s1" }] } }) : json({ message: "not found" }, 404),
     );
     expect(await listAllFarmerCrops("FR-1")).toEqual([{ submission_id: "s1" }]);
+    resetAuthReads();
     fetchMock.mockImplementation(async (input) =>
       json({ data: { crops: [String(input).endsWith("source=register") ? { internal_record_id: "r1" } : { submission_id: "s1" }] } }),
     );
     expect(await listAllFarmerCrops("FR-1")).toEqual([{ submission_id: "s1" }, { internal_record_id: "r1" }]);
+    resetAuthReads();
     fetchMock.mockImplementation(async () => json({ message: "not found" }, 404));
     await expect(listAllFarmerCrops("FR-1")).rejects.toMatchObject({ status: 404 });
   });

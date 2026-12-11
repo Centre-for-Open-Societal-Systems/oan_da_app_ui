@@ -16,9 +16,9 @@ import { Select } from "@/components/ui/Select";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
+import { areaFilterOptions } from "@/features/geo";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { ISSUE_CATEGORIES, ISSUE_SEVERITIES, type IssueCategory, type IssueSeverity } from "../types";
-import { useScopeAreaNames } from "@/features/geo";
 
 // FR-13a queue row: Ref · Subject · Category/Severity · Reporter · Assignee · SLA · Status
 type QueueStatus = "New" | "In Review" | "Assigned" | "In Progress" | "Needs more info" | "Resolved" | "Closed" | "Reopened" | "Rejected";
@@ -92,9 +92,8 @@ export function IssueQueue() {
   const severityOptions = optionsOf(issues.map((i) => i.severity), ISSUE_SEVERITIES);
   const statusOptions = optionsOf(issues.map((i) => i.status), STATUSES);
   const assigneeOptions = optionsOf(issues.map((i) => i.assignee), ASSIGNEES);
-  // Every Woreda of the user's own area from the geo Master Data, then those the rows hold.
-  const woredaNames = useScopeAreaNames("woreda");
-  const woredaOptions = optionsOf(issues.map((i) => i.woreda), woredaNames);
+  // The Woredas the issues hold (the table's own values).
+  const woredaOptions = areaFilterOptions(issues.map((i) => i.woreda));
   const filterFields: FilterFieldConfig[] = [
     { key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions },
     { key: "severity", label: "Severity", allLabel: "All severities", placeholder: "All Severities", options: severityOptions },

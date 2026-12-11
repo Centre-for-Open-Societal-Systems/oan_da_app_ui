@@ -193,7 +193,7 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
                 allLabel={field.allLabel}
                 placeholder={field.placeholder}
                 emptyText={field.emptyText}
-                options={field.options}
+                options={field.options.map((option) => ({ value: option.value, label: option.label }))}
                 selected={draft.selections[field.key] ?? new Set()}
                 onApply={(next) => setSelection(field.key, next)}
               />

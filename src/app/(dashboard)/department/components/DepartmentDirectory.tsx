@@ -18,7 +18,6 @@ import { DEPARTMENTS, DEPARTMENT_TYPES, type Department } from "@/features/super
 import { matchesQuery } from "@/lib/search";
 import { DepartmentFormModal, type DepartmentFormValues } from "./DepartmentFormModal";
 import { DepartmentViewModal } from "./DepartmentViewModal";
-import { useScopeAreaNames } from "@/features/geo";
 
 type FilterKey = "name" | "type" | "status" | "region";
 type Filters = Record<FilterKey, Set<string>>;
@@ -47,8 +46,7 @@ export function DepartmentDirectory() {
   const typeOptions = optionsOf(departments.map((d) => d.type), DEPARTMENT_TYPES);
   const statusOptions = optionsOf(departments.map(statusLabel), ["Active", "Inactive"]);
   // Every Region from the geo Master Data, then those the rows hold.
-  const regionNames = useScopeAreaNames("region");
-  const regionOptions = optionsOf(departments.map((d) => d.region), regionNames);
+  const regionOptions = optionsOf(departments.map((d) => d.region));
 
   const rows = departments.filter(
     (d) =>

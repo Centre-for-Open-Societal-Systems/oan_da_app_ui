@@ -44,6 +44,16 @@ describe("getMasterData", () => {
     ]);
   });
 
+  it("shares one call between a geo list read with paging and one read without it", async () => {
+    fetchMock.mockImplementation(async () => json({ status: "success", data: [zone] }));
+
+    const withPaging = await getMasterData({ data_type: "geo", field_name: "zone", parent: "ET12", current_page: 1, page_size: 500 });
+    const without = await getMasterData({ data_type: "geo", field_name: "zone", parent: "ET12" });
+
+    expect(without).toBe(withPaging);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects when the list cannot be read, and asks again next time", async () => {
     fetchMock.mockImplementationOnce(async () => json({ status: "error", message: "Master Data is unavailable." }, 503));
     fetchMock.mockImplementation(async () => json({ status: "success", data: [zone] }));

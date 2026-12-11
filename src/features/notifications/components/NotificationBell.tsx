@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { NotificationsPanel, type AppNotification, type NotificationsTab } from "@/components/layout/NotificationsPanel";
+import { sharedRead } from "@/lib/sharedRead";
 import { useAuthStore } from "@/store/useAuthStore";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../api";
 
 const PAGE_SIZE = 20;
 // The badge re-reads the unread count this often while the tab is visible.
 const POLL_MS = 60_000;
+const COUNT_SHARE_MS = 5_000;
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : "Could not load notifications.");
 
@@ -29,6 +31,7 @@ export function NotificationBell() {
   const router = useRouter();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const hasSession = useAuthStore((s) => !!s.tokens);
+  const userId = useAuthStore((s) => s.user?.id ?? "");
   const [isOpen, setIsOpen] = useState(false);
   const [tab, setTab] = useState<NotificationsTab>("all");
   const [unreadCount, setUnreadCount] = useState(0);
@@ -36,12 +39,13 @@ export function NotificationBell() {
   const [list, setList] = useState<ListState | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const refreshCount = useCallback(() => {
-    listNotifications({ unread: true, limit: 1 })
+    // A mount that runs twice (React Strict Mode) or a remount in the same few seconds shares one read.
+    sharedRead(`notification-count:${userId}`, COUNT_SHARE_MS, () => listNotifications({ unread: true, limit: 1 }))
       .then((page) => setUnreadCount(page.unreadCount))
       .catch(() => {
         // Keeps the last count; the next poll tries again.
       });
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!hasSession) return;

@@ -28,6 +28,8 @@ interface FilterDropdownProps {
   placeholder?: string;
   /** Shown in place of the options when there are none, e.g. "Choose a Woreda first". */
   emptyText?: string;
+  /** Called each time the menu opens, e.g. to load the options on first use. */
+  onOpen?: () => void;
   id?: string;
 }
 
@@ -54,6 +56,7 @@ export function FilterDropdown({
   variant = "header",
   placeholder = "All",
   emptyText = "Nothing to choose from yet",
+  onOpen,
   id,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -75,6 +78,7 @@ export function FilterDropdown({
     setDraft(new Set(selected));
     setQuery("");
     setIsOpen(true);
+    onOpen?.();
   };
 
   // Anchor the panel under the trigger via a portal so scroll containers (table, drawer) don't clip it.
