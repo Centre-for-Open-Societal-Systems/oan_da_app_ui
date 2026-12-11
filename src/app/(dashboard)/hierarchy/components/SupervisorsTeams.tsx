@@ -8,20 +8,19 @@ import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
-  AREA_LABELS,
   AREA_LEVELS,
+  areaFilterFields,
   countAreaFilters,
   emptyAreaFilter,
+  pruneAreaFilter,
   toAreaFilter,
   useAreaNames,
+  useAreaOptions,
   useOwnArea,
   type AreaFilterSelection,
   type AreaLevel,
 } from "@/features/geo";
 import {
-  areaParents,
-  codesUnder,
-  pruneAreas,
   supervisorInAreas,
   supervisorMatchesQuery,
   supervisorRows,
@@ -178,7 +177,6 @@ function OwnTeam() {
 }
 
 // ---- Supervisor / Admin / Executive / Comms: Supervisors in scope, filtered by area -------------------------------
-const PLURAL: Record<AreaLevel, string> = { region: "regions", zone: "zones", woreda: "woredas", kebele: "kebeles" };
 const MAX_AREA_CHIPS = 6;
 
 const initials = (name: string) =>
@@ -280,11 +278,10 @@ function SupervisorsInScope() {
   // The filter lists come from the table's own rows (the areas the supervisors cover); the names come from the geo names.
   const label = (code: string) => names[code] ?? code;
 
-  const parents = useMemo(() => areaParents(tree), [tree]);
   const [query, setQuery] = useState("");
-  // Advanced Filters, as on the Agents page: any number of areas per level. The levels GET /me gives are the user's own:
-  // they are not filters and the table is limited to them (ownSel). A level lists only the areas under the ones chosen
-  // above it, and unticking an area drops the ones chosen under it.
+  // Advanced Filters, as on My Farmers and My Teams: the Region, Zone, Woreda and Kebele options come from the geo Master
+  // Data, each under what is chosen one level up, so an Admin sees every region of the country. The levels GET /me gives
+  // are the user's own: they are not filters and the table is limited to them (ownSel).
   const own = useOwnArea();
   const ownSel = useMemo(
     () => Object.fromEntries(Object.entries(own.fixed).map(([l, code]) => [l, new Set([code])])) as Partial<Record<AreaLevel, Set<string>>>,
@@ -295,26 +292,10 @@ function SupervisorsInScope() {
   // What the open drawer holds, not yet applied; null while it is closed.
   const [draft, setDraft] = useState<AreaFilterSelection | null>(null);
   const shown = draft ?? filters;
-  const prune = (selection: FilterSelection): AreaFilterSelection => pruneAreas(toAreaFilter(selection), parents);
-
-  // Each level lists the areas under the ones chosen above it, with how many of the supervisors there cover each.
-  const filterFields: FilterFieldConfig[] = AREA_LEVELS.map((level, i) => {
-    const above: Partial<AreaFilterSelection> = { ...Object.fromEntries(AREA_LEVELS.slice(0, i).map((l) => [l, shown[l]])), ...ownSel };
-    const inAbove = rows.filter((r) => supervisorInAreas(r, above));
-    const codes = [...new Set(rows.flatMap((r) => r.covers[level]))];
-    const options = codesUnder(level, codes, above, parents)
-      .map((code) => ({ value: code, label: label(code), count: inAbove.filter((r) => r.covers[level].includes(code)).length }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-    const plural = PLURAL[level];
-    return {
-      key: level,
-      label: AREA_LABELS[level],
-      allLabel: `All ${plural}`,
-      placeholder: `All ${plural[0]!.toUpperCase()}${plural.slice(1)}`,
-      options,
-      emptyText: `No ${plural}`,
-    };
-  }).filter((f) => own.isFilter(f.key as AreaLevel));
+  // A level lists the geo areas under what is chosen above it; choosing a Region or Zone drops the areas chosen under it.
+  const areaOptions = useAreaOptions(own.levels, shown, own.fixed);
+  const filterFields: FilterFieldConfig[] = areaFilterFields(own.levels, shown, areaOptions);
+  const prune = (selection: FilterSelection): AreaFilterSelection => pruneAreaFilter(toAreaFilter(selection));
 
   const filtered = rows.filter((r) => supervisorInAreas(r, { ...filters, ...ownSel }) && supervisorMatchesQuery(r, query, names));
   const activeCount = countAreaFilters(filters);
