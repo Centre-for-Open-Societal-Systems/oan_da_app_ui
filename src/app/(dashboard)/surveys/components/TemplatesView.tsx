@@ -206,6 +206,7 @@ export function TemplatesView({ reloadKey = 0, notice, onDismissNotice }: { relo
         <div className="border-b border-line-soft bg-surface/25 p-3.5 sm:p-4 min-w-0">
           <AreaPicker
             depth="woreda"
+            hideLocked
             idPrefix="tpl-filter"
             onChange={pickArea}
             gridClassName="grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4"

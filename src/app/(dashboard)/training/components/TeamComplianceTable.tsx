@@ -22,7 +22,7 @@ import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
-import { useAreaFilterOptions, withFieldOptions } from "@/features/geo";
+import { useAreaFilterOptions, useOwnArea, withFieldOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent name", "DA-ID"]);
 const NO_ROWS: TeamComplianceRow[] = [];
@@ -65,6 +65,8 @@ function ComplianceBar({ value, className }: { value: number; className?: string
 
 // Supervisor's agent-by-agent Agrilearn compliance with column filters, search, the shared Advanced Filters drawer and export.
 export function TeamComplianceTable() {
+  // A Kebele or Woreda /me gives is the user's own: its header is plain text, not a filter.
+  const own = useOwnArea();
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<ComplianceFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -124,9 +126,9 @@ export function TeamComplianceTable() {
               </th>
               <th className="px-4 py-3 font-semibold">
                 <span className="flex items-center gap-1">
-                  <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />
+                  {own.isFilter("kebele") ? <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Kebele"}
                   <span>/</span>
-                  <FilterDropdown label="Woreda" allLabel="All woredas" options={woredaOptions} selected={filters.woreda} onApply={setFilter("woreda")} />
+                  {own.isFilter("woreda") ? <FilterDropdown label="Woreda" allLabel="All woredas" options={woredaOptions} selected={filters.woreda} onApply={setFilter("woreda")} /> : "Woreda"}
                 </span>
               </th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Mandatory Done</th>

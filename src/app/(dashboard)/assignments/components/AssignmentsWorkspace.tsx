@@ -724,6 +724,7 @@ export function AssignmentsWorkspace() {
             <AreaPicker
               depth="kebele"
               required
+              hideLocked
               idPrefix="af"
               initial={{ ...areaCodesOf(draft.woreda), ...(draft.kebele ? { kebele: draft.kebele } : {}) }}
               onChange={pickDraftArea}
@@ -786,6 +787,7 @@ export function AssignmentsWorkspace() {
             <AreaPicker
               depth="kebele"
               required
+              hideLocked
               idPrefix="as"
               initial={{ ...areaCodesOf(draft.woreda), ...(draft.kebele ? { kebele: draft.kebele } : {}) }}
               onChange={pickDraftArea}

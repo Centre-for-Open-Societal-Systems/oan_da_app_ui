@@ -6,7 +6,6 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } f
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
-import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
   AREA_LABELS,
@@ -15,37 +14,27 @@ import {
   emptyAreaFilter,
   toAreaFilter,
   useAreaNames,
+  useOwnArea,
   type AreaFilterSelection,
   type AreaLevel,
 } from "@/features/geo";
 import {
   areaParents,
-  chainTo,
   codesUnder,
   pruneAreas,
-  selfIn,
   supervisorInAreas,
   supervisorMatchesQuery,
   supervisorRows,
   supervisorTotals,
-  teamOfKebele,
   teamsModeFor,
-  woredasFor,
   type SupervisorRow,
-  type Team,
-  type Viewer,
 } from "@/features/hierarchy";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
+import type { TeamTreeNode } from "@/features/agents";
 import { useOrgTree } from "./useOrgTree";
 
 /** Names from the login that place the user in the sample tree of Supervisors and teams (no API call). */
-function useViewer(): Viewer {
-  const user = useAuthStore((s) => s.user);
-  const loc = useAuthStore((s) => s.profile?.location);
-  return { name: user?.name, region: loc?.region?.name, woreda: loc?.woreda?.name, kebele: loc?.kebele?.name };
-}
-
 interface StatProps {
   label: string;
   value: React.ReactNode;
@@ -92,81 +81,6 @@ function Stat({ label, value, subtitle, accentBarColor, iconBox, icon }: StatPro
   );
 }
 
-function teamColumns(): Column<Team>[] {
-  return [
-    {
-      key: "sno",
-      header: "S.No.",
-      align: "center",
-      className: "w-16 min-w-[64px] whitespace-nowrap",
-      cell: (_t, index) => <span className="text-[13px] font-medium text-muted">{index + 1}</span>,
-    },
-    {
-      key: "team",
-      header: "Team",
-      className: "min-w-[150px]",
-      cell: (t) => (
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-[11.5px] font-bold shadow-2xs">
-            {t.name.split(" ").map((w) => w[0]).join("")}
-          </span>
-          <span className="font-semibold text-ink text-[13.5px]">{t.name}</span>
-        </div>
-      ),
-    },
-    {
-      key: "kebeles",
-      header: "Kebeles",
-      className: "min-w-[260px]",
-      cell: (t) => (
-        <div className="flex flex-wrap gap-1.5 py-1 max-w-[360px]">
-          {t.kebeles.map((k) => (
-            <span key={k} className="inline-flex items-center rounded-md bg-surface px-2 py-0.5 text-[11.5px] font-medium text-slate-700 border border-line-soft whitespace-nowrap shadow-3xs">
-              {k}
-            </span>
-          ))}
-        </div>
-      ),
-    },
-    {
-      key: "agents",
-      header: "Agents",
-      align: "center",
-      className: "min-w-[90px]",
-      cell: (t) => (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-brand-green border border-brand-green/20">
-          <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-          </svg>
-          <span>{t.agents}</span>
-        </span>
-      ),
-    },
-    {
-      key: "lead",
-      header: "Lead · Reports to",
-      className: "min-w-[160px]",
-      cell: (t) => (
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-ink text-[13px]">{t.lead}</span>
-          <span className="text-[10.5px] text-slate-500 font-medium px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200/50">Lead</span>
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      className: "min-w-[110px]",
-      cell: (t) => (
-        <Pill tone={t.status === "Active" ? "green" : "slate"} dot>
-          {t.status}
-        </Pill>
-      ),
-    },
-  ];
-}
-
 const Location = ({ children }: { children: React.ReactNode }) => (
   <div className="inline-flex self-start items-center gap-2 rounded-xl border border-line-soft bg-white/95 px-3.5 py-2 text-[13px] sm:text-[13.5px] font-semibold text-ink shadow-2xs">
     <span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-50 text-brand-green">
@@ -188,43 +102,53 @@ export function SupervisorsTeams() {
   return teamsModeFor(role) === "own" ? <OwnTeam /> : <SupervisorsInScope />;
 }
 
-// ---- DA: own team (sample data) -------------------------------------------------------------------------------
-function OwnTeam() {
-  const role = useAuthStore((s) => s.role);
-  const viewer = useViewer();
-  const woreda = woredasFor(role, viewer)[0];
+// ---- DA: own place in the DA Hierarchy -------------------------------------------------------------------------------
+// The DA's Region, Woreda and Kebele come from GET /me; their node, who they report to and their peers come from the
+// DA Hierarchy (GET /agents/my-team/tree). No sample data.
 
-  if (!woreda) return <Card className="py-8 text-center text-[14px] text-muted rounded-2xl shadow-card">No woredas in your scope.</Card>;
-  const path = `${woreda.region} › ${woreda.name} woreda`;
-  const self = selfIn(role, viewer);
-  const team = teamOfKebele(woreda.teams, self?.place ?? viewer.kebele);
-  const supervisor = self ? chainTo(self.id).at(-2) : undefined;
+/** The chain of nodes from the root down to the node whose login is `login` (empty when the tree does not hold them). */
+function pathTo(node: TeamTreeNode, login: string, trail: TeamTreeNode[] = []): TeamTreeNode[] {
+  const here = [...trail, node];
+  if (login && node.user?.toLowerCase() === login) return here;
+  for (const child of node.reports ?? []) {
+    const found = pathTo(child, login, here);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+function OwnTeam() {
+  const user = useAuthStore((s) => s.user);
+  const loc = useAuthStore((s) => s.profile?.location);
+  const [state] = useOrgTree();
+  const login = (user?.email || user?.id || "").toLowerCase();
+  const chain = useMemo(() => (state.status === "ready" && state.tree ? pathTo(state.tree, login) : []), [state, login]);
+  const self = chain.at(-1);
+  const supervisor = chain.length > 1 ? chain.at(-2) : undefined;
+  const place = [loc?.region?.name, loc?.zone?.name, loc?.woreda ? `${loc.woreda.name} woreda` : null].filter(Boolean).join(" › ");
+
+  if (state.status === "loading") return <Card className="py-8 text-center text-[14px] text-muted rounded-2xl shadow-card">Loading your team…</Card>;
+  if (state.status === "error") {
+    return (
+      <Banner tone="error" title="Could not load your team">
+        {state.message}
+      </Banner>
+    );
+  }
+  if (!self) return <Card className="py-8 text-center text-[14px] text-muted rounded-2xl shadow-card">You are not in the DA Hierarchy yet.</Card>;
+
+  const peers = Math.max((supervisor?.reports ?? []).length - 1, 0);
   return (
     <div className="flex flex-col gap-4">
       <Location>
-        {path}
-        {self && <span className="text-ink-soft"> · {self.place} kebele</span>}
+        {place}
+        {loc?.kebele && <span className="text-ink-soft"> · {loc.kebele.name} kebele</span>}
       </Location>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <Stat
-          label="My Team"
-          value={team?.name ?? "—"}
-          subtitle="assigned team"
-          accentBarColor="bg-emerald-500"
-          iconBox="bg-emerald-50 text-emerald-600"
-          icon={
-            <svg className="h-5 w-5 sm:h-6 sm:w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M23 21v-2a4 4 0 00-3-3.87" />
-              <path d="M16 3.13a4 4 0 010 7.75" />
-            </svg>
-          }
-        />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
         <Stat
           label="Reports To"
-          value={supervisor?.name ?? team?.lead ?? "—"}
-          subtitle="direct supervisor"
+          value={supervisor ? (supervisor.full_name || supervisor.name) : "—"}
+          subtitle={supervisor?.designation || "direct supervisor"}
           accentBarColor="bg-blue-500"
           iconBox="bg-blue-50 text-blue-600"
           icon={
@@ -236,22 +160,9 @@ function OwnTeam() {
           }
         />
         <Stat
-          label="Delegate"
-          value={team?.delegate ?? "—"}
-          subtitle="stand-in reviewer"
-          accentBarColor="bg-purple-500"
-          iconBox="bg-purple-50 text-purple-600"
-          icon={
-            <svg className="h-5 w-5 sm:h-6 sm:w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 14 14" />
-            </svg>
-          }
-        />
-        <Stat
-          label="Agents in Team"
-          value={team?.agents ?? "—"}
-          subtitle="peers in kebele"
+          label="Peers"
+          value={supervisor ? peers : "—"}
+          subtitle="other agents under the same supervisor"
           accentBarColor="bg-amber-500"
           iconBox="bg-amber-50 text-amber-600"
           icon={
@@ -262,25 +173,6 @@ function OwnTeam() {
           }
         />
       </div>
-      <Card className="rounded-2xl border border-line bg-white shadow-card overflow-hidden p-0">
-        <DataTable
-          title={
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-[16px] sm:text-[17px] font-bold text-ink">My team</h2>
-              <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-medium text-slate-600 border border-slate-200">
-                {team ? "1 active team" : "No team"}
-              </span>
-            </div>
-          }
-          columns={teamColumns()}
-          rows={team ? [team] : []}
-          rowKey={(t) => t.id}
-          paginate={false}
-          minWidth="860px"
-          emptyTitle="You are not in a team yet"
-          emptyHint="Your supervisor adds your kebele to a team."
-        />
-      </Card>
     </div>
   );
 }
@@ -390,8 +282,14 @@ function SupervisorsInScope() {
 
   const parents = useMemo(() => areaParents(tree), [tree]);
   const [query, setQuery] = useState("");
-  // Advanced Filters, as on the Agents page: any number of areas per level, Region down to Kebele. A level lists only
-  // the areas under the ones chosen above it, and unticking an area drops the ones chosen under it.
+  // Advanced Filters, as on the Agents page: any number of areas per level. The levels GET /me gives are the user's own:
+  // they are not filters and the table is limited to them (ownSel). A level lists only the areas under the ones chosen
+  // above it, and unticking an area drops the ones chosen under it.
+  const own = useOwnArea();
+  const ownSel = useMemo(
+    () => Object.fromEntries(Object.entries(own.fixed).map(([l, code]) => [l, new Set([code])])) as Partial<Record<AreaLevel, Set<string>>>,
+    [own],
+  );
   const [filters, setFilters] = useState<AreaFilterSelection>(emptyAreaFilter);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   // What the open drawer holds, not yet applied; null while it is closed.
@@ -401,7 +299,7 @@ function SupervisorsInScope() {
 
   // Each level lists the areas under the ones chosen above it, with how many of the supervisors there cover each.
   const filterFields: FilterFieldConfig[] = AREA_LEVELS.map((level, i) => {
-    const above: Partial<AreaFilterSelection> = Object.fromEntries(AREA_LEVELS.slice(0, i).map((l) => [l, shown[l]]));
+    const above: Partial<AreaFilterSelection> = { ...Object.fromEntries(AREA_LEVELS.slice(0, i).map((l) => [l, shown[l]])), ...ownSel };
     const inAbove = rows.filter((r) => supervisorInAreas(r, above));
     const codes = [...new Set(rows.flatMap((r) => r.covers[level]))];
     const options = codesUnder(level, codes, above, parents)
@@ -416,9 +314,9 @@ function SupervisorsInScope() {
       options,
       emptyText: `No ${plural}`,
     };
-  });
+  }).filter((f) => own.isFilter(f.key as AreaLevel));
 
-  const filtered = rows.filter((r) => supervisorInAreas(r, filters) && supervisorMatchesQuery(r, query, names));
+  const filtered = rows.filter((r) => supervisorInAreas(r, { ...filters, ...ownSel }) && supervisorMatchesQuery(r, query, names));
   const activeCount = countAreaFilters(filters);
   const narrowed = activeCount > 0 || query.trim() !== "";
   const loading = state.status === "loading";

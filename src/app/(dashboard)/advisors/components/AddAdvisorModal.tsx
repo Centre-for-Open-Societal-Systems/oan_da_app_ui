@@ -133,7 +133,7 @@ export function AddAdvisorModal({ onClose, onAdded }: { onClose: () => void; onA
       </Section>
 
       <Section title="Location">
-        <AreaPicker depth="woreda" required idPrefix="adv" onChange={pickArea} error={errors.area} className="sm:col-span-2" fieldClassName={FIELD} controlClassName={CONTROL} />
+        <AreaPicker depth="woreda" required hideLocked idPrefix="adv" onChange={pickArea} error={errors.area} className="sm:col-span-2" fieldClassName={FIELD} controlClassName={CONTROL} />
       </Section>
 
       <Section title="Contact">
