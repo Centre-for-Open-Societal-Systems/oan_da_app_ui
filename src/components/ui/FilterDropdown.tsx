@@ -30,6 +30,8 @@ interface FilterDropdownProps {
   emptyText?: string;
   /** Called each time the menu opens, e.g. to load the options on first use. */
   onOpen?: () => void;
+  /** Called with the search box's text on each change, e.g. to look the options up on the server. */
+  onSearch?: (query: string) => void;
   id?: string;
 }
 
@@ -57,6 +59,7 @@ export function FilterDropdown({
   placeholder = "All",
   emptyText = "Nothing to choose from yet",
   onOpen,
+  onSearch,
   id,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -225,7 +228,10 @@ export function FilterDropdown({
                 <input
                   type="search"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    onSearch?.(e.target.value);
+                  }}
                   placeholder={`Search ${label.toLowerCase()}…`}
                   aria-label={`Search ${label}`}
                   autoFocus

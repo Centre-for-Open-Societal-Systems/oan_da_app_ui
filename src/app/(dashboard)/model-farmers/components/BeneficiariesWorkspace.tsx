@@ -215,7 +215,8 @@ export function BeneficiariesWorkspace() {
   const linksLoading = links?.key !== linksKey;
 
   // Farmers of the Kebele picked in the Add form, as on My Farmers: GET /farmers filtered by kebele_code, the search box
-  // sent as search_text, one page at a time ("Load more" asks for the next one).
+  // sent as search_text, one page at a time ("Load more" asks for the next one). An Administrator with no Kebele chosen
+  // searches the whole registry by Farmer-ID or name instead; each farmer's area is then read from their record.
   const addKebele = addArea.kebele?.code ?? "";
   const [pickerSearch, setPickerSearch] = useState("");
   useEffect(() => {
@@ -226,11 +227,13 @@ export function BeneficiariesWorkspace() {
   // Bumped by "Try again" after a failed page.
   const [pickerRetry, setPickerRetry] = useState(0);
   const pickerKey = `${addKebele}|${pickerSearch}`;
+  // The picker lists farmers: of the chosen Kebele, or (Administrator, no Kebele) of the registry once something is typed.
+  const pickerActive = !!addKebele || (isAdmin && !!pickerSearch);
   const [kebeleFarmers, setKebeleFarmers] = useState<{ key: string; page: number; items: Farmer[]; total: number; totalPages: number; error: string | null } | null>(null);
   useEffect(() => {
-    if (!addOpen || !addKebele) return;
+    if (!addOpen || !pickerActive) return;
     let current = true;
-    listFarmers({ searchText: pickerSearch, page: pickerPage, pageSize: PICKER_PAGE_SIZE, filterBy: { kebele_code: { eq: addKebele } } })
+    listFarmers({ searchText: pickerSearch, page: pickerPage, pageSize: PICKER_PAGE_SIZE, filterBy: addKebele ? { kebele_code: { eq: addKebele } } : undefined })
       .then(({ items, total, totalPages }) => {
         if (!current) return;
         const farmers = items.map(apiFarmerToFarmer);
@@ -244,7 +247,7 @@ export function BeneficiariesWorkspace() {
     return () => {
       current = false;
     };
-  }, [addOpen, addKebele, pickerSearch, pickerPage, pickerKey, pickerRetry]);
+  }, [addOpen, addKebele, pickerActive, pickerSearch, pickerPage, pickerKey, pickerRetry]);
   // A new Kebele or search starts again from page 1.
   const [pickerPageKey, setPickerPageKey] = useState(pickerKey);
   if (pickerPageKey !== pickerKey) {
@@ -252,8 +255,8 @@ export function BeneficiariesWorkspace() {
     setPickerPage(1);
   }
   const pickerList = kebeleFarmers && kebeleFarmers.key === pickerKey ? kebeleFarmers : null;
-  const pickerFarmers = addKebele ? pickerList?.items ?? null : null;
-  const pickerLoading = !!addKebele && (!pickerList || pickerList.page !== pickerPage || farmerQuery.trim() !== pickerSearch);
+  const pickerFarmers = pickerActive ? pickerList?.items ?? null : null;
+  const pickerLoading = pickerActive && (!pickerList || pickerList.page !== pickerPage || farmerQuery.trim() !== pickerSearch);
   const pickerHasMore = !!pickerList && pickerList.page < pickerList.totalPages;
 
   // A new area empties the farmers picked under the previous one.
@@ -361,9 +364,32 @@ export function BeneficiariesWorkspace() {
   const kebeleOptions = areaFilterOptions(rows.map((b) => b.kebeleCode), (code) => areaNames[code] ?? code);
   const segmentOptions = optionsOf(rows.map((b) => b.segment), segmentList.map((s) => s.name), titleOf);
 
+  // The Farmer filter also searches the Farmer Registry (search_text), so a farmer with no package yet is found by Farmer-ID
+  // or name. Typed text is debounced; the registry matches are listed first, then the farmers already on the page.
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterSearchText, setFilterSearchText] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setFilterSearchText(filterSearch.trim()), LAZY_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filterSearch]);
+  const [registryMatches, setRegistryMatches] = useState<{ key: string; farmers: Farmer[] }>({ key: "", farmers: [] });
+  useEffect(() => {
+    if (!filterSearchText) return;
+    let current = true;
+    listFarmers({ searchText: filterSearchText, pageSize: PICKER_PAGE_SIZE })
+      .then(({ items }) => current && setRegistryMatches({ key: filterSearchText, farmers: items.map(apiFarmerToFarmer) }))
+      .catch(() => current && setRegistryMatches({ key: filterSearchText, farmers: [] }));
+    return () => {
+      current = false;
+    };
+  }, [filterSearchText]);
+  const registryFarmers = filterSearchText && registryMatches.key === filterSearchText ? registryMatches.farmers : [];
+  const registryOptions: FilterOption[] = registryFarmers.map((f) => ({ value: f.id, label: `${f.name} · ${f.id}` }));
+  const registryIds = new Set(registryOptions.map((o) => o.value));
+  const farmerFieldOptions: FilterOption[] = [...registryOptions, ...farmerOptions.filter((o) => !registryIds.has(o.value))];
+
   const filterFields: FilterFieldConfig[] = [
-    { key: "farmer", label: "Farmer", allLabel: "All farmers", placeholder: "All Farmers", options: farmerOptions },
-    ...(own.isFilter("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
+    { key: "farmer", label: "Farmer", allLabel: "All farmers", placeholder: "All Farmers", options: farmerFieldOptions, onSearch: setFilterSearch },
     { key: "segment", label: "Package", allLabel: "All packages", placeholder: "All Packages", options: segmentOptions },
   ];
 
@@ -421,9 +447,11 @@ export function BeneficiariesWorkspace() {
 
   const add = async () => {
     const { region, zone, woreda, kebele } = addArea;
-    if (addFarmers.size === 0 || !addSegment || !region || !zone || !woreda || !kebele) return;
+    // The area is the one chosen; with none (Administrator, farmers found by ID) each farmer's own area is read from their record.
+    const area = region && zone && woreda && kebele ? { region: region.code, zone: zone.code, woreda: woreda.code, kebele: kebele.code } : undefined;
+    if (addFarmers.size === 0 || !addSegment || (!area && !isAdmin)) return;
     setAdding(true);
-    const result = await addFarmersToSegment(selectedFarmersList, addSegment, { region: region.code, zone: zone.code, woreda: woreda.code, kebele: kebele.code });
+    const result = await addFarmersToSegment(selectedFarmersList, addSegment, area);
     setAdding(false);
     setAddOpen(false);
     setNotice(describeAddResult(result, titleOf(addSegment)));
@@ -736,7 +764,7 @@ export function BeneficiariesWorkspace() {
             <Button
               variant="brand"
               onClick={() => void add()}
-              disabled={addFarmers.size === 0 || !addSegment || !addKebele || adding}
+              disabled={addFarmers.size === 0 || !addSegment || (!addKebele && !isAdmin) || adding}
               className="gap-2 shadow-sm"
             >
               {adding ? (
@@ -760,20 +788,26 @@ export function BeneficiariesWorkspace() {
         }
       >
         <div className="flex flex-col gap-5">
-          <AreaPicker key={addKey} depth="kebele" required hideLocked idPrefix="ben" onChange={pickAddArea} />
+          <AreaPicker key={addKey} depth="kebele" required={!isAdmin} hideLocked idPrefix="ben" onChange={pickAddArea} />
 
           <FormField
             label={`Farmers${addFarmers.size > 0 ? ` (${addFarmers.size} selected)` : ""}`}
             htmlFor="ben-farmer"
             required
-            hint={addKebele ? "Farmers of the chosen Kebele (Farmer Registry is the source of records)." : "Choose the Kebele first."}
+            hint={
+              addKebele
+                ? "Farmers of the chosen Kebele (Farmer Registry is the source of records)."
+                : isAdmin
+                  ? "Search by Farmer-ID or name in the whole Farmer Registry, or choose a Kebele first."
+                  : "Choose the Kebele first."
+            }
           >
             <div ref={pickerRef} className="relative flex flex-col gap-2">
               <button
                 type="button"
                 aria-expanded={pickerOpen}
                 onClick={() => setPickerOpen((open) => !open)}
-                disabled={!addKebele}
+                disabled={!addKebele && !isAdmin}
                 className={cn(
                   "disabled:cursor-not-allowed disabled:opacity-60",
                   "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border bg-white px-3.5 py-2 text-left text-sm transition-all shadow-xs",
@@ -938,7 +972,9 @@ export function BeneficiariesWorkspace() {
                           ) : (
                             <>
                               <p className="font-medium text-slate-600">No farmers found</p>
-                              <p className="text-xs text-muted">{pickerList?.error ?? (pickerSearch ? `No matches for “${pickerSearch}”` : "No farmers in this Kebele")}</p>
+                              <p className="text-xs text-muted">
+                                {pickerList?.error ?? (pickerSearch ? `No matches for “${pickerSearch}”` : addKebele ? "No farmers in this Kebele" : "Type a Farmer-ID or name to search")}
+                              </p>
                             </>
                           )}
                         </div>

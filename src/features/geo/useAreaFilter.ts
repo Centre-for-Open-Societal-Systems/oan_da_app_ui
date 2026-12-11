@@ -19,7 +19,7 @@ import { useOwnArea } from "./useOwnArea";
  * The options of each of `levels`, read top-down from the geo Master Data (get_master_data, cached per page): a
  * level's parents come from parentCodesFor, which may need the level above to be read first.
  */
-function useAreaOptions(levels: AreaLevel[], selection: AreaFilterSelection, fixed: Partial<Record<AreaLevel, string>>): Partial<Record<AreaLevel, AreaOptions>> {
+export function useAreaOptions(levels: AreaLevel[], selection: AreaFilterSelection, fixed: Partial<Record<AreaLevel, string>>): Partial<Record<AreaLevel, AreaOptions>> {
   // Every list read so far, by "level:parents".
   const [lists, setLists] = useState<Record<string, KbGeo[]>>({});
 
