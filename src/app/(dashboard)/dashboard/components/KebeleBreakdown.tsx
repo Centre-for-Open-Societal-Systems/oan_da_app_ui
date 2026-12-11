@@ -12,6 +12,7 @@ import { TablePagination, usePagination } from "@/components/ui/TablePagination"
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import type { TeamKebeleRow } from "@/features/dashboard";
+import { useOwnArea } from "@/features/geo";
 
 const TH = "whitespace-nowrap px-4 py-3 font-semibold";
 
@@ -37,6 +38,10 @@ export function KebeleBreakdown({ title, rows, loading, error, showWoreda = fals
   const [kebeleFilter, setKebeleFilter] = useState<Set<string>>(new Set());
   const [agentsFilter, setAgentsFilter] = useState<Set<string>>(new Set());
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // A Woreda or Kebele the user's own /me area fixes is no filter: the rows are limited to it (rows carry codes).
+  const own = useOwnArea();
+  const woredaIsFilter = showWoreda && own.isFilter("woreda");
+  const kebeleIsFilter = own.isFilter("kebele");
 
   const woredaNames = Object.fromEntries(rows.map((r) => [r.woreda, r.woredaName]));
   const woredaOptions = countOptions(rows.map((r) => r.woreda), (w) => woredaNames[w] || w).sort((a, b) => a.label.localeCompare(b.label));
@@ -46,8 +51,8 @@ export function KebeleBreakdown({ title, rows, loading, error, showWoreda = fals
   const agentsOptions = countOptions(inWoredas.map((r) => String(r.agents)), (n) => `${n} ${n === "1" ? "agent" : "agents"}`).sort((a, b) => Number(a.value) - Number(b.value));
 
   const filterFields: FilterFieldConfig[] = [
-    ...(showWoreda ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
-    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
+    ...(woredaIsFilter ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
+    ...(kebeleIsFilter ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
     { key: "agents", label: "Agents", allLabel: "Any number of agents", placeholder: "Any Number Of Agents", options: agentsOptions },
   ];
   const activeFilterCount = [woredaFilter, kebeleFilter, agentsFilter].filter((set) => set.size > 0).length;

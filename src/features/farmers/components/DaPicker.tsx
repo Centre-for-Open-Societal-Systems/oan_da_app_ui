@@ -1,24 +1,29 @@
 "use client";
 
-import { isSeparatedAgent, listAgents, type ApiAgent } from "@/features/agents";
+import { isSeparatedAgent, listDaAgents, type ApiAgent } from "@/features/agents";
 import { Dropdown, withPicked } from "@/components/ui/Dropdown";
 import { FormField } from "@/components/ui/FormField";
 import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptions";
+import { planAreaFilters, type PlanArea } from "./planVisit";
 
 interface DaPickerProps {
   value: ApiAgent | null;
   onChange: (agent: ApiAgent | null) => void;
+  /** The area the DA list is filtered to (Region, Zone, Woreda, Kebele); empty levels do not filter. */
+  area?: PlanArea;
 }
 
 const placeLabel = (a: ApiAgent) => a.kebele_name || a.woreda_name || a.kebele || a.woreda || "";
 const optionOf = (a: ApiAgent) => ({ value: a.da_id, label: a.full_name || a.da_id, description: [a.da_id, placeLabel(a)].filter(Boolean).join(" · ") });
 
-// Officers (Supervisor / Admin) plan a visit for one of their DAs: the visit goes to that DA's plan. The DAs are read
-// from GET /agents only when the field is opened, and typing searches them by name or DA-ID on the server.
-export function DaPicker({ value, onChange }: DaPickerProps) {
+// Officers (Supervisor / Admin) plan a visit for one of their DAs: the visit goes to that DA's plan. The DAs are read from
+// POST /da-services/da-agents only when the field is opened, filtered to the chosen area, and typing searches them by
+// name or DA-ID on the server. A new area reads the list again.
+export function DaPicker({ value, onChange, area = { region: "", zone: "", woreda: "", kebele: "" } }: DaPickerProps) {
+  const filters = planAreaFilters(area);
   const agents = useLazyOptions(
-    "agents",
-    async (search) => (await listAgents({ search: search || undefined, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a)),
+    `agents:${JSON.stringify(filters)}`,
+    async (search) => (await listDaAgents({ search: search || undefined, filters, limit: LAZY_OPTIONS_LIMIT, includeAttendance: false })).agents.filter((a) => !isSeparatedAgent(a)),
     (err) => (err instanceof Error ? err.message : "Could not load the development agents."),
   );
   // The picked DA keeps its label while a search shows others.

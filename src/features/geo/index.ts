@@ -6,3 +6,5 @@ export * from "./useScopeKebeles";
 export * from "./useGeoChildren";
 export * from "./areaFilters";
 export * from "./useAreaFilter";
+export * from "./useOwnArea";
+export * from "./ownArea";

@@ -20,46 +20,58 @@ export type AreaSelection = Record<AreaLevel, AreaPick | null>;
 
 export const EMPTY_AREA: AreaSelection = { region: null, zone: null, woreda: null, kebele: null };
 
-/**
- * The deepest level each role sits at: a DA at the Kebele, a Supervisor at the Woreda, an Executive at the Zone. Levels
- * down to it come from the account and are locked; the levels below it are picked. Admin, Communications Officer and
- * Super Admin sit at the Country, so they pick every level.
- */
-const ROLE_LEVEL: Partial<Record<string, AreaLevel>> = { DA: "kebele", Supervisor: "woreda", Executive: "zone" };
-
-/** Length of a level's code: Region ET01, Zone ET0101, Woreda ET010101 (a Kebele's is longer). */
-const CODE_LENGTH: Record<Exclude<AreaLevel, "kebele">, number> = { region: 4, zone: 6, woreda: 8 };
 /** A geo Master Data code: ET, then the digits of each level. */
 export const GEO_CODE = /^ET\d+$/;
 
 type Ref = { id: string; name: string } | null | undefined;
 type Location = Partial<Record<AreaLevel, Ref>> | null | undefined;
 
-const toPick = (ref: Ref): AreaPick | undefined => (ref?.id ? { code: ref.id, name: ref.name ?? "" } : undefined);
 
 /**
- * The area fields a role starts with, from its /me location: every level down to the role's own (see ROLE_LEVEL) that
- * /me sends. A level /me leaves out is taken from the code of a level below it (Woreda ET040101 > Zone ET0401 > Region
- * ET04). The locked levels always run from Region down without a gap; a level that cannot be filled ends them.
+ * The levels the user's own area fixes (ownAreaScope): the levels GET /me gives, and a level it leaves out that a code
+ * below it fills. Each is locked; the others are inputs.
  */
-export function userAreaPreset(role: string | null | undefined, location: Location): AreaPreset {
-  const deepest = role ? ROLE_LEVEL[role] : undefined;
-  if (!deepest || !location) return {};
-  const levels = AREA_LEVELS.slice(0, AREA_LEVELS.indexOf(deepest) + 1);
-  const given = Object.fromEntries(levels.map((l) => [l, toPick(location[l])])) as AreaPreset;
+export function userAreaPreset(location: Location): AreaPreset {
+  return Object.fromEntries(
+    Object.entries(ownAreaScope(location).locked).map(([level, area]) => [level, { code: area.id, name: area.name }]),
+  ) as AreaPreset;
+}
 
-  const preset: AreaPreset = {};
-  for (const [i, level] of levels.entries()) {
-    let pick = given[level];
-    if (!pick && level !== "kebele") {
-      // The deepest level below that /me does send, cut to this level's code.
-      const below = levels.slice(i + 1).map((l) => given[l]).find((p) => p && GEO_CODE.test(p.code) && p.code.length > CODE_LENGTH[level]);
-      if (below) pick = { code: below.code.slice(0, CODE_LENGTH[level]), name: "" };
-    }
-    if (!pick) break;
-    preset[level] = pick;
+/** The /me location: each level's area, or null for a level it does not set. */
+export type OwnAreaLocation = Partial<Record<AreaLevel, { id: string; name?: string } | null>> | null | undefined;
+
+export interface OwnAreaScope {
+  /** The levels the user chooses (inputs): the levels neither /me nor a code below it fills. */
+  levels: AreaLevel[];
+  /** The levels locked to the user's own area: the codes /me gives, and the parents of them. A name is /me's, else the code. */
+  locked: Partial<Record<AreaLevel, { id: string; name: string }>>;
+}
+
+/**
+ * The one rule for an area input on any screen, read from GET /me alone (no role check): a level /me gives is the
+ * user's own and is locked (not an input). A level /me does not give is derived from the code of the deepest level
+ * below it that /me does give (a Woreda ET040101 gives its Zone ET0401 and Region ET04); only a level no such code can
+ * fill stays an input. Admin (nothing in /me): all four levels are inputs. Lives here (not in ownArea.ts) so that
+ * userAreaPreset and the rule cannot import each other.
+ */
+export function ownAreaScope(location: OwnAreaLocation): OwnAreaScope {
+  const given: Partial<Record<AreaLevel, { id: string; name: string }>> = {};
+  for (const level of AREA_LEVELS) {
+    const id = location?.[level]?.id;
+    if (id) given[level] = { id, name: location?.[level]?.name ?? id };
   }
-  return preset;
+
+  const locked: OwnAreaScope["locked"] = { ...given };
+  for (const [i, level] of AREA_LEVELS.entries()) {
+    if (locked[level]) continue;
+    // The deepest level below this one that /me gives: its code holds this level's code.
+    const below = AREA_LEVELS.slice(i + 1).reverse().find((l) => given[l]);
+    const code = below ? areaCodesOf(given[below]?.id)[level] : undefined;
+    if (code) locked[level] = { id: code, name: code };
+  }
+
+  const levels = AREA_LEVELS.filter((l) => !locked[l]);
+  return { levels: [...levels], locked };
 }
 
 /** The levels of a form that asks down to `depth`, e.g. ["region", "zone", "woreda"] for "woreda". */

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
+import { useUserAreaPreset } from "@/features/geo";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   RESPONSE_TONE,
@@ -174,8 +175,8 @@ function SurveyResultsView({ initialSurvey }: { initialSurvey?: string }) {
   const resultsError = loaded?.id === surveyId ? loaded.error ?? null : null;
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const scopeWoredas = useAuthStore((st) => st.profile?.scope?.woredas);
-  const ownWoreda = useAuthStore((st) => st.role) === "Supervisor" && scopeWoredas?.length === 1 ? scopeWoredas[0] : "";
+  // The Woreda /me gives (the user's own, locked); empty when /me does not give one.
+  const ownWoreda = useUserAreaPreset().woreda?.code ?? "";
 
   const selectedSurvey = surveys?.find((s) => s.id === surveyId);
 

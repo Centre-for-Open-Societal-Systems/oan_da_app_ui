@@ -4,7 +4,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
 import type { VisitItemDetails } from "./VisitItemFields";
-import { apiFarmerToFarmer, describeFarmerError, listFarmers } from "../farmersApi";
+import { apiFarmerToFarmer, describeFarmerError, listFarmerLinks, listFarmers } from "../farmersApi";
 import {
   ADVISORY_VISIT,
   durationMinutes,
@@ -38,7 +38,7 @@ type Owner = { user: string; daId?: string };
 const newOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 // Farmer search / selection (up to MAX_BATCH_FARMERS farmers), visit type and outcome state for the plan-visit form.
-export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined) {
+export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined, kebele: string | null = null) {
   const [selected, setSelected] = useState<Farmer[]>(() => initial.slice(0, MAX_BATCH_FARMERS));
   // Priority and its reason are asked on the form; a Priority-list preset fills them in, others start at Medium.
   const [priority, setPriority] = useState<PriorityLevel>(preset ? splitPriority(PRIORITY_BY_LEVEL[preset.level]).level : "Medium");
@@ -80,22 +80,22 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
   // One id per open form, suffixed per farmer: a retry after a timeout returns the visits already created instead of duplicates.
   const [clientOpId] = useState(newOpId);
 
-  // The caller's farmers from GET /farmers: for a DA, the farmers assigned to them.
-  const [apiFarmers, setApiFarmers] = useState<Farmer[] | null>(null);
+  // The farmers in the visit's Kebele (exact code, on the server; the caller's own farmers only, as GET /farmers scopes
+  // them). `kebele` is the area's Kebele: the DA's own, or the one the Supervisor picked. Kept with the Kebele it was
+  // read for, so a farmer list of another Kebele is never shown.
+  const [farmerPool, setFarmerPool] = useState<{ kebele: string | null; farmers: Farmer[] } | null>(null);
   const [farmersError, setFarmersError] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    listFarmers({ pageSize: 500 })
-      .then(({ items }) => current && setApiFarmers(items.map(apiFarmerToFarmer)))
+    listFarmers({ pageSize: 500, filterBy: kebele ? { kebele_code: { eq: kebele } } : undefined })
+      .then(({ items }) => current && setFarmerPool({ kebele, farmers: items.map(apiFarmerToFarmer) }))
       .catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
     return () => {
       current = false;
     };
-  }, []);
+  }, [kebele]);
+  const apiFarmers = farmerPool?.kebele === kebele ? farmerPool.farmers : null;
 
-  const term = query.trim().toLowerCase();
-  const matches = matchFarmers(term, apiFarmers ?? []);
-  const emptyText = farmersError ?? (apiFarmers ? "No farmer assigned" : "Loading farmers…");
   const isFull = selected.length >= MAX_BATCH_FARMERS;
 
   const toggle = (farmer: Farmer) => setSelected((prev) => toggleFarmer(prev, farmer));
@@ -117,6 +117,35 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined)
   const isOfficer = useAuthStore((s) => s.role) !== "DA";
   const [assignee, setAssignee] = useState<ApiAgent | null>(null);
   // The DA list is read by DaPicker itself, only when its field is opened.
+
+  // An officer's farmers are those of the chosen Kebele, and of the chosen DA when one is picked (the DA's list, GET
+  // /farmer-links, active). Nothing is offered until a Kebele or a DA is chosen.
+  const assigneeDaId = isOfficer ? (assignee?.da_id ?? null) : null;
+  const [linkedFarmers, setLinkedFarmers] = useState<{ daId: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!assigneeDaId) return;
+    let current = true;
+    listFarmerLinks({ daId: assigneeDaId, active: true })
+      .then((links) => current && setLinkedFarmers({ daId: assigneeDaId, ids: new Set(links.map((l) => l.farmer_id)) }))
+      .catch(() => current && setLinkedFarmers({ daId: assigneeDaId, ids: new Set() }));
+    return () => {
+      current = false;
+    };
+  }, [assigneeDaId]);
+  const linked = assigneeDaId && linkedFarmers?.daId === assigneeDaId ? linkedFarmers.ids : null;
+  // The farmers to pick from: null while loading; an officer's list is the DA's farmers, matched by Farmer-ID or internal id.
+  const pool: Farmer[] | null = !isOfficer
+    ? apiFarmers
+    : !kebele && !assigneeDaId
+      ? []
+      : !assigneeDaId
+        ? apiFarmers
+        : linked && apiFarmers
+          ? apiFarmers.filter((f) => linked.has(f.id) || (!!f.internalId && linked.has(f.internalId)))
+          : null;
+  const term = query.trim().toLowerCase();
+  const matches = matchFarmers(term, pool ?? []);
+  const emptyText = farmersError ?? (isOfficer && !kebele && !assigneeDaId ? "Choose a Kebele or a development agent first" : pool ? "No farmer assigned" : "Loading farmers…");
 
   // Sends these farmers' own bodies (one batch call, or a single one for one farmer) and folds the outcome into the
   // batch result. An Advisory visit's questions go with it to the backend, which the farmer's Advisory tab reads.

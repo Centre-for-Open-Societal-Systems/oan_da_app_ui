@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, planFarmers, toggleFarmer } from "./planVisit";
+import { applyLocked, EMPTY_PLAN_AREA, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer } from "./planVisit";
+import { visitAreaScope } from "./planVisitArea";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -142,5 +143,63 @@ describe("isPastTimeToday", () => {
   it("compares minutes across midnight-adjacent times", () => {
     expect(isPastTimeToday(today, "00:05", at(0, 10))).toBe(false);
     expect(isPastTimeToday(today, "23:50", at(0, 5))).toBe(false);
+  });
+});
+
+describe("plan area", () => {
+  it("picking a level clears the levels under it", () => {
+    const picked = pickPlanArea({ region: "ET04", zone: "ET04-Z01", woreda: "ET04-W01", kebele: "ET04-W01-K03" }, "zone", "ET04-Z02");
+    expect(picked).toEqual({ region: "ET04", zone: "ET04-Z02", woreda: "", kebele: "" });
+  });
+
+  it("sends only the chosen levels as DA filters", () => {
+    expect(planAreaFilters(EMPTY_PLAN_AREA)).toEqual({});
+    expect(planAreaFilters({ region: "ET04", zone: "", woreda: "ET04-W01", kebele: "" })).toEqual({ region: ["ET04"], woreda: ["ET04-W01"] });
+  });
+});
+
+describe("visit area scope: a level /me gives is no input", () => {
+  const all = {
+    region: { id: "ET04", name: "Oromia" },
+    zone: { id: "ET04-Z01", name: "Zone 1" },
+    woreda: { id: "ET04-W01", name: "Woreda 1" },
+    kebele: { id: "ET04-W01-K03", name: "Kebele 3" },
+  };
+
+  it("when /me gives every level, no level is an input", () => {
+    const scope = visitAreaScope(all);
+    expect(scope.levels).toEqual([]);
+    expect(Object.keys(scope.locked).sort()).toEqual(["kebele", "region", "woreda", "zone"]);
+  });
+
+  const upToWoreda = { region: all.region, zone: all.zone, woreda: all.woreda, kebele: null };
+
+  it("when /me gives Region, Zone and Woreda, only the Kebele is an input", () => {
+    const scope = visitAreaScope(upToWoreda);
+    expect(scope.levels).toEqual(["kebele"]);
+    expect(Object.keys(scope.locked).sort()).toEqual(["region", "woreda", "zone"]);
+  });
+
+  it("a gap level is locked from the code of the level below it (Zone missing, Region and Woreda given)", () => {
+    // Geo codes as Master Data sends them: a Woreda's code holds its Zone's and Region's codes.
+    const scope = visitAreaScope({ region: { id: "ET04", name: "Oromia" }, zone: null, woreda: { id: "ET040101", name: "Bako Tibe" }, kebele: null });
+    expect(scope.levels).toEqual(["kebele"]);
+    expect(scope.locked.zone).toEqual({ id: "ET0401", name: "ET0401" });
+    expect(Object.keys(scope.locked).sort()).toEqual(["region", "woreda", "zone"]);
+  });
+
+  it("when /me gives nothing, every level is an input", () => {
+    expect(visitAreaScope(null)).toEqual({ levels: ["region", "zone", "woreda", "kebele"], locked: {} });
+    expect(visitAreaScope({})).toEqual({ levels: ["region", "zone", "woreda", "kebele"], locked: {} });
+  });
+
+  it("applyLocked sets the locked levels, whatever was picked", () => {
+    const scope = visitAreaScope(upToWoreda);
+    expect(applyLocked({ region: "", zone: "", woreda: "", kebele: "ET04-W01-K05" }, scope.locked)).toEqual({
+      region: "ET04",
+      zone: "ET04-Z01",
+      woreda: "ET04-W01",
+      kebele: "ET04-W01-K05",
+    });
   });
 });

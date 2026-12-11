@@ -1,5 +1,6 @@
 "use client";
 
+import { useOwnArea } from "@/features/geo";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -44,6 +45,8 @@ function toOptions(values: string[]): FilterOption[] {
 type Loaded = { reload: number; rows: Grievance[]; total: number; cards: GrievanceSummaryCard[]; error: string | null; at: Date };
 
 export function GrievancesTable() {
+  // The Location is a Kebele name: where /me fixes the Kebele (a DA), every grievance is in it, so it is no filter.
+  const own = useOwnArea();
   /** The Executive only reads grievances: no Raise Grievance and no Upload Evidence. */
   const readOnly = useAuthStore((st) => st.role) === "Executive";
   // GET /grievances is scoped by DA Services: a DA gets their own tickets, a Supervisor their Woreda's.
@@ -96,7 +99,7 @@ export function GrievancesTable() {
   const filterFields: FilterFieldConfig[] = [
     { key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions },
     ...(statusOptions.length > 0 ? [{ key: "status", label: "Status", allLabel: "All statuses", placeholder: "All Statuses", options: statusOptions }] : []),
-    ...(locationOptions.length > 0 ? [{ key: "location", label: "Location", allLabel: "All locations", placeholder: "All Locations", options: locationOptions }] : []),
+    ...(own.isFilter("kebele") && locationOptions.length > 0 ? [{ key: "location", label: "Location", allLabel: "All locations", placeholder: "All Locations", options: locationOptions }] : []),
   ];
 
   // The search also finds a grievance by its farmer's name: the list holds farmer_id only, so the Farmer Registry is
@@ -240,14 +243,14 @@ export function GrievancesTable() {
                       {/* The farmer it was raised for: the name from the Farmer Registry by farmer_id, the Farmer ID
                           under it; "—" for a grievance raised for the DA themselves. */}
                       {g.farmerId ? (
-                        <PersonCell name={farmerNames[g.farmerId] || (g.farmerId in farmerNames ? g.farmerId : "Loading…")} subtitle={g.farmerId} />
+                        <PersonCell name={farmerNames[g.farmerId] || (g.farmerId in farmerNames ? g.farmerId : "Loading…")} subtitle={g.farmerId} truncate className="max-w-[220px]" />
                       ) : (
                         <span className="text-[13px] text-muted">—</span>
                       )}
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 align-middle">
                       {/* Whoever raised it: the DA (on their own behalf or for a farmer) or the farmer. */}
-                      <PersonCell name={g.submitter || "—"} />
+                      <PersonCell name={g.submitter || "—"} truncate hideAvatar className="max-w-[240px]" />
                     </td>
                     <td className="truncate whitespace-nowrap px-3.5 sm:px-4 py-3 text-[13px] font-semibold text-ink align-middle" title={g.ticketId}>
                       {g.ticketId}

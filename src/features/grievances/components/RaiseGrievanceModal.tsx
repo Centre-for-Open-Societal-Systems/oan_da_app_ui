@@ -150,8 +150,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const [serviceCategory, setServiceCategory] = useState("");
   const [grievanceType, setGrievanceType] = useState("");
 
-  // Administrative area: the Kebele from the Master Data picker (AreaPicker). The levels /me fills for the role are
-  // locked (a DA's down to the Kebele, a Supervisor's to the Woreda, an Executive's to the Zone); the rest are picked.
+  // Administrative area: the Kebele from the Master Data picker (AreaPicker). The levels /me gives are locked; the rest are picked.
   const [kebeleCode, setKebeleCode] = useState("");
   const [kebeleName, setKebeleName] = useState("");
   const pickKebele = useCallback((area: AreaSelection | null) => {
@@ -473,7 +472,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
             </FormField>
           </div>
 
-          <AreaPicker key={pickerKey} depth="kebele" required idPrefix="grv" onChange={pickKebele} />
+          <AreaPicker key={pickerKey} depth="kebele" required hideLocked idPrefix="grv" onChange={pickKebele} />
 
           <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
             <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
