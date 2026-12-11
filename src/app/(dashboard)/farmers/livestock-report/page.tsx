@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LivestockReportForm } from "./components/LivestockReportForm";
+import { LivestockSurvey } from "./components/LivestockSurvey";
 
 export const metadata: Metadata = {
   title: "Livestock Survey | OpenAgriNet",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 export default function LivestockReportPage() {
   return (
     <div className="flex w-full flex-col gap-4">
-      <LivestockReportForm />
+      <LivestockSurvey />
     </div>
   );
 }
