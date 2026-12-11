@@ -23,7 +23,7 @@ import { Banner } from "@/components/ui/Banner";
 import type { ApiVisit, VisitRecord } from "@/features/visits";
 import { VisitsStats } from "./VisitsStats";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
-import { areaFilterOptions } from "@/features/geo";
+import { areaFilterOptions, useOwnArea } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Date & time", "Agent", "Farmer", "Kebele", "Purpose", "Status"]);
 
@@ -99,12 +99,15 @@ export function VisitsTable() {
   const error = loading ? null : loaded.error;
   const agentOptions = optionsOf(source.map((v) => v.agent));
   const kebeleOptions = areaFilterOptions(source.map((v) => v.kebele));
+  // A Kebele the user's own /me area fixes is no filter: the rows are limited to it.
+  const own = useOwnArea();
+  const kebeleIsFilter = own.isFilter("kebele");
   const statuses = source.map(visitStatusLabel);
   const statusOptions = optionsOf(statuses, [...STATUS_ORDER.filter((s) => statuses.includes(s)), ...new Set(statuses.filter((s) => !STATUS_ORDER.includes(s)))]);
   const filterFields: FilterFieldConfig[] = [
     ...(isDA ? [] : [{ key: "agent", label: "Agent", allLabel: "All agents", placeholder: "All Agent", options: agentOptions }]),
     // A DA works in their own Kebele only, so they get no Kebele filter (here or on the column).
-    ...(isDA ? [] : [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebele", options: kebeleOptions }]),
+    ...(kebeleIsFilter ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebele", options: kebeleOptions }] : []),
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All", options: statusOptions },
   ];
   const [filters, setFilters] = useState<VisitFilters>(EMPTY);
@@ -214,7 +217,7 @@ export function VisitsTable() {
               )}
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Farmer</th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">
-                {isDA ? "Kebele" : <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />}
+                {kebeleIsFilter ? <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Kebele"}
               </th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Visit type</th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Purpose</th>

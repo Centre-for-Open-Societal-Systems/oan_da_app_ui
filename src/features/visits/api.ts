@@ -42,6 +42,8 @@ export interface ApiVisit {
   assigned_by: string | null;
   /** Planned, Confirmed, In progress, Physical Visit Complete, Missed, Rescheduled, Cancelled or Superseded. */
   physical_status: string;
+  /** 1 for a visit that was missed and then rescheduled (its row is Superseded now): still a missed visit for the counts. */
+  is_missed?: number | null;
   /** Planned / Confirmed / Completed / Missed, or a raw physical status (Cancelled, Rescheduled …). */
   ui_status: string;
   /** The planner's card colour, derived by the backend. */
@@ -408,7 +410,8 @@ export function visitTiles(visits: ApiVisit[]): VisitTiles {
     planned: open.length - overdue,
     overdue,
     completed: done.length,
-    missed: visits.filter((v) => v.physical_status === "Missed" || v.physical_status === "Rescheduled").length,
+    // The backend's rule (GET /visits/summary): Missed, or a Missed visit since rescheduled (is_missed, now Superseded).
+    missed: visits.filter((v) => v.physical_status === "Missed" || v.physical_status === "Rescheduled" || v.is_missed === 1).length,
     onTimeRate: timed.length ? `${Math.round((onTime / timed.length) * 100)}%` : "—",
   };
 }

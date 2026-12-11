@@ -2,6 +2,7 @@ import { isLatitude, isLongitude } from "@/lib/coords";
 import { todayIso } from "@/lib/utils";
 import { FARMERS } from "../data";
 import type { Farmer } from "../types";
+import type { PlanAreaScope } from "./planVisitArea";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
 
 // "Advisory" visits capture the farmer's questions and the advice given (see AdvisoryQaFields).
@@ -212,3 +213,47 @@ export function formatWhen(date: string | undefined, time: string | undefined) {
 /** Human-readable date/time from the (uncontrolled) date and time inputs. */
 export const readWhen = () =>
   formatWhen((document.getElementById("visit-date") as HTMLInputElement | null)?.value, (document.getElementById("visit-time") as HTMLInputElement | null)?.value);
+
+/** The officer's area for the DA list: Region → Zone → Woreda → Kebele, by code ("" = not chosen). */
+export interface PlanArea {
+  region: string;
+  zone: string;
+  woreda: string;
+  kebele: string;
+}
+
+export const EMPTY_PLAN_AREA: PlanArea = { region: "", zone: "", woreda: "", kebele: "" };
+
+/** The levels that sit under each level: picking a level clears them, since their options change. */
+const LEVELS_BELOW: Record<keyof PlanArea, (keyof PlanArea)[]> = {
+  region: ["zone", "woreda", "kebele"],
+  zone: ["woreda", "kebele"],
+  woreda: ["kebele"],
+  kebele: [],
+};
+
+/** The area with `level` set to `code`, and every level under it cleared. */
+export function pickPlanArea(area: PlanArea, level: keyof PlanArea, code: string): PlanArea {
+  const next = { ...area, [level]: code };
+  for (const below of LEVELS_BELOW[level]) next[below] = "";
+  return next;
+}
+
+/** The DA list's filters for an area: only the levels that are chosen are sent. */
+export function planAreaFilters(area: PlanArea): { region?: string[]; zone?: string[]; woreda?: string[]; kebele?: string[] } {
+  const filters: Record<string, string[]> = {};
+  for (const level of ["region", "zone", "woreda", "kebele"] as const) if (area[level]) filters[level] = [area[level]];
+  return filters;
+}
+
+const ALL_AREA_LEVELS: (keyof PlanArea)[] = ["region", "zone", "woreda", "kebele"];
+
+/** The area with every locked level set to the user's own code (locked wins over what was picked). */
+export function applyLocked(area: PlanArea, locked: PlanAreaScope["locked"]): PlanArea {
+  const next = { ...area };
+  for (const level of ALL_AREA_LEVELS) {
+    const own = locked[level];
+    if (own) next[level] = own.id;
+  }
+  return next;
+}

@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { listKbGeo, type KbGeo } from "@/features/communication";
-import { useAuthStore } from "@/store/useAuthStore";
 import {
   areaFilterBy,
   areaFilterFields,
   countAreaFilters,
   emptyAreaFilter,
-  filterableAreaLevels,
-  fixedAreaCodes,
   parentCodesFor,
   pruneAreaFilter,
   toAreaFilter,
@@ -16,6 +13,7 @@ import {
   type AreaOptions,
 } from "./areaFilters";
 import type { AreaLevel } from "./areaPreset";
+import { useOwnArea } from "./useOwnArea";
 
 /**
  * The options of each of `levels`, read top-down from the geo Master Data (get_master_data, cached per page): a
@@ -62,7 +60,7 @@ function useAreaOptions(levels: AreaLevel[], selection: AreaFilterSelection, fix
 /**
  * The area filters of a list the backend filters, for the signed-in user. One standard for every such list:
  *
- * - the levels follow GET /me: every level below the deepest one the user's location sets (see filterableAreaLevels);
+ * - the levels follow GET /me: every level /me does not give is a filter, the others are the user's own (see ownAreaScope);
  * - the options come from the geo Master Data, under what is chosen one level up or the user's own area;
  * - `filterBy` is what the list API takes as `filter_by`; `filterKey` is the same as a string, to key a request on.
  *
@@ -71,9 +69,10 @@ function useAreaOptions(levels: AreaLevel[], selection: AreaFilterSelection, fix
  * `onChange` runs when the applied filter changes (e.g. to clear the selected rows).
  */
 export function useAreaFilter({ onChange }: { onChange?: () => void } = {}) {
-  const location = useAuthStore((s) => s.profile?.location);
-  const levels = useMemo(() => filterableAreaLevels(location), [location]);
-  const fixed = useMemo(() => fixedAreaCodes(location), [location]);
+  // The levels /me does not give are the filters; the levels it gives are the user's own (fixed). See useOwnArea.
+  const own = useOwnArea();
+  const levels = own.levels;
+  const fixed = own.fixed;
 
   const [applied, setApplied] = useState<AreaFilterSelection>(emptyAreaFilter);
   // What the open drawer holds, not yet applied; null while it is closed.

@@ -33,11 +33,12 @@ const toTimeline = (detail: ApiVisitDetail, actorName: (by: string | null) => st
 function VisitDetails({ visit: row, onClose, onReschedule, canReschedule = true }: VisitDetailsModalProps & { visit: VisitRecord }) {
   const farmer = getFarmer(row.farmerId);
   const me = useAuthStore((s) => s.user);
-  // The timeline's "by" is the actor's internal user id: shown as their name (the signed-in user, or the visit's DA),
-  // and never as the raw id.
+  // The timeline's "by" is the actor's internal user id, or "you" for the signed-in user (the backend's answer for a visit
+  // they planned): shown as their name, and never as the raw id.
   const actorName = (by: string | null): string | undefined => {
     if (!by) return undefined;
     const b = by.toLowerCase();
+    if (b === "you") return me?.name || "You";
     if (me && [me.id, me.email].some((x) => !!x && x.toLowerCase() === b)) return me.name;
     if (row.ownerUser && row.ownerUser.toLowerCase() === b) return row.agent;
     return /@iam\.internal$/i.test(by) ? undefined : by;

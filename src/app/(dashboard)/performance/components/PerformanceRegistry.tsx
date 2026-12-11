@@ -26,7 +26,7 @@ import {
   type AgentPerformanceRow,
   type PerformanceTier,
 } from "@/features/performance";
-import { useAreaFilterOptions, withFieldOptions } from "@/features/geo";
+import { useAreaFilterOptions, useOwnArea, withFieldOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent", "Kebele", "Tier", "Visits", "Quality score", "Training completion", "Status"]);
 
@@ -65,6 +65,8 @@ interface PerformanceRegistryProps {
 }
 
 export function PerformanceRegistry({ tierFilter, onTierFilterChange }: PerformanceRegistryProps) {
+  // A Kebele /me gives is the user's own: its header is plain text, not a filter.
+  const own = useOwnArea();
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<RegistryFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -149,7 +151,7 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
                 <FilterDropdown label="Agent" allLabel="All agents" options={agentOptions} selected={filters.agent} onApply={setFilter("agent")} />
               </th>
               <th className="px-4 py-3 font-semibold">
-                <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />
+                {own.isFilter("kebele") ? <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Kebele"}
               </th>
               <th className="px-4 py-3 font-semibold">
                 <FilterDropdown label="Tier" allLabel="All tiers" options={tierOptions} selected={tierFilter} onApply={onTierFilterChange} />

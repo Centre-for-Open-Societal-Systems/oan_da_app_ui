@@ -262,6 +262,7 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
           <AreaPicker
             depth="woreda"
             required
+            hideLocked
             idPrefix="tpl"
             onChange={pickArea}
             error={showErrors && woredaRequired && !draft.woreda ? "Pick the Woreda the survey is for." : undefined}
