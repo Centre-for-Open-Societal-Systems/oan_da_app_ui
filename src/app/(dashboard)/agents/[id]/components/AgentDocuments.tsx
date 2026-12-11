@@ -1,56 +1,43 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Spinner } from "@/components/ui/Spinner";
-import { CertificateDocuments, type Certificate } from "@/features/farmers";
-import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
-import { describeProfileError, fetchAgentProfile, fetchProfileDocument, profileCertificates, type ProfileQualification } from "@/features/profile";
+import { DependentsSection } from "@/app/(dashboard)/profile/components/DependentsSection";
+import { QualificationsSection } from "@/app/(dashboard)/profile/components/QualificationsSection";
+import { describeProfileError, fetchAgentProfile, submitChangeRequest, type MyProfile, type ProfileListRequest } from "@/features/profile";
 
-type Loaded = { qualifications: ProfileQualification[] } | { error: string } | null;
+type Loaded = { profile: MyProfile } | { error: string } | null;
+
+interface Props {
+  daId: string;
+  /** The DA's portal User: a change request for them names it. Without one, nothing can be requested. */
+  user?: string;
+}
+
+/** The reason recorded on a request a Supervisor sends for a DA from this tab. */
+const REQUEST_REASON = "Requested by the Woreda Supervisor from the DA's profile";
 
 // The Documents tab: the DA's education records and certificates as My Profile shows them, read from the DA's own
-// registry profile (GET /profile/agents/{da_id}). A certificate opens through a short-lived link asked for on every
-// View (GET /profile/documents/{document_id}?da_id=). Read-only: uploads happen on the DA's own profile.
-export function AgentDocuments({ daId }: { daId: string }) {
+// registry profile (GET /profile/agents/{da_id}); a certificate opens through a short-lived link asked for on every
+// View. The Supervisor of the DA's Woreda (the backend's `can_request`) can also send change requests for the DA from
+// here, for the education records, the certificates and the family members; everyone else reads only.
+export function AgentDocuments({ daId, user }: Props) {
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [attempt, setAttempt] = useState(0);
-  const [viewError, setViewError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
     fetchAgentProfile(daId).then(
-      (p) => current && setLoaded({ qualifications: p.profile.qualifications ?? [] }),
+      (profile) => current && setLoaded({ profile }),
       (err: unknown) => current && setLoaded({ error: describeProfileError(err) }),
     );
     return () => {
       current = false;
     };
   }, [daId, attempt]);
-
-  const qualifications = useMemo(() => (loaded && "qualifications" in loaded ? loaded.qualifications : []), [loaded]);
-  // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
-  const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
-  const certificates = useMemo(() => profileCertificates(qualifications, levelName), [qualifications, levelName]);
-
-  const viewCertificate = async (cert: Certificate) => {
-    setViewError(null);
-    // Open the tab inside the click so the browser does not block it, then point it at the signed link.
-    const tab = window.open("", "_blank");
-    try {
-      const { url } = await fetchProfileDocument(cert.id, daId);
-      if (tab) {
-        tab.opener = null;
-        tab.location.href = url;
-      } else {
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
-    } catch (err) {
-      tab?.close();
-      setViewError(describeProfileError(err));
-    }
-  };
 
   if (loaded === null) {
     return (
@@ -63,35 +50,28 @@ export function AgentDocuments({ daId }: { daId: string }) {
     return <EmptyState tone="error" title="Documents could not be loaded" hint={loaded.error} actionLabel="Try again" onAction={() => setAttempt((n) => n + 1)} />;
   }
 
+  const { profile, can_request: canRequest } = loaded.profile;
+  // One request per change, idempotent on client_op_id; rejects with the backend's refusal, which the form shows.
+  const sendRequest =
+    canRequest && user
+      ? async (request: ProfileListRequest, label: string) => {
+          const created = await submitChangeRequest({ ...request, userId: user, reason: REQUEST_REASON, clientOpId: crypto.randomUUID() });
+          setNotice(`The ${label} request (${created.name}) was sent for approval. The profile shows the current values until it is approved.`);
+          setAttempt((n) => n + 1);
+        }
+      : undefined;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <h3 className="text-[15px] font-semibold text-ink">Education records</h3>
-        {qualifications.length === 0 ? (
-          <p className="rounded-xl border border-line bg-white px-4 py-3.5 text-[13px] text-muted shadow-2xs">No education records on this DA&apos;s record yet.</p>
-        ) : (
-          <ul className="overflow-hidden rounded-xl border border-line bg-white shadow-2xs divide-y divide-line">
-            {qualifications.map((q) => (
-              <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
-                <span className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-                  {levelName(q.education_level) || "—"}
-                  {q.is_main && <span className="rounded-[12px] border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">Main</span>}
-                </span>
-                <span className="text-[13px] text-ink-soft">
-                  {q.passout_year ? `Passed ${q.passout_year}` : "Passout year not set"} · {(q.certificates ?? []).length} certificate{(q.certificates ?? []).length === 1 ? "" : "s"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {viewError && (
-        <Banner tone="error" onDismiss={() => setViewError(null)}>
-          {viewError}
+      {notice && (
+        <Banner tone="success" onDismiss={() => setNotice(null)}>
+          {notice}
         </Banner>
       )}
-      <CertificateDocuments certificates={certificates} onView={viewCertificate} emptyText="No certificates on this DA's record yet." className="border-t border-line pt-6" />
+      {canRequest && !user && <Banner tone="info">This DA has no portal user yet, so a change cannot be requested for them. Ask the Admin to link one.</Banner>}
+      <QualificationsSection qualifications={profile.qualifications ?? []} daId={daId} refreshKey={attempt} onRequest={sendRequest} otherDa whose="this DA's" />
+      {/* The family members are shown to the Supervisor who may ask for changes to them. */}
+      {canRequest && <DependentsSection members={profile.family_members ?? []} onRequest={sendRequest} whose="this DA's" />}
     </div>
   );
 }

@@ -23,7 +23,18 @@ const describeInboxError = (err: unknown) =>
     : `The approvals inbox could not be loaded, so no request can be decided from here: ${describeDecisionError(err)}`;
 
 type DetailEntry = { detail: WorkflowDocumentDetail | null; error: string | null };
-type Decided = "Approved" | "Rejected";
+/**
+ * What a decision taken here left the request in: its status chip, and the workflow state to name in its trail. An
+ * approval may be one of several (a profile change goes "Approved by Supervisor", then "Approved by Admin"), so an
+ * approved request can still read Pending.
+ */
+type Decided = { status: ApprovalRequest["status"]; label: string };
+
+/** The queue status of a profile change after a decision, from its document as read back. */
+function profileChangeStatus(detail: WorkflowDocumentDetail): ApprovalRequest["status"] {
+  const status = detail.document.status;
+  return status === "Approved" || status === "Rejected" || status === "Cancelled" ? status : "Pending";
+}
 
 /** The queue's status filter: requests still waiting (default), those already decided (the history), or both. */
 export type ApprovalStatusFilter = "pending" | "decided" | "all";
@@ -67,7 +78,8 @@ async function readInbox(): Promise<Inbox> {
 // Workflow APIs (backend docs/workflow-actions-integration.md):
 // - DA profile changes: listed with GET /profile/change-requests (every status, so decided requests are the history;
 //   the backend lists what is in the caller's scope, each row with its changes). A Pending one can be decided by the
-//   caller when it has an Open action in their inbox.
+//   caller when it has an Open action in their inbox. Its workflow may ask for more than one approval (on the
+//   development site: "Approved by Supervisor", then "Approved by Admin"); the request stays Pending until the last.
 // - Kebele assignments: listed from the inbox itself, GET /approvals?status=all.
 // The selected request's audit trail (and an assignment's details) come from
 // GET /approvals/{reference_doctype}/{reference_name}; a decision is POST /approvals/action or /approvals/bulk_action
@@ -156,7 +168,7 @@ export function useApprovals() {
     // A decision taken here shows on the row until the next load.
     const withDecision = (req: ApprovalRequest): ApprovalRequest => {
       const done = decided[req.id];
-      return done ? { ...req, status: done, trail: [...req.trail.slice(0, -1), { label: done, detail: "Decided here", at: "Now", current: true }] } : req;
+      return done ? { ...req, status: done.status, trail: [...req.trail.slice(0, -1), { label: done.label, detail: "Decided here", at: "Now", current: true }] } : req;
     };
     const profile = (rows ?? []).map((r) => toApprovalRequest(r, { actionable: canDecide && inbox.openProfileChanges.has(r.name), agentNames, nameOf }));
     const assignments = inbox.assignments.map((a) => toAssignmentApproval(a, docs[a.reference_name], areaNames, agentNames));
@@ -202,17 +214,10 @@ export function useApprovals() {
       cancelled = true;
     };
   }, [detailDoctype, detailName, selectedEntry]);
-  // The trail is the document's workflow history, with a decision taken here added at its end; the request's own short
-  // trail until the history is read (or when it cannot be).
-  const selectedDecision = selected ? decided[selected.id] : undefined;
+  // The trail is the document's workflow history (read again after a decision taken here, so it includes it); the
+  // request's own short trail until the history is read, or when it cannot be.
   const historySteps = selected && selectedEntry?.detail ? historyTrail(selected, selectedEntry.detail) : null;
-  const selectedTrail = !selected
-    ? []
-    : historySteps
-      ? selectedDecision
-        ? [...historySteps.map((s) => ({ ...s, current: false })), { label: selectedDecision, detail: "Decided here", at: "Now", current: true }]
-        : historySteps
-      : selected.trail;
+  const selectedTrail = !selected ? [] : (historySteps ?? selected.trail);
 
   const checkable = list.filter(isOpen);
   const checkedInView = checkable.filter((r) => checked.has(r.id));
@@ -259,12 +264,32 @@ export function useApprovals() {
     } catch (err) {
       failures.push(`${documents.map((d) => d.reference_name).join(", ")}: ${describeDecisionError(err)}`);
     }
-    const now: Decided = decision === "approve" ? "Approved" : "Rejected";
-    if (done.length) setDecided((prev) => ({ ...prev, ...Object.fromEntries(done.map((id) => [id, now] as const)) }));
+    // Each decided document is read again: its history now holds the decision, and a profile change says whether it is
+    // finished or waits for the next approval. A document that cannot be read back shows the decision as taken.
+    const taken: Decided = decision === "approve" ? { status: "Approved", label: "Approved" } : { status: "Rejected", label: "Rejected" };
+    const decidedDocs = documents.filter((d) => done.includes(d.reference_name));
+    const fresh = await Promise.allSettled(decidedDocs.map((d) => fetchWorkflowDocument(d)));
+    const after: Record<string, Decided> = {};
+    const readBack: Record<string, DetailEntry> = {};
+    decidedDocs.forEach((d, i) => {
+      const read = fresh[i];
+      const detail = read.status === "fulfilled" ? read.value : null;
+      if (detail) readBack[d.reference_name] = { detail, error: null };
+      after[d.reference_name] = detail && d.reference_doctype === PROFILE_CHANGE_DOCTYPE ? { status: profileChangeStatus(detail), label: detail.workflow_state || taken.label } : taken;
+    });
+    if (done.length) {
+      setDecided((prev) => ({ ...prev, ...after }));
+      // A document that could not be read back loses its older detail, so its history is asked for again when selected.
+      setDetails((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([id]) => !done.includes(id))), ...readBack }));
+    }
     setChecked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
     setDeciding(false);
     if (failures.length) setError(failures.join(" · "));
-    if (done.length) setOutcome(outcomeFor(decision, done.length));
+    if (done.length) {
+      const waiting = decision === "approve" ? Object.values(after).filter((d) => d.status === "Pending").length : 0;
+      const outcome = outcomeFor(decision, done.length);
+      setOutcome(waiting ? { ...outcome, text: `${outcome.text} ${waiting === 1 ? "1 still waits" : `${waiting} still wait`} for the next approval.` } : outcome);
+    }
   };
 
   const openReview = (ids: string[], prefill = "") => {

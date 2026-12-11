@@ -154,6 +154,8 @@ export interface MyProfile {
   /** Open here, or applied and still waiting for the registry's own approval. */
   pending_requests: ChangeRequest[];
   validation?: { record_found?: boolean; record_status?: string | null; is_active?: boolean } | null;
+  /** GET /profile/agents/{da_id} only: whether the caller may send a change request for this DA (a Supervisor of the DA's Woreda). */
+  can_request?: boolean;
 }
 
 /** A profile answer with its lists always present. */
@@ -187,6 +189,56 @@ export async function fetchAgentProfile(daId: string): Promise<MyProfile> {
 export async function fetchProfileDocument(documentId: string, daId?: string): Promise<{ da_id?: string; document_id: string; name?: string; url: string }> {
   const query = daId ? `?${new URLSearchParams({ da_id: daId })}` : "";
   return (await authRequest<{ data: { da_id?: string; document_id: string; name?: string; url: string } }>(`/da-services/profile/documents/${encodeURIComponent(documentId)}${query}`)).data;
+}
+
+/**
+ * A file name the DA Registry's document store takes: it refuses a name with more than one dot ("Filename must contain
+ * exactly one allowlisted extension"), which a phone or chat app often produces ("Image 2026-12-11 at 5.30.12 PM.jpeg").
+ * The dots before the extension become "_"; a name without an extension is left as it is.
+ */
+export function uploadFileName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? name : `${name.slice(0, dot).replace(/\./g, "_")}${name.slice(dot)}`;
+}
+
+/** The largest photo or certificate the backend takes (profile_lists.MAX_FILE_BYTES). */
+export const PROFILE_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * POST /profile/uploads (multipart `file`): stores a photo or certificate in the DA Registry document store and
+ * answers its `document_id`. The file is not on the DA's record yet: a change request (section Photo or Certificates)
+ * carries the id in `new`, and the record changes once that is approved. A file over 2 MB, of another type, or whose
+ * content does not match its extension is refused with 400.
+ */
+export async function uploadProfileDocument(file: File): Promise<{ document_id: string; file_name: string; url?: string | null }> {
+  const form = new FormData();
+  form.append("file", file, uploadFileName(file.name));
+  return (await authRequest<{ data: { document_id: string; file_name: string; url?: string | null } }>("/da-services/profile/uploads", { method: "POST", body: form })).data;
+}
+
+/** One row of GET /profile/certificates. */
+export interface ProfileCertificateRow {
+  /** The registry document; null while the certificate waits for verification or was rejected. */
+  document_id: string | null;
+  file_name?: string | null;
+  /** The education record the certificate belongs to. */
+  record_id?: string | null;
+  status: "Verified" | "Pending verification" | "Rejected" | string;
+  /** The change request that added it, when DA Services knows it. */
+  change_request?: string | null;
+  title?: string | null;
+  issuer?: string | null;
+  /** ISO dates. */
+  issued_on?: string | null;
+  expires_on?: string | null;
+}
+
+/**
+ * GET /profile/certificates?da_id=: a DA's certificates. The ones on the registry record come first (Verified, with
+ * the details DA Services keeps), then those still waiting for verification or rejected. `da_id` is required.
+ */
+export async function listProfileCertificates(daId: string): Promise<ProfileCertificateRow[]> {
+  return (await authRequest<{ data: ProfileCertificateRow[] | null }>(`/da-services/profile/certificates?${new URLSearchParams({ da_id: daId })}`)).data ?? [];
 }
 
 /** GET /agents/{da_id}: a DA registry card, scope-checked. */
@@ -298,6 +350,33 @@ export function describeProfileError(err: unknown): string {
       return "The DA Registry is unavailable. Try again shortly.";
     default:
       if (err.code === "DA_REGISTRY_NOT_CONFIGURED") return "Your profile could not be loaded right now. Try again later.";
+      if (err.code === "OPEN_REQUEST_EXISTS") return describeOpenRequest(err.message);
       return err.message;
   }
+}
+
+/**
+ * What a form says when sending a change request (or uploading its file) fails. A 403 here is about the request
+ * (the caller may not ask for this change, e.g. a Supervisor outside the DA's Woreda), not about the profile: the
+ * backend's own reason is shown. Everything else reads as describeProfileError.
+ */
+export function describeChangeRequestError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 403) return err.message || "You are not allowed to send this change request.";
+  return describeProfileError(err);
+}
+
+/**
+ * The backend allows one open request per property. Its refusal names the user by their internal id ("User …@iam.internal
+ * already has an open change request for mobile (DA-PCR-2026-0000084: Waiting for a decision). …"): this says the same
+ * with the field's name and the request to finish first.
+ */
+function describeOpenRequest(message: string): string {
+  const found = /open change request for (.+?) \((DA-PCR-[\w-]+)(?:: ([^)]+))?\)/.exec(message);
+  if (!found) return "A request for this is already waiting for a decision. It must be approved or rejected before another can be sent.";
+  const what = [...new Set(found[1].split(",").map((property) => profileFieldLabel(property.trim()).toLowerCase()))].join(", ");
+  // An approved request stays open until the DA Registry applies it, so it also blocks a new one.
+  if (/^approved/i.test(found[3] ?? "")) {
+    return `The request for the ${what} (${found[2]}) is approved and waits to be applied in the DA Registry. Another one cannot be sent until then.`;
+  }
+  return `A request for the ${what} (${found[2]}) is already waiting for a decision. It must be approved or rejected before another can be sent.`;
 }

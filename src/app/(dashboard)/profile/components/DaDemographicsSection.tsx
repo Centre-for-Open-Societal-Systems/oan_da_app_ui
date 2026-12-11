@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { describeProfileError, PROFILE_EDIT_FIELDS, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
+import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocument, type ChangeRequestInput, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -68,7 +68,7 @@ const CODED: Partial<Record<FieldKey, CodeAttribute>> = {
 const CODED_ATTRIBUTES = Object.values(CODED);
 
 /** How the edit form names each section of a change request (the backend takes one section per request). */
-const SECTION_LABEL: Partial<Record<ProfileSection, string>> = { Contact: "contact details", Qualifications: "specialisation", Identity: "marital status" };
+const SECTION_LABEL: Partial<Record<ProfileSection, string>> = { Contact: "contact details", Qualifications: "specialisation", Identity: "marital status", Photo: "profile photo" };
 const PHONE_CHANGES: ProfileEditField[] = ["mobile", "telegram"];
 const PHONE = /^(\+?251|0)\s?9\d(\s?\d){7}$/;
 
@@ -118,15 +118,19 @@ interface Props {
   profile: DaProfile;
   onEdit?: () => void;
   onCancel: () => void;
-  /** The changed fields of one section as a change request, plus their labels for the confirmation. Rejects with the backend's message. */
-  onSubmit: (section: ProfileSection, changes: ProfileChange[], labels: string[]) => Promise<void> | void;
+  /** The changes of one section as a change request, plus their labels for the confirmation. Rejects with the backend's message. */
+  onSubmit: (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => Promise<void> | void;
 }
 
 // Demographics & personal details as the DA Registry holds them: identity (Fayda, locked), contact, education,
 // posting and location. Edits open in a popup and are sent as a change request that waits for approval.
 // The editable fields are the fixed list in FIELDS (those with a `change`, see PROFILE_EDIT_FIELDS): phone, Telegram,
 // email, specialisation and marital status. POST /profile/change-requests refuses any other field with 400.
+// The photo is its own request (section Photo): a picked file is uploaded first (POST /profile/uploads) and the
+// request carries its document_id; removing the photo is the same section with action "delete".
 export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSubmit }: Props) {
+  // The photo picked in the open form (a File), null once the current photo is removed, undefined while untouched.
+  const [photo, setPhoto] = useState<File | null | undefined>(undefined);
   const p = valuesOf(profile);
   const lists = useCodeLists(CODED_ATTRIBUTES);
   /** What a field shows: the name of a coded field's code, anything else as it is. */
@@ -143,6 +147,13 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
 
   const fullName = profile.full_name || profile.da_id || "DA";
   const initials = getInitials(fullName) || "DA";
+
+  /** Closes the form without sending: a photo picked in it is forgotten. */
+  const close = () => {
+    setError(null);
+    setPhoto(undefined);
+    onCancel();
+  };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -162,8 +173,10 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
       changes.push({ property: f.change, old: p[f.key] || null, new: value });
       labels.push(f.label);
     }
-    if (changes.length === 0) return setError("Change at least one field before submitting.");
-    const sections = [...new Set(changes.map((c) => PROFILE_EDIT_FIELDS[c.property as ProfileEditField]))];
+    // A new photo is set; a removed one is deleted only when the profile has a photo to remove.
+    const photoAction = photo instanceof File ? "set" : photo === null && profile.photo ? "delete" : null;
+    if (changes.length === 0 && !photoAction) return setError("Change at least one field or the photo before submitting.");
+    const sections: ProfileSection[] = [...new Set(changes.map((c) => PROFILE_EDIT_FIELDS[c.property as ProfileEditField])), ...(photoAction ? (["Photo"] as const) : [])];
     if (sections.length > 1) {
       return setError(`Send ${sections.map((s) => SECTION_LABEL[s] ?? s).join(" and ")} as separate requests: change one group, save, then the next.`);
     }
@@ -171,9 +184,18 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
     setError(null);
     setSaving(true);
     try {
-      await onSubmit(sections[0], changes, labels);
+      if (photoAction === "set" && photo) {
+        // The file goes to the registry's document store first; the request then names it by its document_id.
+        const uploaded = await uploadProfileDocument(photo);
+        await onSubmit({ section: "Photo", action: "set", changes: [{ property: "photo", old: null, new: { document_id: uploaded.document_id, name: uploaded.file_name } }] }, ["Profile photo"]);
+      } else if (photoAction === "delete") {
+        await onSubmit({ section: "Photo", action: "delete", changes: [{ property: "photo", old: null, new: null }] }, ["Profile photo"]);
+      } else {
+        await onSubmit({ section: sections[0], action: "update", changes }, labels);
+      }
+      setPhoto(undefined);
     } catch (err) {
-      setError(describeProfileError(err));
+      setError(describeChangeRequestError(err));
     } finally {
       setSaving(false);
     }
@@ -266,10 +288,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
       {/* Edit Profile Popup / Modal */}
       <Modal
         isOpen={editing}
-        onClose={() => {
-          setError(null);
-          onCancel();
-        }}
+        onClose={close}
         title="Edit Demographics & Personal Details"
         icon={
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-tint border border-brand-border text-brand-green shadow-xs">
@@ -291,10 +310,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
                 type="button"
                 variant="outline"
                 disabled={saving}
-                onClick={() => {
-                  setError(null);
-                  onCancel();
-                }}
+                onClick={close}
               >
                 Cancel
               </Button>
@@ -336,16 +352,22 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
               <line x1="12" y1="8" x2="12.01" y2="8" />
             </svg>
             <span>
-              You can edit your contact details (phone, Telegram, email), your specialisation and your marital status. Send each of these three groups as its own request: change one, save, then the next. The other details are verified by Fayda or managed by the DA Registry.
+              You can edit your profile photo, your contact details (phone, Telegram, email), your specialisation and your marital status. Send each of these four groups as its own request: change one, save, then the next. The other details are verified by Fayda or managed by the DA Registry.
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:gap-8">
             <div className="flex flex-col gap-2">
+              {/* Remounted each time the form opens, so a photo picked and then cancelled is not kept. */}
               <ProfilePhotoUpload
-                name="photo"
+                key={String(editing)}
                 showActions={true}
                 allowRemove={true}
+                maxBytes={PROFILE_UPLOAD_MAX_BYTES}
+                onChange={(file) => {
+                  setPhoto(file);
+                  setError(null);
+                }}
                 initialPreview={profile.photo ?? null}
                 fallback={
                   <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-green to-emerald-700 text-[24px] font-bold text-white">
