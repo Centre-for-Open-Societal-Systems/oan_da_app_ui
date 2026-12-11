@@ -6,88 +6,85 @@ import { Input } from "@/components/ui/Input";
 import { Banner } from "@/components/ui/Banner";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { CODE_ATTRIBUTES, CodeSelect } from "@/features/codes";
-
-export interface NewDependent {
-  name: string;
-  /** A DA_RELATIONSHIP code, as the registry holds it. */
-  relationship: string;
-  dateOfBirth: string; // ISO yyyy-mm-dd
-}
+import { describeChangeRequestError, type FamilyMemberInput, type ProfileFamilyMember } from "@/features/profile";
 
 interface AddDependentModalProps {
   isOpen: boolean;
+  /** The member being edited; left out to add a new one. */
+  member?: ProfileFamilyMember | null;
   onClose: () => void;
-  onSubmit: (dependent: NewDependent) => void;
+  /** Sends the change request; a refusal is shown in the form with the backend's message. */
+  onSubmit: (member: FamilyMemberInput) => Promise<void>;
 }
 
 const FORM_ID = "add-dependent-form";
 
-export function AddDependentModal({ isOpen, onClose, onSubmit }: AddDependentModalProps) {
+// Add or edit a family member. The form sends a change request (section "Family members"); the member is on the
+// profile only after it is approved.
+export function AddDependentModal({ isOpen, member = null, onClose, onSubmit }: AddDependentModalProps) {
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [name, setName] = useState("");
   const [relationship, setRelationship] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
+  // Each opening starts from the member being edited, or empty for a new one.
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
     if (isOpen) {
-      setName("");
-      setRelationship("");
-      setDateOfBirth("");
+      setName(member?.name ?? "");
+      setRelationship(member?.relationship ?? "");
+      setDateOfBirth(member?.date_of_birth ?? "");
       setError(null);
     }
   }
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Please enter the full name.");
-      return;
-    }
-    if (!relationship) {
-      setError("Please select the relationship.");
-      return;
-    }
-    if (!dateOfBirth) {
-      setError("Please choose the date of birth.");
-      return;
-    }
-    setError(null);
-    onSubmit({ name: name.trim(), relationship, dateOfBirth });
-    handleClose();
-  };
-
   const handleClose = () => {
-    setName("");
-    setRelationship("");
-    setDateOfBirth("");
+    if (saving) return;
     setError(null);
     onClose();
+  };
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (saving) return;
+    if (!name.trim()) return setError("Please enter the full name.");
+    if (!relationship) return setError("Please select the relationship.");
+    if (!dateOfBirth) return setError("Please choose the date of birth.");
+    if (member && name.trim() === (member.name ?? "") && relationship === (member.relationship ?? "") && dateOfBirth === (member.date_of_birth ?? "")) {
+      return setError("Change at least one detail before submitting.");
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await onSubmit({ name: name.trim(), relationship, date_of_birth: dateOfBirth });
+      onClose();
+    } catch (err) {
+      setError(describeChangeRequestError(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="Add Dependent"
+      title={member ? "Edit Family Member" : "Add Family Member"}
       bodyClassName="px-4 py-4 sm:px-6"
       footer={
         <>
-          <Button type="button" variant="outline" onClick={handleClose}>
+          <Button type="button" variant="outline" onClick={handleClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form={FORM_ID} variant="brand">
-            Submit
+          <Button type="submit" form={FORM_ID} variant="brand" disabled={saving}>
+            {saving ? "Sending…" : "Submit for approval"}
           </Button>
         </>
       }
     >
       <form id={FORM_ID} className="flex flex-col gap-4" onSubmit={handleSubmit}>
-        <p className="text-[13px] leading-relaxed text-ink-soft">
-          New dependents are added here and routed to your Woreda Extension Officer for approval.
-        </p>
-
         {error && <Banner tone="error">{error}</Banner>}
 
         <FormField label="Full name" htmlFor="dep-name" required>
@@ -140,7 +137,7 @@ export function AddDependentModal({ isOpen, onClose, onSubmit }: AddDependentMod
           </FormField>
         </div>
 
-        <Banner tone="warning">Routes to your Woreda supervisor for approval; your balance updates once approved.</Banner>
+        <Banner tone="warning">This is sent as a request for approval. The profile shows the change once it is approved.</Banner>
       </form>
     </Modal>
   );

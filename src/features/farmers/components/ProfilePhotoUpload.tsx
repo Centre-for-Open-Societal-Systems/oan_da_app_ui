@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } fr
 import { cn } from "@/lib/utils";
 
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const BYTES_PER_MB = 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png"];
 
 interface ProfilePhotoUploadProps {
@@ -17,10 +18,15 @@ interface ProfilePhotoUploadProps {
   allowRemove?: boolean;
   /** Shown in the circle while no photo is picked, e.g. the initials avatar; defaults to a person icon. */
   fallback?: ReactNode;
+  /** The largest file accepted, in bytes (5 MB when left out). */
+  maxBytes?: number;
+  /** Called with the file once an accepted photo is picked, and with null when the photo is removed. */
+  onChange?: (file: File | null) => void;
   className?: string;
 }
 
-export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, fallback, className }: ProfilePhotoUploadProps) {
+export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, fallback, maxBytes = MAX_SIZE_BYTES, onChange, className }: ProfilePhotoUploadProps) {
+  const maxMb = Math.round((maxBytes / BYTES_PER_MB) * 10) / 10;
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(initialPreview);
   const [isDragging, setIsDragging] = useState(false);
@@ -37,13 +43,14 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
       setError("Only JPG or PNG files are supported.");
       return;
     }
-    if (file.size > MAX_SIZE_BYTES) {
-      setError("File must be 5MB or smaller.");
+    if (file.size > maxBytes) {
+      setError(`File must be ${maxMb}MB or smaller.`);
       return;
     }
     setError(null);
     revokePreview();
     setPreview(URL.createObjectURL(file));
+    onChange?.(file);
   };
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -65,6 +72,7 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
     setPreview(null);
     setError(null);
     if (inputRef.current) inputRef.current.value = "";
+    onChange?.(null);
   };
 
   return (
@@ -113,7 +121,7 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
 
         <p className="mt-5 text-[14px] font-semibold text-ink">Drag &amp; drop your photo here</p>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-gray-500">
-          Supports JPG, PNG up to 5MB.
+          Supports JPG, PNG up to {maxMb}MB.
           <br />
           Minimum 200×200px.
         </p>

@@ -15,7 +15,7 @@ import { ACTIVE_TONE, FAYDA_TONE } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
 import { logFailedRequest } from "@/lib/devLog";
 import { CODE_ATTRIBUTES, CodeSelect, type CodeAttribute } from "@/features/codes";
-import { describeProfileError, PROFILE_EDIT_FIELDS, submitChangeRequest } from "@/features/profile";
+import { describeChangeRequestError, PROFILE_EDIT_FIELDS, submitChangeRequest } from "@/features/profile";
 import { Input } from "@/components/ui/Input";
 import type { Agent } from "@/features/agents";
 import { BackLink } from "@/components/ui/BackLink";
@@ -165,7 +165,7 @@ export function AgentProfile({ agent, specialisationCode }: { agent: Agent; spec
       setUpdate(null);
       setNotice(`Update request ${created.name} for ${UPDATE_FIELDS[update.field].toLowerCase()} was sent for approval. The profile shows the current value until it is approved.`);
     } catch (err) {
-      setUpdateError(describeProfileError(err));
+      setUpdateError(describeChangeRequestError(err));
     } finally {
       setSubmitting(false);
     }
@@ -398,7 +398,7 @@ export function AgentProfile({ agent, specialisationCode }: { agent: Agent; spec
         {/* Documents: the DA's education records and certificates, as on My Profile. */}
         {tab === "documents" && (
           <div className="p-4 sm:p-5 md:p-6">
-            <AgentDocuments daId={agent.daId} />
+            <AgentDocuments daId={agent.daId} user={agent.user} />
           </div>
         )}
       </Card>

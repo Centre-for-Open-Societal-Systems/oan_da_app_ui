@@ -6,7 +6,7 @@ import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type DaProfile, type MyProfile, type ProfileChange, type ProfileSection } from "@/features/profile";
+import { changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -79,14 +79,21 @@ export function ProfileView() {
   const startEditing = () => setEditing(true);
 
   // One request per section, idempotent on client_op_id: a retry after a network error does not create a second one.
-  const submitChanges = async (section: ProfileSection, changes: ProfileChange[], labels: string[]) => {
+  // Used by the edit form and by the family, education and certificate sections; rejects with the backend's refusal.
+  const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
     // Own record: the request names the signed-in user (user_id); the backend never takes it from the session.
     if (!authUser?.id) throw new Error("Your session has no user id. Sign in again.");
-    const created = await submitChangeRequest({ userId: authUser.id, section, action: "update", changes, reason: "Updated from My profile", clientOpId: crypto.randomUUID() });
-    setEditing(false);
+    const created = await submitChangeRequest({ ...request, userId: authUser.id, reason: "Updated from My profile", clientOpId: crypto.randomUUID() });
     setNotice(`Your update to ${labels.join(", ").toLowerCase()} was sent for approval (request ${created.name}). Your profile shows the current values until it is approved.`);
     reload();
   };
+  const submitChanges = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
+    await sendRequest(request, labels);
+    setEditing(false);
+  };
+  /** An Executive only reads their profile: no edit form and no list changes. */
+  const canEdit = role !== "Executive";
+  const requestListChange = canEdit ? (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, label: string) => sendRequest(request, [label]) : undefined;
 
   const raw = loaded?.data ?? null;
   // The registry sometimes sends an area code without its name (e.g. kebele_name null): the name is read from geo
@@ -137,20 +144,22 @@ export function ProfileView() {
         </Banner>
       )}
 
-      {/* The requests still open: they wait for a decision in the Approvals inbox (a request cannot be withdrawn here). */}
+      {/* The requests still open: a Pending one waits for a decision in the Approvals inbox (it cannot be withdrawn
+          here); an Approved one stays open until the DA Registry applies it, and blocks a new request for its fields. */}
       {openRequests.map((r) => (
         <Banner key={r.name} tone={isPendingChange(r.status) ? "warning" : "info"} title={`${r.section ?? "Profile"} change · ${r.status_label || r.status}`}>
           {changedFields(r).map(profileFieldLabel).join(", ") || "Requested change"} · request {r.name}
+          {!isPendingChange(r.status) && " · waiting to be applied in the DA Registry"}
         </Banner>
       ))}
 
       {my && (
         <>
-          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={role === "Executive" ? undefined : startEditing} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
+          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={canEdit ? startEditing : undefined} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
           {/* The Admin's profile has no "My change requests". */}
           {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} userId={authUser?.id} />}
-          <DependentsSection members={my.profile.family_members ?? []} />
-          <QualificationsSection qualifications={my.profile.qualifications ?? []} />
+          <DependentsSection members={my.profile.family_members ?? []} onRequest={requestListChange} />
+          <QualificationsSection qualifications={my.profile.qualifications ?? []} daId={my.profile.da_id || undefined} refreshKey={attempt} onRequest={requestListChange} />
         </>
       )}
       {/* Leave & absence is a Part 2 feature (sample data, no API yet): hidden until it is built. */}
