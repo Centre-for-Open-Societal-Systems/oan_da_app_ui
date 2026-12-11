@@ -1,102 +1,89 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { allowsChanges, approvalResult, DECISION_API, historyTrail, isOpen, toApprovalRequest, toAssignmentApproval } from "./approvals";
+import { historyTrail, isOpen, outcomeFor, toApprovalRequest, toAssignmentApproval } from "./approvals";
 
+// A row of GET /profile/change-requests.
 const pending: ChangeRequest = {
   name: "DA-PCR-2026-0000069",
+  user: "da1@iam.internal",
   da_id: "DA-6164518738",
   section: "Contact",
-  status: "Pending Supervisor",
-  can_decide: true,
-  allowed_decisions: ["Approve", "Reject", "Request changes"],
-  requested_by: "7a70036bdb810271173b277b3fb98fe4@iam.internal",
+  action: "update",
+  status: "Pending",
+  status_label: "Waiting for a decision",
+  owner: "7a70036bdb810271173b277b3fb98fe4@iam.internal",
+  owner_name: "QA Rakesh Test",
   reason: "Updated from My profile",
-  changes: { mobile: { from: "0921562251", to: "0911000000" } },
-  region: "ET12",
-  zone: "ET1202",
-  woreda: "ET120205",
+  changes: [{ property: "mobile", old: "0921562251", new: "0911000000" }],
   registry_sync_state: "Not sent",
   creation: "2026-11-03T18:40:00",
+  modified: "2026-11-03T18:40:00",
 };
 
 describe("toApprovalRequest", () => {
-  it("maps a pending request to an open queue row with the change and the DA's Woreda", () => {
-    const r = toApprovalRequest(pending, { ET120205: "Dima (Gm)" }, { "DA-6164518738": "QA Rakesh Test" });
+  it("maps a pending request in the caller's inbox to an open queue row, decided through the workflow", () => {
+    const r = toApprovalRequest(pending, { actionable: true, agentNames: { "DA-6164518738": "QA Rakesh Test" } });
     expect(r.id).toBe("DA-PCR-2026-0000069");
+    expect(r.doctype).toBe("DA Profile Change Request");
     expect(r.status).toBe("Awaiting verification");
     expect(isOpen(r)).toBe(true);
     expect(r.title).toBe("Phone number → 0911000000");
-    expect(r.place).toBe("Dima (Gm)");
-    expect(r.woredaCode).toBe("ET120205");
+    expect(r.place).toBe("Contact");
     expect(r.submittedBy).toEqual({ name: "QA Rakesh Test", agentId: "DA-6164518738", initials: "QR" });
     expect(r.data.slice(0, 3)).toEqual([
       { label: "Field changed", value: "Phone number" },
       { label: "Previous value", value: "0921562251" },
       { label: "New value", value: "0911000000" },
     ]);
-    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Waiting for the Supervisor"]);
+    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Waiting for your decision"]);
     expect(r.trail[1].current).toBe(true);
   });
 
-  it("reads who a request waits for when the signed-in user may not decide it", () => {
-    expect(toApprovalRequest({ ...pending, can_decide: false }).status).toBe("With Supervisor");
-    const atAdmin = toApprovalRequest({ ...pending, status: "Pending Administrator", can_decide: false, l1_by: "sup@x", l1_by_name: "Abebe Kebede", l1_at: "2026-11-04T09:00:00", l1_note: "Checked" });
-    expect(atAdmin.status).toBe("With Administrator");
-    expect(isOpen(atAdmin)).toBe(false);
-    expect(atAdmin.trail.map((s) => s.label)).toEqual(["Submitted", "Supervisor: Approved", "Waiting for the Administrator"]);
-    expect(atAdmin.trail[1].detail).toBe("by Abebe Kebede · Checked");
-  });
-
-  it("offers Request changes only where every request allows it (not at the Administrator level)", () => {
-    const l1 = toApprovalRequest(pending);
-    const l2 = toApprovalRequest({ ...pending, status: "Pending Administrator", allowed_decisions: ["Approve", "Reject"] });
-    expect(allowsChanges([l1])).toBe(true);
-    expect(allowsChanges([l1, l2])).toBe(false);
-  });
-
-  it("falls back to codes and the DA-ID until names are known", () => {
+  it("reads Pending, not open, when the request is not in the caller's inbox", () => {
     const r = toApprovalRequest(pending);
-    expect(r.place).toBe("ET120205");
-    expect(r.submittedBy.name).toBe("DA-6164518738");
+    expect(r.status).toBe("Pending");
+    expect(isOpen(r)).toBe(false);
+    expect(r.trail.at(-1)).toMatchObject({ label: "Waiting for a decision", current: true });
   });
 
-  it("shows an applied request as approved with the registry steps in the trail", () => {
-    const r = toApprovalRequest({
-      ...pending,
-      status: "Applied",
-      can_decide: false,
-      approver: "sup@moa.gov.et",
-      decided_at: "2026-11-03T19:00:00",
-      registry_sync_state: "Accepted",
-      registry_reference: "CR-77",
-      registry_approval: "Pending",
-      applied_at: "2026-11-03T19:00:05",
-    });
-    expect(r.status).toBe("Approved");
-    expect(isOpen(r)).toBe(false);
-    expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Approved", "Sent to the DA Registry", "Registry pending"]);
-    expect(r.trail[2].detail).toBe("Registry reference CR-77");
+  it("shows the DA-ID until the DA's name is known, and who sent the request in the trail", () => {
+    const r = toApprovalRequest({ ...pending, owner_name: "Abebe Kebede" });
+    expect(r.submittedBy.name).toBe("DA-6164518738");
+    expect(r.trail[0].detail).toBe("by Abebe Kebede");
+  });
+
+  it("shows a decided request with its state, and the registry steps in the trail", () => {
+    const approved = toApprovalRequest({ ...pending, status: "Approved", status_label: "Approved", registry_sync_state: "Accepted", registry_reference: "CR-77", registry_approval: "Pending" }, { actionable: true });
+    expect(approved.status).toBe("Approved");
+    expect(isOpen(approved)).toBe(false);
+    expect(approved.trail.map((s) => s.label)).toEqual(["Submitted", "Approved", "Sent to the DA Registry", "Registry pending"]);
+    expect(approved.trail[2].detail).toBe("Registry reference CR-77");
+    expect(toApprovalRequest({ ...pending, status: "Rejected" }).status).toBe("Rejected");
+    expect(toApprovalRequest({ ...pending, status: "Cancelled" }).status).toBe("Cancelled");
+  });
+
+  it("names a coded value and tells an action that is not an update", () => {
+    const nameOf = (property: string, value: unknown) => (property === "specialisation" && value === "LIVESTOCK" ? "Livestock" : undefined);
+    const coded = toApprovalRequest({ ...pending, section: "Qualifications", changes: [{ property: "specialisation", old: null, new: "LIVESTOCK" }] }, { nameOf });
+    expect(coded.title).toBe("Specialisation → Livestock");
+    expect(coded.data.map((d) => d.label)).toEqual(["Field changed", "Previous value", "New value", "Section", "DA-ID", "Reason"]);
+
+    const added = toApprovalRequest({ ...pending, section: "Family members", action: "add", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE" } }] });
+    expect(added.data).toContainEqual({ label: "Change", value: "add" });
+    expect(added.data).toContainEqual({ label: "New value", value: "name: Sara, relationship: SPOUSE" });
   });
 
   it("lists every field of a multi-field request", () => {
-    const r = toApprovalRequest({ ...pending, section: "Qualifications", changes: { education_tier: { from: "Certificate", to: "Diploma" }, specialisation: { from: "Crop production", to: "Livestock" } } });
-    expect(r.title).toBe("Qualifications change — Education level, Specialisation");
-    expect(r.data.map((d) => d.label)).toEqual(["Education level (current)", "Education level (requested)", "Specialisation (current)", "Specialisation (requested)", "Section", "DA-ID", "Reason"]);
+    const r = toApprovalRequest({ ...pending, changes: [{ property: "mobile", old: "0921562251", new: "0911000000" }, { property: "email", old: null, new: "a@b.et" }] });
+    expect(r.title).toBe("Contact change — Phone number, Email");
+    expect(r.data.map((d) => d.label)).toEqual(["Phone number (current)", "Phone number (requested)", "Email (current)", "Email (requested)", "Section", "DA-ID", "Reason"]);
   });
 });
 
-describe("DECISION_API", () => {
-  it("sends the backend's decision words", () => {
-    expect(DECISION_API).toEqual({ approve: "Approve", changes: "Request changes", reject: "Reject" });
-  });
-});
-
-describe("approvalResult", () => {
-  it("separates the first approvals, what reached the registry and what it did not apply", () => {
-    const forwarded: ChangeRequest = { ...pending, name: "F", status: "Pending Administrator" };
-    const sent: ChangeRequest = { ...pending, name: "A", status: "Sent to registry", registry_sync_state: "Accepted" };
-    const failed: ChangeRequest = { ...pending, name: "B", status: "Registry failed", registry_sync_state: "Failed", registry_error: "Registry timeout" };
-    expect(approvalResult([forwarded, sent, failed])).toEqual({ forwarded: 1, sent: 1, failed: [{ id: "B", error: "Registry timeout" }] });
+describe("outcomeFor", () => {
+  it("counts the requests a decision reached", () => {
+    expect(outcomeFor("approve", 1)).toEqual({ tone: "success", text: "1 request approved." });
+    expect(outcomeFor("reject", 3)).toEqual({ tone: "info", text: "3 requests rejected. The reason is kept on each as a remark." });
   });
 });
 
@@ -119,7 +106,7 @@ describe("Kebele assignment in the approvals inbox", () => {
 
   it("reads the action with the details of its workflow document, decided through the workflow", () => {
     const r = toAssignmentApproval(action, doc, { "ET04-W01": "Bako Tibe", "ET04-W01-K03": "Gora" }, { "DA-000001": "Marta Bekele" });
-    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → DA-000001", status: "Awaiting verification", source: "workflow", doctype: "DA Kebele Assignment", woredaCode: "ET04-W01" });
+    expect(r).toMatchObject({ id: "DA-KAS-2026-0000007", kind: "Assignment", title: "Kebele assignment — Gora → DA-000001", status: "Awaiting verification", doctype: "DA Kebele Assignment", woredaCode: "ET04-W01" });
     expect(r.data).toContainEqual({ label: "Effective date", value: "10 Dec 2026" });
     expect(r.data).toContainEqual({ label: "Agent", value: "Marta Bekele" });
     expect(JSON.stringify(r.data)).not.toContain("marta@x");
@@ -164,9 +151,15 @@ describe("historyTrail", () => {
   });
 
   it("keeps a profile change's DA Registry steps after the history", () => {
-    const sent = toApprovalRequest({ ...pending, status: "Applied", decided_at: "2026-12-04 11:00:00", registry_sync_state: "Accepted" } as ChangeRequest);
+    const sent = toApprovalRequest({ ...pending, status: "Approved", registry_sync_state: "Accepted" });
     const steps = historyTrail(sent, { ...detail([]), reference_doctype: "DA Profile Change Request" })!;
     expect(steps.at(-1)).toMatchObject({ label: "Sent to the DA Registry", current: true });
+  });
+
+  it("ends a profile change in the caller's inbox on the step waiting on them", () => {
+    const open = toApprovalRequest(pending, { actionable: true });
+    const steps = historyTrail(open, { ...detail(["Approve", "Reject"]), reference_doctype: "DA Profile Change Request", workflow_state: "Pending" })!;
+    expect(steps.at(-1)).toMatchObject({ label: "Waiting for your decision", detail: "Pending · Approve or Reject", current: true });
   });
 });
 

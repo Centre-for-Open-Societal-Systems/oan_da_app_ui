@@ -3,3 +3,4 @@ export * from "./api";
 export * from "./certificates";
 export * from "./myProfileCache";
 export * from "./useMyProfile";
+export * from "./useChangeValueNames";

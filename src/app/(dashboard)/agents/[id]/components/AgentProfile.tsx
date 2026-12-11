@@ -15,7 +15,7 @@ import { ACTIVE_TONE, FAYDA_TONE } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
 import { logFailedRequest } from "@/lib/devLog";
 import { CODE_ATTRIBUTES, CodeSelect, type CodeAttribute } from "@/features/codes";
-import { describeProfileError, submitChangeRequest } from "@/features/profile";
+import { describeProfileError, PROFILE_EDIT_FIELDS, submitChangeRequest } from "@/features/profile";
 import { Input } from "@/components/ui/Input";
 import type { Agent } from "@/features/agents";
 import { BackLink } from "@/components/ui/BackLink";
@@ -24,8 +24,8 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Role } from "@/lib/rbac";
 
-/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with da_id): the backend
- * takes it only from the Supervisor of the DA's Woreda. */
+/** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with the DA's user_id): the
+ * backend takes it only from the Supervisor of the DA's Woreda. */
 const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor"];
 
 type Tab = "overview" | "documents";
@@ -69,11 +69,11 @@ function FieldCard({
   );
 }
 
-/** The fields a profile change request can change for a DA, as the change request names them. */
-const UPDATE_FIELDS = { mobile: "Phone", education_tier: "Education tier", specialisation: "Specialisation" } as const;
+/** The fields a profile change request can change for a DA from here, as the change request names them (the education level follows the DA's education records). */
+const UPDATE_FIELDS = { mobile: "Phone", specialisation: "Specialisation" } as const;
 type UpdateField = keyof typeof UPDATE_FIELDS;
 /** The update fields the registry holds as Master Data codes: the new value is picked from the code list and sent as its code. */
-const UPDATE_CODE_LISTS: Partial<Record<UpdateField, CodeAttribute>> = { education_tier: CODE_ATTRIBUTES.educationLevel, specialisation: CODE_ATTRIBUTES.specialisation };
+const UPDATE_CODE_LISTS: Partial<Record<UpdateField, CodeAttribute>> = { specialisation: CODE_ATTRIBUTES.specialisation };
 interface UpdateDraft {
   field: UpdateField;
   value: string;
@@ -108,8 +108,9 @@ function useKebeleFarmerCount(kebeleCode: string | undefined): number | null | u
   return count?.kebele === kebeleCode ? count.total : undefined;
 }
 
-// Appendix C.2 "DA profile 360": tabs Overview / Documents; Request update.
-export function AgentProfile({ agent }: { agent: Agent }) {
+// Appendix C.2 "DA profile 360": tabs Overview / Documents; Request update. `agent` shows names for its coded fields;
+// `specialisationCode` is the DA's specialisation as the registry holds it, sent as the old value of a change to it.
+export function AgentProfile({ agent, specialisationCode }: { agent: Agent; specialisationCode?: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   const canRequestUpdate = REQUEST_UPDATE_ROLES.includes(useAuthStore((s) => s.role));
   const linkedFarmers = useKebeleFarmerCount(agent.kebeleCode);
@@ -141,13 +142,26 @@ export function AgentProfile({ agent }: { agent: Agent }) {
     setUpdate({ field: "mobile", value: "", reason: "", opId: crypto.randomUUID() });
   };
 
-  // POST /profile/change-requests for this DA (da_id): the registry record changes once the request is approved.
+  // POST /profile/change-requests for this DA: the request names the DA's portal User, and carries the field's value
+  // now (old) and the one asked for (new). The registry record changes once the request is approved.
   const submitUpdate = async () => {
     if (!update || !canSubmitUpdate(update)) return;
+    if (!agent.user) {
+      setUpdateError(`${agent.fullName} has no portal user yet, so a change cannot be requested for them. Ask the Admin to link one.`);
+      return;
+    }
+    const current = update.field === "mobile" ? agent.phone : specialisationCode;
     setSubmitting(true);
     setUpdateError(null);
     try {
-      const created = await submitChangeRequest({ [update.field]: update.value.trim() }, update.reason.trim(), update.opId, agent.daId);
+      const created = await submitChangeRequest({
+        userId: agent.user,
+        section: PROFILE_EDIT_FIELDS[update.field],
+        action: "update",
+        changes: [{ property: update.field, old: has(current) ? current : null, new: update.value.trim() }],
+        reason: update.reason.trim(),
+        clientOpId: update.opId,
+      });
       setUpdate(null);
       setNotice(`Update request ${created.name} for ${UPDATE_FIELDS[update.field].toLowerCase()} was sent for approval. The profile shows the current value until it is approved.`);
     } catch (err) {
