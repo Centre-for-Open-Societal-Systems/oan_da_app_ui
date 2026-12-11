@@ -17,6 +17,8 @@ export interface FilterFieldConfig {
   emptyText?: string;
   /** A line under the field. */
   hint?: string;
+  /** Called with the field's search text as it is typed, e.g. to look the options up on the server. */
+  onSearch?: (query: string) => void;
 }
 
 /** Map of field key -> selected values (empty set = all). */
@@ -196,6 +198,7 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
                 options={field.options.map((option) => ({ value: option.value, label: option.label }))}
                 selected={draft.selections[field.key] ?? new Set()}
                 onApply={(next) => setSelection(field.key, next)}
+                onSearch={field.onSearch}
               />
             </FormField>
           ))}
