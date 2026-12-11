@@ -180,10 +180,12 @@ describe("visit area scope: a level /me gives is no input", () => {
     expect(Object.keys(scope.locked).sort()).toEqual(["region", "woreda", "zone"]);
   });
 
-  it("a level /me leaves out is an input even between levels it gives (Zone missing, Region and Woreda given)", () => {
-    const scope = visitAreaScope({ region: all.region, zone: null, woreda: all.woreda, kebele: null });
-    expect(scope.levels).toEqual(["zone", "kebele"]);
-    expect(Object.keys(scope.locked).sort()).toEqual(["region", "woreda"]);
+  it("a gap level is locked from the code of the level below it (Zone missing, Region and Woreda given)", () => {
+    // Geo codes as Master Data sends them: a Woreda's code holds its Zone's and Region's codes.
+    const scope = visitAreaScope({ region: { id: "ET04", name: "Oromia" }, zone: null, woreda: { id: "ET040101", name: "Bako Tibe" }, kebele: null });
+    expect(scope.levels).toEqual(["kebele"]);
+    expect(scope.locked.zone).toEqual({ id: "ET0401", name: "ET0401" });
+    expect(Object.keys(scope.locked).sort()).toEqual(["region", "woreda", "zone"]);
   });
 
   it("when /me gives nothing, every level is an input", () => {

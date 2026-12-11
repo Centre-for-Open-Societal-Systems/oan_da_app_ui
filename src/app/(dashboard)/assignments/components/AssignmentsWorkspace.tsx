@@ -338,15 +338,14 @@ export function AssignmentsWorkspace() {
         : [],
     (err) => messageOf(err, "Could not load the farmers of this Kebele."),
   );
-  // Assign Kebele · Agent: the Development Agents (POST /da-services/da-agents) posted to the picked Kebele, as Assign
-  // Farmer does. The list matches a Kebele code exactly. The DA Hierarchy holds each member's portal User, which
-  // POST /assignments needs.
-  const kebeleAssignKebele = draft?.kind === "kebele" ? draft.kebele : "";
+  // Assign Kebele · Agent: the Development Agents (POST /da-services/da-agents) of the picked Woreda. The DA Hierarchy
+  // holds each member's portal User, which POST /assignments needs.
+  const kebeleWoreda = draft?.kind === "kebele" ? draft.woreda : "";
   const kebeleAgents = useLazyOptions(
-    `ak-agent:${kebeleAssignKebele}`,
+    `ak-agent:${kebeleWoreda}`,
     async (search) =>
-      kebeleAssignKebele
-        ? (await listDaAgents({ search: search || undefined, filters: { kebele: [kebeleAssignKebele] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
+      kebeleWoreda
+        ? (await listDaAgents({ search: search || undefined, filters: { woreda: [kebeleWoreda] }, limit: LAZY_OPTIONS_LIMIT })).agents.filter((a) => !isSeparatedAgent(a) && !isSelf(a))
         : [],
     (err) => messageOf(err, "Could not load your team."),
   );
@@ -499,7 +498,7 @@ export function AssignmentsWorkspace() {
     },
     {
       key: "kebele",
-      header: <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />,
+      header: own.isFilter("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Assigned Kebele",
       className: cellClass,
       cell: (r) =>
         r.kebele ? (
@@ -805,16 +804,16 @@ export function AssignmentsWorkspace() {
                   id="as-agent"
                   searchable
                   value={draft.daId}
-                  disabled={!draft.kebele}
+                  disabled={!draft.woreda}
                   options={withPicked(
                     kebeleAgents.items.map((a) => ({ value: a.da_id, label: a.full_name || a.da_id, description: `${a.da_id} · ${currentKebele(a.da_id) ?? "unassigned"}` })),
                     pickedAgentOption,
                   )}
                   onSearch={kebeleAgents.onSearch}
                   onChange={(daId) => pickAgent(kebeleAgents.items, daId, (a) => currentKebele(a.da_id))}
-                  placeholder={draft.kebele ? "Select agent" : "Select kebele first"}
+                  placeholder={draft.woreda ? "Select agent" : "Select woreda first"}
                   searchPlaceholder="Search by name or DA-ID…"
-                  noResultsText={kebeleAgents.loading ? "Loading agents…" : (kebeleAgents.error ?? "No agent in this Kebele matches")}
+                  noResultsText={kebeleAgents.loading ? "Loading agents…" : (kebeleAgents.error ?? "No agent in this Woreda matches")}
                 />
               </FormField>
             )}

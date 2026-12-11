@@ -20,7 +20,7 @@ import { PageIntro } from "../leave-admin/shared";
 import { returnDate } from "../lifecycle/components/leave";
 import type { TeamLeaveRow, WaitingRequest } from "./data";
 import { ApproveDialog, CoverDialog, SuggestDatesDialog } from "./TeamLeaveDialogs";
-import { areaFilterOptions, useOwnArea } from "@/features/geo";
+import { areaFilterOptions } from "@/features/geo";
 
 /** An agent this close to their last day of leave counts as returning. */
 const RETURNING_WITHIN_DAYS = 3;
@@ -133,12 +133,10 @@ export function TeamLeave() {
   const oldest = waiting.reduce((max, w) => Math.max(max, w.daysAgo), 0);
 
   const kebeleOptions = areaFilterOptions(rows.map((r) => r.kebele));
-  // A Kebele the user's own /me area fixes is no filter: the rows are limited to it.
-  const own = useOwnArea();
   const typeOptions = optionsOf(rows.map((r) => r.type));
   const statusOptions = optionsOf(rows.map((r) => statusOf(r, today).kind));
   const filterFields: FilterFieldConfig[] = [
-    ...(own.isFilter("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
+    { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions },
     { key: "type", label: "Leave", allLabel: "All Leave", placeholder: "All Leave", options: typeOptions },
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
   ];

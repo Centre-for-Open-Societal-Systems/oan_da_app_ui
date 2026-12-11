@@ -37,15 +37,6 @@ function GeoSelect({ field, label, level, hint, allLabel, onSelect, onRetry }: {
   );
 }
 
-// A level GET /me gives: the user's own area, shown read-only.
-function OwnArea({ id, label, name }: { id: string; label: string; name: string }) {
-  return (
-    <FormField label={label} htmlFor={id} hint={`Your assigned ${label}.`}>
-      <Input id={id} value={name} readOnly aria-readonly="true" tabIndex={-1} className="cursor-not-allowed bg-surface text-ink-soft" />
-    </FormField>
-  );
-}
-
 // FR-10 / §4.4: Communications Officer crafts a message, picks audience + channels, dispatches.
 // In-app (POST /notifications/broadcast → the DAs' bell) is the only live channel; SMS/Telegram are
 // shown but disabled until a gateway is wired.
@@ -188,12 +179,10 @@ export function BroadcastWorkspace() {
               </FormField>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {preset.region ? <OwnArea id="bc-region" label="Region" name={regionName} /> : <GeoSelect field="region" label="Region" level={geo.region} allLabel="All regions" hint="Leave empty to reach every Region." onSelect={(code) => select("region", code)} onRetry={() => retry("region")} />}
-                {preset.zone ? <OwnArea id="bc-zone" label="Zone" name={zoneName} /> : <GeoSelect field="zone" label="Zone" level={geo.zone} allLabel="All zones" onSelect={(code) => select("zone", code)} onRetry={() => retry("zone")} />}
-                {preset.woreda ? <OwnArea id="bc-woreda" label="Woreda" name={woredaName} /> : <GeoSelect field="woreda" label="Woreda" level={geo.woreda} allLabel="All woredas" onSelect={(code) => select("woreda", code)} onRetry={() => retry("woreda")} />}
-                {preset.kebele ? (
-                  <OwnArea id="bc-kebele" label="Kebele" name={kebeleName} />
-                ) : (
+                {!preset.region && <GeoSelect field="region" label="Region" level={geo.region} allLabel="All regions" hint="Leave empty to reach every Region." onSelect={(code) => select("region", code)} onRetry={() => retry("region")} />}
+                {!preset.zone && <GeoSelect field="zone" label="Zone" level={geo.zone} allLabel="All zones" onSelect={(code) => select("zone", code)} onRetry={() => retry("zone")} />}
+                {!preset.woreda && <GeoSelect field="woreda" label="Woreda" level={geo.woreda} allLabel="All woredas" onSelect={(code) => select("woreda", code)} onRetry={() => retry("woreda")} />}
+                {!preset.kebele && (
                   <FormField label="Kebele" htmlFor="bc-kebele" hint={!effWoreda ? "Pick a Woreda first." : kebeles === null ? "Loading…" : kebeles.length === 0 ? "No kebeles found." : "Leave empty to reach the whole Woreda."}>
                     <Select id="bc-kebele" value={effKebele} disabled={!effWoreda || !kebeles?.length} onChange={(e) => setKebeleInput(e.target.value)}>
                       <option value="">All kebeles</option>

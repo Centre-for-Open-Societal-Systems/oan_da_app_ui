@@ -460,7 +460,7 @@ export function BeneficiariesWorkspace() {
     },
     {
       key: "kebele",
-      header: <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} />,
+      header: own.isFilter("kebele") ? <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Kebele",
       className: "px-2.5 sm:px-3.5 whitespace-nowrap",
       cell: (b) => (
         <span className="whitespace-nowrap text-[13px] font-medium text-ink leading-tight">

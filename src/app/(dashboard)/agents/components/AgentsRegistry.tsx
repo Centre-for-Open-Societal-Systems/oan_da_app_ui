@@ -343,7 +343,7 @@ export function AgentsRegistry() {
     },
     {
       key: "kebele",
-      header: <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} onOpen={loadFacets} />,
+      header: ownLevels.includes("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} onOpen={loadFacets} /> : "Assigned Kebele",
       className: "px-2.5 sm:px-3.5 whitespace-nowrap",
       cell: (a) => (
         a.kebele === UNASSIGNED ? (

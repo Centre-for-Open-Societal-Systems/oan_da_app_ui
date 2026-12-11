@@ -25,10 +25,20 @@ describe("userAreaPreset: exactly the levels /me gives", () => {
     expect(userAreaPreset({ region: null, zone: null, woreda: null, kebele: null })).toEqual({});
   });
 
-  it("does not derive a level /me leaves out: a missing Zone stays an input", () => {
+  it("locks a missing Zone from the Woreda's code (a gap is not an input)", () => {
     expect(userAreaPreset({ region: at("ET04", "Oromia"), zone: null, woreda: at("ET040101", "Bako Tibe"), kebele: null })).toEqual({
       region: { code: "ET04", name: "Oromia" },
+      zone: { code: "ET0401", name: "ET0401" },
       woreda: { code: "ET040101", name: "Bako Tibe" },
+    });
+  });
+
+  it("locks every parent of a Kebele /me gives, from its code", () => {
+    expect(userAreaPreset({ region: null, zone: null, woreda: null, kebele: at("ET04010105", "Lekatit") })).toEqual({
+      region: { code: "ET04", name: "ET04" },
+      zone: { code: "ET0401", name: "ET0401" },
+      woreda: { code: "ET040101", name: "ET040101" },
+      kebele: { code: "ET04010105", name: "Lekatit" },
     });
   });
 });

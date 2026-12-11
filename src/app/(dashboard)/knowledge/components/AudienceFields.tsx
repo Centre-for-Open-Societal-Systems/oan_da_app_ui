@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { FormField } from "@/components/ui/FormField";
-import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { listKbGeo, type KbAudienceScope, type KbGeo, type KbGeoLevel } from "@/features/communication";
@@ -71,7 +70,6 @@ function useGeo(level: KbGeoLevel, parent: string | undefined): KbGeo[] | undefi
 
 const nameOf = (list: KbGeo[] | undefined, code: string) => list?.find((a) => a.code === code)?.name ?? code;
 const loadingHint = (list: KbGeo[] | undefined, empty: string) => (list === undefined ? "Loading…" : list.length === 0 ? empty : undefined);
-const LOCKED = "cursor-not-allowed bg-surface text-ink-soft";
 
 function Multi({ id, label, items, selected, onChange, hint, placeholder }: { id: string; label: string; items: KbGeo[] | undefined; selected: string[]; onChange: (codes: string[]) => void; hint: string; placeholder: string }) {
   return (
@@ -106,13 +104,17 @@ export function AudienceFields({ value, onChange }: { value: AudienceDraft; onCh
   };
   const kebeleHint = !woredaParent ? "Pick a Woreda first." : loadingHint(kebeles, "No kebeles found.") ?? (value.kebeles.length ? `${value.kebeles.length} selected` : "None selected = whole Woreda.");
 
+  // The levels /me fixes, read as one line ("Oromia › West Shewa › Bako Tibe"); the picked levels are the fields below.
+  const lists = { region: regions, zone: zones, woreda: woredas, kebele: kebeles } as const;
+  const ownLine = (["region", "zone", "woreda", "kebele"] as const)
+    .filter((l) => preset[l])
+    .map((l) => lockedName(l, lists[l]))
+    .join(" › ");
+
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      {preset.region ? (
-        <FormField label="Region" htmlFor="kb-region" hint="Your assigned Region.">
-          <Input id="kb-region" value={lockedName("region", regions)} readOnly aria-readonly="true" tabIndex={-1} className={LOCKED} />
-        </FormField>
-      ) : (
+      {ownLine && <p className="text-[12.5px] text-muted sm:col-span-2">Your area: {ownLine}</p>}
+      {!preset.region && (
         <FormField label="Region" htmlFor="kb-region" hint={loadingHint(regions, "No regions found.") ?? (value.region ? undefined : "None selected = all regions.")}>
           <Select id="kb-region" value={value.region} disabled={!regions?.length} onChange={(e) => set({ region: e.target.value, zone: "", woreda: "", woredas: [], kebeles: [] })}>
             <option value="">All regions</option>
@@ -120,12 +122,7 @@ export function AudienceFields({ value, onChange }: { value: AudienceDraft; onCh
           </Select>
         </FormField>
       )}
-
-      {preset.zone ? (
-        <FormField label="Zone" htmlFor="kb-zone" hint="Your assigned Zone.">
-          <Input id="kb-zone" value={lockedName("zone", zones)} readOnly aria-readonly="true" tabIndex={-1} className={LOCKED} />
-        </FormField>
-      ) : (
+      {!preset.zone && (
         <FormField label="Zone" htmlFor="kb-zone" hint={!regionParent ? "Pick a Region first." : loadingHint(zones, "No zones found.") ?? (value.zone ? undefined : "None selected = whole Region.")}>
           <Select id="kb-zone" value={value.zone} disabled={!zones?.length} onChange={(e) => set({ zone: e.target.value, woredas: [], kebeles: [] })}>
             <option value="">All zones</option>
@@ -133,21 +130,11 @@ export function AudienceFields({ value, onChange }: { value: AudienceDraft; onCh
           </Select>
         </FormField>
       )}
-
-      {preset.woreda ? (
-        <FormField label="Woreda" htmlFor="kb-woreda" hint="Your assigned Woreda.">
-          <Input id="kb-woreda" value={lockedName("woreda", woredas)} readOnly aria-readonly="true" tabIndex={-1} className={LOCKED} />
-        </FormField>
-      ) : (
+      {!preset.woreda && (
         <Multi id="kb-woredas" label="Woreda" placeholder="All woredas" items={woredas} selected={value.woredas} onChange={(woredas) => set({ woredas, kebeles: [] })}
-          hint={!zoneParent ? "Pick a Zone first." : loadingHint(woredas, "No woredas found.") ?? (value.woredas.length ? `${value.woredas.length} selected` : "None selected = whole Zone.")} />
+          hint={!zoneParent ? "Pick a Zone first." : loadingHint(woredas, "No woredas found.") ?? (value.woredas.length ? value.woredas.length + " selected" : "None selected = whole Zone.")} />
       )}
-
-      {preset.kebele ? (
-        <FormField label="Kebele" htmlFor="kb-kebele" hint="Your assigned Kebele.">
-          <Input id="kb-kebele" value={lockedName("kebele", kebeles)} readOnly aria-readonly="true" tabIndex={-1} className={LOCKED} />
-        </FormField>
-      ) : (
+      {!preset.kebele && (
         <Multi id="kb-kebele" label="Kebele" placeholder="All kebeles" items={kebeles} selected={value.kebeles} onChange={(kebeles) => set({ kebeles })} hint={kebeleHint} />
       )}
     </div>

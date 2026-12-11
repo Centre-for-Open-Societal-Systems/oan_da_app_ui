@@ -472,7 +472,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
             </FormField>
           </div>
 
-          <AreaPicker key={pickerKey} depth="kebele" required idPrefix="grv" onChange={pickKebele} />
+          <AreaPicker key={pickerKey} depth="kebele" required hideLocked idPrefix="grv" onChange={pickKebele} />
 
           <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
             <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
