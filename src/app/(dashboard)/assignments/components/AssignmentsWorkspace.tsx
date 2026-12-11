@@ -43,14 +43,13 @@ import { isSeparatedAgent, listDaAgents, type ApiAgent } from "@/features/agents
 import { LAZY_OPTIONS_LIMIT, LAZY_SEARCH_DEBOUNCE_MS, useLazyOptions } from "@/components/ui/useLazyOptions";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
-import { AreaPicker, areaCodesOf, areaFilterOptions, useAreaNames, useOwnArea, useUserAreaPreset, type AreaSelection } from "@/features/geo";
+import { AreaPicker, areaCodesOf, useAreaFilter, useAreaNames, useUserAreaPreset, type AreaSelection } from "@/features/geo";
 import { useUserNames } from "@/features/users";
 import { AssignmentActivityCard } from "./AssignmentActivityCard";
 
 
 const STATUSES = ["Active", "Unassigned", "On-leave", "Separated"];
 const ASSIGNMENT_STATES = ["Proposed", "Validated", "Flagged", "Effective", "Superseded"];
-const NO_KEBELE = "—";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent", "DA-ID", "Woreda", "Kebele", "Farmers", "Status"]);
 const DA_SEARCH_PLACEHOLDER = searchPlaceholder(["Farmer-ID", "Farmer name", "Assigned by"]);
@@ -71,13 +70,12 @@ const isoToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// The area filters (Region, Zone, Woreda, Kebele) are held by useAreaFilter; these are the rest.
 interface AgentFilters extends FilterSelection {
-  woreda: Set<string>;
-  kebele: Set<string>;
   status: Set<string>;
   assignment: Set<string>;
 }
-const EMPTY_AGENT_FILTERS: AgentFilters = { woreda: new Set(), kebele: new Set(), status: new Set(), assignment: new Set() };
+const EMPTY_AGENT_FILTERS: AgentFilters = { status: new Set(), assignment: new Set() };
 
 
 interface Draft {
@@ -135,8 +133,8 @@ export function AssignmentsWorkspace() {
   const me = useAuthStore((s) => s.user);
   const nameOf = useUserNames();
   // A Supervisor with one Woreda in scope (from /me) assigns inside it only, so the form starts on it and keeps it.
-  // A Woreda or Kebele the user's own /me area fixes is no filter: the rows are limited to it.
-  const own = useOwnArea();
+  // The area filters (geo Master Data, cascading) and the levels /me fixes (no filter, the rows are limited to them).
+  const areaFilter = useAreaFilter();
   // The Woreda /me gives (the user's own); empty when /me does not give one.
   const ownWoreda = useUserAreaPreset().woreda?.code ?? "";
   const [reload, setReload] = useState(0);
@@ -264,40 +262,35 @@ export function AssignmentsWorkspace() {
     [rows, myFarmers, isDA, ownDaId, isOwnPosting],
   );
 
-  const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => pruneKebeles({ ...prev, [key]: next }));
+  const setFilter = (key: keyof AgentFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
-  // Kebele and Woreda options: the areas of the user's own area from the geo Master Data only (not the table's values).
-  // With Woredas picked, the Kebeles are those Master Data lists under them; plus the "no kebele yet" bucket.
-  // The Kebeles offered are the table's own, under the Woredas picked (or all when none is).
-  const pruneKebeles = (next: AgentFilters): AgentFilters => {
-    const allowed = new Set(rows.filter((r) => next.woreda.size === 0 || next.woreda.has(r.woreda ?? "")).map((r) => r.kebele ?? NO_KEBELE));
-    return { ...next, kebele: new Set([...next.kebele].filter((k) => allowed.has(k))) };
-  };
-
-  const woredaOptions = areaFilterOptions(rows.map((r) => r.woreda));
-  const kebeleOptions = areaFilterOptions(
-    rows.filter((r) => filters.woreda.size === 0 || filters.woreda.has(r.woreda ?? "")).map((r) => r.kebele ?? NO_KEBELE),
-    (k) => (k === NO_KEBELE ? "No kebele yet" : k),
-  );
   const statusOptions = optionsOf(rows.map((r) => r.status), STATUSES);
   const assignmentOptions = optionsOf(rows.map((r) => r.assignmentStatus), ASSIGNMENT_STATES);
+  // Region, Zone, Woreda and Kebele come from the geo Master Data (areaFilter.fields), each under the one chosen above it.
   const filterFields: FilterFieldConfig[] = [
-    ...(own.isFilter("woreda") ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
-    ...(own.isFilter("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
+    ...areaFilter.fields,
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
     { key: "assignment", label: "Assignment", allLabel: "All assignment states", placeholder: "All", options: assignmentOptions },
   ];
 
   const visible = useMemo(() => {
-    return rows.filter(
-      (r) =>
-        has(filters.woreda, r.woreda) &&
-        has(filters.kebele, r.kebele ?? NO_KEBELE) &&
+    return rows.filter((r) => {
+      // A row's area: its Kebele's code, else its Woreda's (the geo codes nest: Region, Zone and Woreda are read from them).
+      const at = areaCodesOf(r.kebeleCode || r.woredaCode);
+      return (
+        has(areaFilter.applied.region, at.region ?? "") &&
+        has(areaFilter.applied.zone, at.zone ?? "") &&
+        has(areaFilter.applied.woreda, at.woreda ?? "") &&
+        has(areaFilter.applied.kebele, r.kebeleCode ?? "") &&
         has(filters.status, r.status) &&
         has(filters.assignment, r.assignmentStatus) &&
-        matchesQuery(query, r),
-    );
-  }, [rows, query, filters]);
+        matchesQuery(query, r)
+      );
+    });
+  }, [rows, query, filters, areaFilter.applied]);
+
+  // The header shows "7 of 12" while a filter or the search narrows the rows.
+  const narrowed = countActive(filters) + areaFilter.activeCount > 0 || query.trim() !== "";
 
   // Farmer Count: the live count of the Kebele, as My Farmers counts it (GET /farmers by kebele_code). The row's own
   // `farmers` is the backend's daily synced count, shown only until the live one arrives or when that read fails.
@@ -498,7 +491,7 @@ export function AssignmentsWorkspace() {
     },
     {
       key: "kebele",
-      header: own.isFilter("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Assigned Kebele",
+      header: areaFilter.field("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={areaFilter.field("kebele")?.options ?? []} selected={areaFilter.applied.kebele} onApply={(next) => areaFilter.setLevel("kebele", next)} /> : "Assigned Kebele",
       className: cellClass,
       cell: (r) =>
         r.kebele ? (
@@ -620,7 +613,7 @@ export function AssignmentsWorkspace() {
               ? !farmerLoading && !farmerError && <span className="text-[12.5px] sm:text-[13px] text-muted">{myFarmers.length.toLocaleString()} assigned</span>
               : showFarmerList
                 ? !allFarmersLoading && !allFarmersError && <span className="text-[12.5px] sm:text-[13px] text-muted">{(allFarmers?.total ?? 0).toLocaleString()} in your scope</span>
-                : !loading && !listError && <span className="text-[12.5px] sm:text-[13px] text-muted">{rows.length.toLocaleString()} in your scope</span>}
+                : !loading && !listError && <span className="text-[12.5px] sm:text-[13px] text-muted">{narrowed ? `${visible.length.toLocaleString()} of ${rows.length.toLocaleString()}` : rows.length.toLocaleString()} in your scope</span>}
           </div>
           <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto">
             <SearchInput
@@ -631,8 +624,11 @@ export function AssignmentsWorkspace() {
             />
             {!isDA && !showFarmerList && (
               <AdvancedFiltersButton
-                activeCount={countActive(filters)}
-                onClick={() => setIsFiltersOpen(true)}
+                activeCount={countActive(filters) + areaFilter.activeCount}
+                onClick={() => {
+                  areaFilter.openDrawer();
+                  setIsFiltersOpen(true);
+                }}
                 className="shrink-0 h-10 px-3 sm:px-4"
               />
             )}
@@ -696,19 +692,19 @@ export function AssignmentsWorkspace() {
 
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
-          onClose={() => setIsFiltersOpen(false)}
+          onClose={() => {
+            setIsFiltersOpen(false);
+            areaFilter.closeDrawer();
+          }}
           fields={filterFields}
-          filters={filters}
-          onApply={(next) =>
-            setFilters(
-              pruneKebeles({
-                woreda: next.woreda ?? new Set(),
-                kebele: next.kebele ?? new Set(),
-                status: next.status ?? new Set(),
-                assignment: next.assignment ?? new Set(),
-              }),
-            )
-          }
+          filters={{ ...filters, ...areaFilter.applied }}
+          normalize={areaFilter.drawer.normalize}
+          onDraftChange={areaFilter.drawer.onDraftChange}
+          onApply={(next) => {
+            areaFilter.applyFrom(next);
+            setFilters({ status: next.status ?? new Set(), assignment: next.assignment ?? new Set() });
+            areaFilter.closeDrawer();
+          }}
         />
       </Card>
       {showActivity && <AssignmentActivityCard items={activity} loading={loading || farmerLoading} />}

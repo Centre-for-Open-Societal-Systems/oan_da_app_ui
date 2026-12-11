@@ -15,5 +15,7 @@ export function useAgentCodeNames() {
   return {
     nameAgent: useCallback(<T extends CodedAgentFields>(agent: T): T => nameAgentCodes(agent, { educationLevel, specialisation }), [educationLevel, specialisation]),
     specialisationName: useCallback((code: string | null | undefined) => codeName(specialisation, code), [specialisation]),
+    /** Every specialisation of the Master Data list (the filter's options), empty until it is read. */
+    specialisations: specialisation ?? [],
   };
 }

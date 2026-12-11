@@ -16,8 +16,8 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listDaAgents, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type AgentFilters, type TodayAttendance, type AgentFacets, type AgentFilterField, type AgentImport } from "@/features/agents";
-import { useAreaNames, useOwnArea } from "@/features/geo";
+import { AgentsPageHeader, apiAgentToAgent, describeAgentError, facetsOf, importStatusLabel, includeAttendanceFor, listDaAgents, listWholeTeam, ownRowsFirst, useAgentCodeNames, useReportsTo, type ApiAgent, type Agent, type AgentFilters, type TodayAttendance, type AgentFacets, type AgentImport } from "@/features/agents";
+import { areaFilterFields, pruneAreaFilter, toAreaFilter, useAreaNames, useAreaOptions, useOwnArea, type AreaFilterField, type AreaFilterSelection, type AreaLevel } from "@/features/geo";
 import { useMyProfile } from "@/features/profile";
 import { searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
@@ -25,6 +25,8 @@ import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import { ImportAgentsModal } from "./ImportAgentsModal";
 
 const SEARCH_DEBOUNCE_MS = 400;
+/** The filters the registry sends: the list API's filters, with the Zone (sent, though the list's facets do not count it). */
+type AgentListFilters = AgentFilters & { zone?: string[] };
 const UNASSIGNED = "—";
 
 /** An exported row: the agent, whether it is the signed-in user, and today's attendance when the export includes it. */
@@ -57,24 +59,29 @@ const SEARCH_PLACEHOLDER = searchPlaceholder(["DA-ID", "Full Name"]);
 
 interface Filters extends FilterSelection {
   region: Set<string>;
+  zone: Set<string>;
   woreda: Set<string>;
   kebele: Set<string>;
   specialisation: Set<string>;
 }
-const EMPTY: Filters = { region: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set() };
-// The API field each filter sends.
-const FIELD: Record<keyof Filters, AgentFilterField> = {
-  region: "region",
-  woreda: "woreda",
-  kebele: "kebele",
-  specialisation: "specialisation",
+const EMPTY: Filters = { region: new Set(), zone: new Set(), woreda: new Set(), kebele: new Set(), specialisation: new Set() };
+/** The drawer's selections as Filters: every key, empty where the drawer does not list the field. */
+const pickFilters = (next: FilterSelection): Filters => Object.fromEntries((Object.keys(EMPTY) as (keyof Filters)[]).map((key) => [key, next[key] ?? new Set<string>()])) as Filters;
+// Picking a Region resets the Zones, Woredas and Kebeles under it; picking a Zone resets its Woredas and Kebeles; picking a Woreda resets the Kebeles.
+const DEPENDENTS: Partial<Record<keyof Filters, (keyof Filters)[]>> = {
+  region: ["zone", "woreda", "kebele"],
+  zone: ["woreda", "kebele"],
+  woreda: ["kebele"],
 };
-// Picking a Region resets the Woredas and Kebeles under it; picking a Woreda resets the Kebeles.
-const DEPENDENTS: Partial<Record<keyof Filters, (keyof Filters)[]>> = { region: ["woreda", "kebele"], woreda: ["kebele"] };
 
-/** A filter's options from the facets; a chosen value the facets no longer list stays, with a count of 0. */
-const optionsFor = (facets: AgentFacets, key: keyof Filters, selected: Set<string>): FilterOption[] => {
-  const options: FilterOption[] = (facets[FIELD[key]] ?? []).map(({ value, label, count }) => ({ value, label, count }));
+/**
+ * The Specialisation options: every specialisation of the Master Data list, each with how many DAs on the list have it
+ * (0 when none). A value the list does not name stays as the facets give it, and a chosen one stays even when absent.
+ */
+const specialisationOptionsFor = (facets: AgentFacets, master: { code: string; name: string }[], selected: Set<string>): FilterOption[] => {
+  const counts = new Map((facets.specialisation ?? []).map((f) => [f.value, f.count]));
+  const options: FilterOption[] = master.map(({ code, name }) => ({ value: code, label: name, count: counts.get(code) ?? 0 }));
+  for (const f of facets.specialisation ?? []) if (!options.some((o) => o.value === f.value)) options.push({ value: f.value, label: f.label, count: f.count });
   for (const value of selected) if (!options.some((o) => o.value === value)) options.push({ value, label: value, count: 0 });
   return options;
 };
@@ -95,11 +102,16 @@ export function AgentsRegistry() {
   const showAttendance = includeAttendanceFor(role);
   const profileDaId = useAuthStore((s) => s.profile?.daId ?? null);
   // The area of the shared rule (useOwnArea): the levels /me gives are the user's own, applied to every list and left out
-  // of the Advanced Filters; the levels /me does not give are filters. (Zone is not a filter on this list.)
+  // of the Advanced Filters; the levels /me does not give are filters, with their options read from the geo Master Data.
   const own = useOwnArea();
   const ownLevels = own.levels;
   const lockedCodes = useMemo(
-    () => ({ region: own.fixed.region ?? null, woreda: own.fixed.woreda ?? null, kebele: own.fixed.kebele ?? null }),
+    () => ({
+      region: own.fixed.region ?? null,
+      zone: own.fixed.zone ?? null,
+      woreda: own.fixed.woreda ?? null,
+      kebele: own.fixed.kebele ?? null,
+    }),
     [own],
   );
   const myEmail = useAuthStore((s) => s.user?.email || s.user?.id || "").toLowerCase();
@@ -121,15 +133,19 @@ export function AgentsRegistry() {
   const [attempt, setAttempt] = useState(0);
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // What the open Advanced Filters holds, not yet applied (null while it is closed): a Zone's options follow the Region
+  // chosen in the drawer, so they read the draft, not only the applied filters.
+  const [draftFilters, setDraftFilters] = useState<Filters | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   // The server-side filters as the request sends them (lists of codes); a change of any of them is a new request.
-  const serverFilters = useMemo<AgentFilters>(
+  const serverFilters = useMemo<AgentListFilters>(
     () => ({
       region: lockedCodes.region ? [lockedCodes.region] : [...filters.region],
+      zone: lockedCodes.zone ? [lockedCodes.zone] : [...filters.zone],
       woreda: lockedCodes.woreda ? [lockedCodes.woreda] : [...filters.woreda],
       kebele: lockedCodes.kebele ? [lockedCodes.kebele] : [...filters.kebele],
       specialisation: [...filters.specialisation],
@@ -146,7 +162,7 @@ export function AgentsRegistry() {
   useEffect(() => {
     let current = true;
     const key = JSON.stringify([attempt, searchText, filterKey, page, pageSize]);
-    listDaAgents({ search: searchText, filters: JSON.parse(filterKey) as AgentFilters, limit: pageSize, start: (page - 1) * pageSize })
+    listDaAgents({ search: searchText, filters: JSON.parse(filterKey) as AgentListFilters, limit: pageSize, start: (page - 1) * pageSize })
       .then(({ agents, total }) => {
         if (!current) return;
         setPageRead({ key, agents, total });
@@ -215,12 +231,12 @@ export function AgentsRegistry() {
 
   const loading = pageLoaded === null && loadError === null;
   // A specialisation comes as its DA_SPECIALISATION code; the grid, the filter and the export show its name.
-  const { nameAgent, specialisationName } = useAgentCodeNames();
+  const { nameAgent, specialisations } = useAgentCodeNames();
   const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map(nameAgent)), [loading, loaded, nameAgent]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
 
-  // Any filter change starts again from page 1; a Region or Woreda change resets the areas under it.
+  // Any filter change starts again from page 1; a Region, Zone or Woreda change resets the areas under it.
   const applyFilters = (next: Filters, changed: (keyof Filters)[]) => {
     const reset = changed.flatMap((key) => DEPENDENTS[key] ?? []).filter((key) => !changed.includes(key));
     setFilters({ ...next, ...Object.fromEntries(reset.map((key) => [key, new Set<string>()])) });
@@ -228,16 +244,20 @@ export function AgentsRegistry() {
   };
   const setFilter = (key: keyof Filters) => (next: Set<string>) => applyFilters({ ...filters, [key]: next }, [key]);
 
-  const options = (key: keyof Filters) => optionsFor(facets, key, filters[key]);
-  const specialisationOptions = options("specialisation").map((o) => ({ ...o, label: specialisationName(o.value) || o.label }));
-  const kebeleOptions = options("kebele");
-  const woredaOptions = options("woreda");
+  // The area filters (Region, Zone, Woreda, Kebele) read their options from the geo Master Data, each under what is chosen
+  // one level up (useAreaOptions), the same as My Farmers: not only the areas of the agents on this list.
+  const shown = draftFilters ?? filters;
+  const areaSelection: AreaFilterSelection = { region: shown.region, zone: shown.zone, woreda: shown.woreda, kebele: shown.kebele };
+  const areaOptions = useAreaOptions(ownLevels, areaSelection, own.fixed);
+  const areaFields = areaFilterFields(ownLevels, areaSelection, areaOptions);
+  const areaField = (level: AreaLevel) => areaFields.find((f) => f.key === level);
+  const kebeleOptions = areaField("kebele")?.options ?? [];
+  const specialisationOptions = specialisationOptionsFor(facets, specialisations, filters.specialisation);
   // A level /me gives is the user's own: applied to the list, and no input for it. A level /me does not give is an input.
+  // Region, Zone and Woreda show for the Admin (every DA) or when the choice spans more than one; the Kebele always shows.
+  const showArea = (field: AreaFilterField) => field.key === "kebele" || role === "Admin" || field.options.length > 1;
   const filterFields: FilterFieldConfig[] = [
-    // Region and Woreda filters show for the Admin (every DA) or when the list spans more than one.
-    ...(ownLevels.includes("region") && (role === "Admin" || options("region").length > 1) ? [{ key: "region", label: "Region", allLabel: "All regions", placeholder: "All Regions", options: options("region") }] : []),
-    ...(ownLevels.includes("woreda") && (role === "Admin" || woredaOptions.length > 1) ? [{ key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions }] : []),
-    ...(ownLevels.includes("kebele") ? [{ key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All Kebeles", options: kebeleOptions }] : []),
+    ...areaFields.filter(showArea),
     { key: "specialisation", label: "Specialisation", allLabel: "All specialisations", placeholder: "All", options: specialisationOptions },
   ];
 
@@ -484,15 +504,22 @@ export function AgentsRegistry() {
           )}
         </div>
 
+        {/* normalize: a Region, Zone or Woreda unticked in the drawer drops the areas under it (pruneAreaFilter), as on My Farmers. */}
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
-          onClose={() => setIsFiltersOpen(false)}
+          onClose={() => {
+            setIsFiltersOpen(false);
+            setDraftFilters(null);
+          }}
           fields={filterFields}
           filters={filters}
           showDateRange={false}
+          normalize={(next) => ({ ...next, ...pruneAreaFilter(toAreaFilter(next)) })}
+          onDraftChange={(next) => setDraftFilters(pickFilters(next))}
           onApply={(next) => {
-            const picked = Object.fromEntries((Object.keys(EMPTY) as (keyof Filters)[]).map((key) => [key, next[key] ?? new Set<string>()])) as Filters;
+            const picked = pickFilters(next);
             const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((v) => b.has(v));
+            setDraftFilters(null);
             applyFilters(picked, (Object.keys(EMPTY) as (keyof Filters)[]).filter((key) => !sameSet(picked[key], filters[key])));
           }}
         />
