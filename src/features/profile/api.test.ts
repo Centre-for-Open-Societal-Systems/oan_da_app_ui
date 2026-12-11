@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
-import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
+import { changedFields, changeRows, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, submitChangeRequest } from "./api";
 import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -75,32 +75,66 @@ describe("my profile", () => {
 });
 
 describe("profile change requests", () => {
-  it("submits changes with the reason and client_op_id", async () => {
-    fetchMock.mockResolvedValueOnce(json(201, { data: { request_id: "CR-1", status: "Pending" } }));
+  it("submits one section and action with the DA's user_id, the old and new values, the reason and client_op_id", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-1", status: "Pending" } }));
 
-    await submitChangeRequest({ mobile: "+251911000111" }, "New SIM card", "op-1", "DA-1");
+    const changes = [{ property: "mobile", old: "0921562251", new: "+251911000111" }];
+    await submitChangeRequest({ userId: "da1@iam.internal", section: "Contact", action: "update", changes, reason: "New SIM card", clientOpId: "op-1" });
 
     expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests", method: "POST" });
-    expect(sentBody(0)).toEqual({ da_id: "DA-1", changes: { mobile: "+251911000111" }, reason: "New SIM card", client_op_id: "op-1" });
+    expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", section: "Contact", action: "update", changes, reason: "New SIM card", client_op_id: "op-1" });
   });
 
-  it("lists by status and reads meta.total", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: [{ request_id: "CR-1" }], meta: { total: 4 } }));
+  it("leaves an empty reason out", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-2" } }));
 
-    await expect(listChangeRequests({ status: ["Pending Supervisor", "Pending Administrator"] })).resolves.toEqual({ items: [{ request_id: "CR-1" }], total: 4 });
+    await submitChangeRequest({ userId: "u", section: "Identity", action: "update", changes: [{ property: "marital_status", old: null, new: "MARRIED" }], clientOpId: "op-2" });
 
-    expect(new URL(call(0).url, "http://x").searchParams.get("status")).toBe("Pending Supervisor,Pending Administrator");
+    expect(sentBody(0)).not.toHaveProperty("reason");
   });
 
-  it("cancels and decides on the request path", async () => {
-    fetchMock.mockImplementation(async () => json(200, { data: { request_id: "CR-1" } }));
+  it("lists by status, the DA's user and the caller's own, and reads meta.total", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: [{ name: "DA-PCR-1" }], meta: { total: 4 } }));
 
-    await cancelChangeRequest("CR-1");
-    await decideChangeRequest("CR-1", "Request changes", "Add the SIM receipt");
+    await expect(listChangeRequests({ status: ["Pending", "Approved"], userId: "da1@iam.internal", mine: true })).resolves.toEqual({ items: [{ name: "DA-PCR-1" }], total: 4 });
 
-    expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/cancel", method: "POST" });
-    expect(call(1)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/decide", method: "POST" });
-    expect(sentBody(1)).toEqual({ decision: "Request changes", note: "Add the SIM receipt" });
+    const query = new URL(call(0).url, "http://x").searchParams;
+    expect(Object.fromEntries(query)).toEqual({ limit: "50", start: "0", status: "Pending,Approved", user_id: "da1@iam.internal", mine: "1" });
+  });
+});
+
+describe("a change request's rows", () => {
+  const request = {
+    name: "DA-PCR-1",
+    status: "Pending",
+    changes: [
+      { property: "mobile", old: "0921562251", new: "0911000000" },
+      { property: "specialisation", old: null, new: "LIVESTOCK" },
+    ],
+  };
+
+  it("names the properties and shows old and new, with a coded value named when a name is given", () => {
+    expect(changedFields(request)).toEqual(["mobile", "specialisation"]);
+    expect(changeRows(request, (property, value) => (property === "specialisation" && value === "LIVESTOCK" ? "Livestock" : undefined))).toEqual([
+      { field: "mobile", label: "Phone number", from: "0921562251", to: "0911000000" },
+      { field: "specialisation", label: "Specialisation", from: "—", to: "Livestock" },
+    ]);
+  });
+
+  it("names a list property by its list and writes a record as its fields", () => {
+    expect(profileFieldLabel("family:new")).toBe("Family member");
+    expect(profileFieldLabel("certificates:q-1")).toBe("Certificate");
+    const added = { name: "DA-PCR-2", status: "Pending", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE", date_of_birth: null } }] };
+    expect(changeRows(added)).toEqual([{ field: "family:new", label: "Family member", from: "—", to: "name: Sara, relationship: SPOUSE" }]);
+  });
+
+  it("has no rows for a request without a changes list", () => {
+    expect(changeRows({ name: "X", status: "Pending" })).toEqual([]);
+    expect(changeRows({ name: "X", status: "Pending", changes: { mobile: { from: "a", to: "b" } } as never })).toEqual([]);
+  });
+
+  it("reads Pending, and the Pending states of older requests, as waiting", () => {
+    expect(["Pending", "Pending Supervisor", "Approved", "Rejected", null].map(isPendingChange)).toEqual([true, true, false, false, false]);
   });
 });
 

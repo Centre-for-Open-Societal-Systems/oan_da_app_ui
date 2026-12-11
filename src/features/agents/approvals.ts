@@ -1,20 +1,17 @@
-// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests) and Workflow Actions such as
-// Kebele assignments (GET /approvals), see app/(dashboard)/approvals.
+// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests) and Kebele assignments
+// (GET /approvals), both decided through the Workflow APIs, see app/(dashboard)/approvals.
 import type { PillTone } from "@/components/ui/Pill";
 
 export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
 /**
- * "Awaiting verification": waiting for the signed-in user's decision. "With Supervisor" / "With Administrator": waiting
- * at the other approval level. "Decided": a finished workflow action whose outcome the list does not tell (its
- * history does).
+ * "Awaiting verification": waiting for the signed-in user's decision. "Pending": waiting for someone else's.
+ * "Decided": a finished workflow action whose outcome the list does not tell (its history does).
  */
-export type ApprovalRequestStatus = "Awaiting verification" | "With Supervisor" | "With Administrator" | "Changes requested" | "Approved" | "Rejected" | "Cancelled" | "Decided";
+export type ApprovalRequestStatus = "Awaiting verification" | "Pending" | "Approved" | "Rejected" | "Cancelled" | "Decided";
 
 export const APPROVAL_REQUEST_TONE: Record<ApprovalRequestStatus, PillTone> = {
   "Awaiting verification": "amber",
-  "With Supervisor": "slate",
-  "With Administrator": "blue",
-  "Changes requested": "purple",
+  Pending: "slate",
   Approved: "green",
   Rejected: "red",
   Cancelled: "slate",
@@ -48,15 +45,8 @@ export interface ApprovalRequest {
   status: ApprovalRequestStatus;
   data: { label: string; value: string; verified?: boolean }[];
   trail: ApprovalTrailStep[];
-  /**
-   * Where it is decided: "profile" (POST /profile/change-requests/{id}/decide, which also sends an approved change to
-   * the DA Registry) or "workflow" (POST /approvals/action, approve / reject only). Profile when left out.
-   */
-  source?: "profile" | "workflow";
-  /** The Frappe doctype of a "workflow" row (its reference_doctype). */
-  doctype?: string;
-  /** The decisions the signed-in user may give now (profile changes: from the backend's allowed_decisions). */
-  allowedDecisions?: string[];
+  /** The Frappe doctype of the document (its reference_doctype): approve / reject go to POST /approvals/action with it. */
+  doctype: string;
 }
 
 export type ApprovalTab = "all" | "profile" | "assignment";
