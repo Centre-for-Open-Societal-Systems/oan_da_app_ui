@@ -57,17 +57,30 @@ interface Inbox {
   openProfileChanges: ReadonlySet<string>;
 }
 
-/** GET /approvals?status=all for both doctypes (completed actions come only for an Administrator). */
+/** Every Open profile change action of the caller, read page by page so none is left out. */
+async function readOpenProfileChanges(): Promise<Set<string>> {
+  const open = new Set<string>();
+  for (let start = 0; ; start += QUEUE_READ_LIMIT) {
+    const { items, total } = await listWorkflowActions({ referenceDoctype: [PROFILE_CHANGE_DOCTYPE], status: "Open", limit: QUEUE_READ_LIMIT, start });
+    for (const a of items) open.add(a.reference_name);
+    if (items.length < QUEUE_READ_LIMIT || start + items.length >= total) return open;
+  }
+}
+
+/**
+ * Two reads of GET /approvals. The profile changes' Open actions on their own (status Open): read together with the
+ * completed actions, the cap could fall before a waiting request's Open action, which then showed as Pending and could
+ * not be decided. The Kebele assignments with status=all, as they are listed from the inbox itself (completed actions
+ * come only for an Administrator).
+ */
 async function readInbox(): Promise<Inbox> {
-  const { items } = await listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE, PROFILE_CHANGE_DOCTYPE], status: "all", limit: QUEUE_READ_LIMIT });
+  const [openProfileChanges, { items }] = await Promise.all([
+    readOpenProfileChanges(),
+    listWorkflowActions({ referenceDoctype: [KEBELE_ASSIGNMENT_DOCTYPE], status: "all", limit: QUEUE_READ_LIMIT }),
+  ]);
   // One row per Kebele assignment: its Open action while it waits, else its latest (newest first) completed one.
   const byDoc = new Map<string, WorkflowAction>();
-  const openProfileChanges = new Set<string>();
   for (const a of items) {
-    if (a.reference_doctype === PROFILE_CHANGE_DOCTYPE) {
-      if (a.status === "Open") openProfileChanges.add(a.reference_name);
-      continue;
-    }
     const seen = byDoc.get(a.reference_name);
     if (!seen || (a.status === "Open" && seen.status !== "Open")) byDoc.set(a.reference_name, a);
   }
@@ -80,6 +93,7 @@ async function readInbox(): Promise<Inbox> {
 //   the backend lists what is in the caller's scope, each row with its changes). A Pending one can be decided by the
 //   caller when it has an Open action in their inbox. Its workflow may ask for more than one approval (on the
 //   development site: "Approved by Supervisor", then "Approved by Admin"); the request stays Pending until the last.
+//   Those Open actions are read on their own (GET /approvals, status Open), apart from the completed ones.
 // - Kebele assignments: listed from the inbox itself, GET /approvals?status=all.
 // The selected request's audit trail (and an assignment's details) come from
 // GET /approvals/{reference_doctype}/{reference_name}; a decision is POST /approvals/action or /approvals/bulk_action
@@ -208,12 +222,18 @@ export function useApprovals() {
     let cancelled = false;
     fetchWorkflowDocument({ reference_doctype: detailDoctype, reference_name: detailName }).then(
       (detail) => !cancelled && setDetails((prev) => ({ ...prev, [detailName]: { detail, error: null } })),
-      (err: unknown) => !cancelled && setDetails((prev) => ({ ...prev, [detailName]: { detail: null, error: describeDecisionError(err) } })),
+      (err: unknown) => {
+        if (cancelled) return;
+        // An Executive only reads the queue and has no Workflow Action access (403), as for the inbox: nothing to
+        // report, the request keeps its own short trail.
+        const quiet = role === "Executive" && err instanceof ApiError && err.status === 403;
+        setDetails((prev) => ({ ...prev, [detailName]: { detail: null, error: quiet ? null : describeDecisionError(err) } }));
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [detailDoctype, detailName, selectedEntry]);
+  }, [detailDoctype, detailName, selectedEntry, role]);
   // The trail is the document's workflow history (read again after a decision taken here, so it includes it); the
   // request's own short trail until the history is read, or when it cannot be.
   const historySteps = selected && selectedEntry?.detail ? historyTrail(selected, selectedEntry.detail) : null;

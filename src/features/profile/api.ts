@@ -272,14 +272,13 @@ export async function submitChangeRequest({ userId, section, action, changes, re
 
 /**
  * GET /profile/change-requests: the requests in the caller's scope, newest first, each with its `changes`. `status`
- * takes one state or several; `userId` keeps the requests about that DA's User; `mine` those the caller sent.
+ * takes one state or several; `userId` keeps the requests about that DA's User.
  */
-export async function listChangeRequests({ status, userId, mine, limit = 50, start = 0 }: { status?: ChangeRequestStatus | readonly ChangeRequestStatus[]; userId?: string; mine?: boolean; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
+export async function listChangeRequests({ status, userId, limit = 50, start = 0 }: { status?: ChangeRequestStatus | readonly ChangeRequestStatus[]; userId?: string; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   const statuses = typeof status === "string" ? [status] : (status ?? []);
   if (statuses.length) query.set("status", statuses.join(","));
   if (userId) query.set("user_id", userId);
-  if (mine) query.set("mine", "1");
   const res = await authRequest<{ data: ChangeRequest[]; meta?: { total?: number } }>(`/da-services/profile/change-requests?${query}`);
   return { items: res.data, total: res.meta?.total ?? res.data.length };
 }

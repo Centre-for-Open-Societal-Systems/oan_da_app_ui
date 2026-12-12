@@ -37,8 +37,13 @@ type Loaded = { items: ChangeRequest[]; total: number; error: string | null };
 interface Props {
   /** Bumped by the page after a submit so the list reloads. */
   refreshKey: number;
-  /** The signed-in user's own User id: the list is scope-wide for a Supervisor or Executive, so it is narrowed to it. */
-  userId?: string;
+  /**
+   * The signed-in user's portal User (from /me): the list is scope-wide for a Supervisor or Executive, so it is always
+   * narrowed to it. Null when it is not known: the list is then not asked for at all.
+   */
+  userId: string | null;
+  /** True while the portal User is still being read from /me. */
+  resolvingUser?: boolean;
 }
 
 const sectionIcon = (section?: string) => {
@@ -60,18 +65,25 @@ const sectionIcon = (section?: string) => {
 // The user's own change requests (GET /profile/change-requests?user_id=, filtered by status). A row carries its
 // changes, so expanding one shows each property's old → new value, the decision so far and the registry's outcome
 // without another call. Requests are approved or rejected in the Approvals inbox, not here.
-export function ChangeRequestsSection({ refreshKey, userId }: Props) {
+export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = false }: Props) {
   const [status, setStatus] = useState<"" | ChangeRequestStatus>("");
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [read, setRead] = useState<Loaded | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   // A specialisation or marital status is sent as its code; the table shows its name.
   const nameOf = useChangeValueNames();
+  // Without the portal User the call would list everyone's requests in the caller's scope: it is not made.
+  const loaded: Loaded | null = userId
+    ? read
+    : resolvingUser
+      ? null
+      : { items: [], total: 0, error: "Your account could not be confirmed with the server. Reload the page or sign in again." };
 
   useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
     listChangeRequests({ status: status || undefined, userId })
-      .then((r) => !cancelled && setLoaded({ ...r, error: null }))
-      .catch((err: unknown) => !cancelled && setLoaded({ items: [], total: 0, error: describeProfileError(err) }));
+      .then((r) => !cancelled && setRead({ ...r, error: null }))
+      .catch((err: unknown) => !cancelled && setRead({ items: [], total: 0, error: describeProfileError(err) }));
     return () => {
       cancelled = true;
     };

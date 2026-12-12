@@ -19,7 +19,7 @@ import {
   recordAddRequest,
   recordDeleteRequest,
   recordUpdateRequest,
-  uploadProfileDocument,
+  uploadProfileDocumentOnce,
   type EducationRecordInput,
   type ProfileCertificate,
   type ProfileCertificateRow,
@@ -79,7 +79,18 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
   }, [daId, listKey]);
 
   const fromRecords = useMemo(() => profileCertificates(qualifications, levelName), [qualifications, levelName]);
-  const certificates = useMemo(() => (listed ? certificateRows(listed.rows) : fromRecords), [listed, fromRecords]);
+  // Only the list read for this DA and this refresh: an older one (another DA's, or from before a request was sent)
+  // is not shown while the new one loads, or when it cannot be read.
+  const listedRows = listed?.key === listKey ? listed.rows : null;
+  const certificates = useMemo(() => (listedRows ? certificateRows(listedRows) : fromRecords), [listedRows, fromRecords]);
+  /** The certificates of each education record still waiting for verification: they count towards its limit. */
+  const waitingByRecord = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const row of listedRows ?? []) {
+      if (row.record_id && !row.document_id && row.status !== "Verified" && row.status !== "Rejected") counts[row.record_id] = (counts[row.record_id] ?? 0) + 1;
+    }
+    return counts;
+  }, [listedRows]);
   /** Where each certificate on the record lives: its education record and its registry entry, by document_id. */
   const onRecord = useMemo(() => {
     const found = new Map<string, { recordId: string; certificate: ProfileCertificate }>();
@@ -113,7 +124,8 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
   // The file goes to the registry's document store first; the request then names it by its document_id.
   const uploadCertificate = async ({ recordId, file, title, issueYear }: CertificateUpload) => {
     if (!onRequest) return;
-    const uploaded = await uploadProfileDocument(file);
+    // Sent again after a failed request, the file already stored is used (no second upload).
+    const uploaded = await uploadProfileDocumentOnce(file);
     // The backend keeps the issue as a date (issued_on): the form asks for the year only, sent as its first day.
     const issuedOn = issueYear ? `${issueYear}-01-01` : undefined;
     await onRequest(certificateAddRequest(recordId, { document_id: uploaded.document_id, file_name: uploaded.file_name, title, issued_on: issuedOn }), "certificate");
@@ -221,7 +233,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
       </div>
 
       <EducationRecordModal isOpen={recordForm !== null} record={recordForm?.record} onClose={() => setRecordForm(null)} onSubmit={saveRecord} />
-      <UploadCertificateModal isOpen={isUploading} records={qualifications} levelName={levelName} onClose={() => setIsUploading(false)} onSubmit={uploadCertificate} />
+      <UploadCertificateModal isOpen={isUploading} records={qualifications} waitingByRecord={waitingByRecord} levelName={levelName} onClose={() => setIsUploading(false)} onSubmit={uploadCertificate} />
       <ConfirmRequestModal
         subject={
           removing

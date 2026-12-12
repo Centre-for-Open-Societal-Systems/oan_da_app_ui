@@ -25,6 +25,8 @@ interface UploadCertificateModalProps {
   isOpen: boolean;
   /** The education records of the profile shown: a certificate belongs to one of them. */
   records: ProfileQualification[];
+  /** Per education record id, its certificates still waiting for verification (GET /profile/certificates): they count towards the limit. */
+  waitingByRecord?: Record<string, number>;
   /** Names an education level code. */
   levelName: (code?: string | null) => string;
   onClose: () => void;
@@ -41,8 +43,10 @@ const FIRST_ISSUE_YEAR = 1950;
 
 // Upload a certificate to one of the user's education records. The file is stored first (POST /profile/uploads), then
 // a change request (section "Certificates") names it; it is on the profile only after it is approved.
-export function UploadCertificateModal({ isOpen, records, levelName, onClose, onSubmit }: UploadCertificateModalProps) {
+export function UploadCertificateModal({ isOpen, records, waitingByRecord = {}, levelName, onClose, onSubmit }: UploadCertificateModalProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The certificates a record holds plus those waiting for verification: each takes one of its places. */
+  const heldBy = (record: ProfileQualification) => (record.certificates ?? []).length + (waitingByRecord[record.id] ?? 0);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [recordId, setRecordId] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -94,7 +98,14 @@ export function UploadCertificateModal({ isOpen, records, levelName, onClose, on
     if (saving) return;
     const record = records.find((r) => r.id === recordId);
     if (!record) return setError("Choose the education record the certificate belongs to.");
-    if ((record.certificates ?? []).length >= MAX_CERTIFICATES_PER_RECORD) return setError(`This education record already holds ${MAX_CERTIFICATES_PER_RECORD} certificates. Remove one first.`);
+    if (heldBy(record) >= MAX_CERTIFICATES_PER_RECORD) {
+      const waiting = waitingByRecord[record.id] ?? 0;
+      return setError(
+        waiting
+          ? `This education record already has ${MAX_CERTIFICATES_PER_RECORD} certificates, ${waiting} of them waiting for verification. Another can be added once one is rejected or removed.`
+          : `This education record already holds ${MAX_CERTIFICATES_PER_RECORD} certificates. Remove one first.`,
+      );
+    }
     if (!file) return setError("Choose a certificate file to upload.");
     if (!title.trim()) return setError("Enter the certificate name.");
     const year = issueYear.trim();
@@ -152,7 +163,7 @@ export function UploadCertificateModal({ isOpen, records, levelName, onClose, on
             {records.map((r) => (
               <option key={r.id} value={r.id}>
                 {levelName(r.education_level) || "Education record"}
-                {r.passout_year ? ` · passed ${r.passout_year}` : ""} · {(r.certificates ?? []).length} of {MAX_CERTIFICATES_PER_RECORD}
+                {r.passout_year ? ` · passed ${r.passout_year}` : ""} · {heldBy(r)} of {MAX_CERTIFICATES_PER_RECORD}
               </option>
             ))}
           </Select>

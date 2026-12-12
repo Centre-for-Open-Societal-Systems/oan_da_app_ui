@@ -56,7 +56,8 @@ export interface ProfileApprovalContext {
  */
 export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentNames = {}, nameOf }: ProfileApprovalContext = {}): ApprovalRequest {
   const rows = changeRows(r, nameOf);
-  const name = (r.da_id && agentNames[r.da_id]) || r.da_id || "—";
+  // A request without a DA-ID (its user has no registry id yet) is named by who sent it, else by its portal User.
+  const name = (r.da_id && agentNames[r.da_id]) || r.da_id || r.owner_name || r.user || "—";
   const status = statusChip(r, actionable);
   const title = rows.length === 1 ? `${rows[0].label} → ${rows[0].to}` : `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`;
 

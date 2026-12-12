@@ -6,7 +6,8 @@ import { Banner } from "@/components/ui/Banner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
+import { usePortalUser } from "@/features/auth";
+import { changedFields, clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -60,6 +61,9 @@ export function ProfileView() {
   const [loaded, setLoaded] = useState<{ data: MyProfile | null; error: string | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // The portal User the requests and "My change requests" name: from /me only, never the Keycloak subject or an email.
+  const { userId, resolving: resolvingUser } = usePortalUser();
+  const [ops] = useState(createRequestOps);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,12 +82,15 @@ export function ProfileView() {
   };
   const startEditing = () => setEditing(true);
 
-  // One request per section, idempotent on client_op_id: a retry after a network error does not create a second one.
+  // One request per section, idempotent on client_op_id: the same request sent again (a retry after a timeout or a
+  // network error) carries the id of its first try, so it does not create a second one.
   // Used by the edit form and by the family, education and certificate sections; rejects with the backend's refusal.
   const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
-    // Own record: the request names the signed-in user (user_id); the backend never takes it from the session.
-    if (!authUser?.id) throw new Error("Your session has no user id. Sign in again.");
-    const created = await submitChangeRequest({ ...request, userId: authUser.id, reason: "Updated from My profile", clientOpId: crypto.randomUUID() });
+    // Own record: the request names the signed-in user's portal User (user_id); the backend never takes it from the session.
+    if (!userId) throw new Error("Your account could not be confirmed with the server, so the request was not sent. Reload the page or sign in again.");
+    const payload = { ...request, userId };
+    const created = await submitChangeRequest({ ...payload, reason: "Updated from My profile", clientOpId: ops.idFor(payload) });
+    ops.done(payload);
     setNotice(`Your update to ${labels.join(", ").toLowerCase()} was sent for approval (request ${created.name}). Your profile shows the current values until it is approved.`);
     reload();
   };
@@ -157,7 +164,7 @@ export function ProfileView() {
         <>
           <DaDemographicsSection editing={editing} profile={my.profile} onEdit={canEdit ? startEditing : undefined} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
           {/* The Admin's profile has no "My change requests". */}
-          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} userId={authUser?.id} />}
+          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} userId={userId} resolvingUser={resolvingUser} />}
           <DependentsSection members={my.profile.family_members ?? []} onRequest={requestListChange} />
           <QualificationsSection qualifications={my.profile.qualifications ?? []} daId={my.profile.da_id || undefined} refreshKey={attempt} onRequest={requestListChange} />
         </>

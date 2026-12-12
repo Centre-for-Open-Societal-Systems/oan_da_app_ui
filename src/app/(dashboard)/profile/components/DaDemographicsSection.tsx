@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocument, type ChangeRequestInput, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
+import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocumentOnce, type ChangeRequestInput, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -181,15 +181,20 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
       return setError(`Send ${sections.map((s) => SECTION_LABEL[s] ?? s).join(" and ")} as separate requests: change one group, save, then the next.`);
     }
 
+    // The photo the record holds now, as the request's `old`. The profile gives only a short-lived link to it (never
+    // its document_id, and the link is not kept on a request), so `old` says that there is one: the approver sees a
+    // photo being replaced or removed, not "—".
+    const currentPhoto = profile.photo ? { name: "Current photo" } : null;
     setError(null);
     setSaving(true);
     try {
       if (photoAction === "set" && photo) {
         // The file goes to the registry's document store first; the request then names it by its document_id.
-        const uploaded = await uploadProfileDocument(photo);
-        await onSubmit({ section: "Photo", action: "set", changes: [{ property: "photo", old: null, new: { document_id: uploaded.document_id, name: uploaded.file_name } }] }, ["Profile photo"]);
+        // Sent again after a failed request, the photo already stored is used (no second upload).
+        const uploaded = await uploadProfileDocumentOnce(photo);
+        await onSubmit({ section: "Photo", action: "set", changes: [{ property: "photo", old: currentPhoto, new: { document_id: uploaded.document_id, name: uploaded.file_name } }] }, ["Profile photo"]);
       } else if (photoAction === "delete") {
-        await onSubmit({ section: "Photo", action: "delete", changes: [{ property: "photo", old: null, new: null }] }, ["Profile photo"]);
+        await onSubmit({ section: "Photo", action: "delete", changes: [{ property: "photo", old: currentPhoto, new: null }] }, ["Profile photo"]);
       } else {
         await onSubmit({ section: sections[0], action: "update", changes }, labels);
       }

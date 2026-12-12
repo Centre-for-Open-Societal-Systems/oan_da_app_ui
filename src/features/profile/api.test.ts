@@ -141,13 +141,13 @@ describe("profile change requests", () => {
     expect(describeProfileError(refused)).toBe("The request for the phone number (DA-PCR-2026-0000089) is approved and waits to be applied in the DA Registry. Another one cannot be sent until then.");
   });
 
-  it("lists by status, the DA's user and the caller's own, and reads meta.total", async () => {
+  it("lists by status and the DA's user, and reads meta.total", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: [{ name: "DA-PCR-1" }], meta: { total: 4 } }));
 
-    await expect(listChangeRequests({ status: ["Pending", "Approved"], userId: "da1@iam.internal", mine: true })).resolves.toEqual({ items: [{ name: "DA-PCR-1" }], total: 4 });
+    await expect(listChangeRequests({ status: ["Pending", "Approved"], userId: "da1@iam.internal" })).resolves.toEqual({ items: [{ name: "DA-PCR-1" }], total: 4 });
 
     const query = new URL(call(0).url, "http://x").searchParams;
-    expect(Object.fromEntries(query)).toEqual({ limit: "50", start: "0", status: "Pending,Approved", user_id: "da1@iam.internal", mine: "1" });
+    expect(Object.fromEntries(query)).toEqual({ limit: "50", start: "0", status: "Pending,Approved", user_id: "da1@iam.internal" });
   });
 });
 

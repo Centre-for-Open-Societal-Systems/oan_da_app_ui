@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Spinner } from "@/components/ui/Spinner";
 import { DependentsSection } from "@/app/(dashboard)/profile/components/DependentsSection";
 import { QualificationsSection } from "@/app/(dashboard)/profile/components/QualificationsSection";
-import { describeProfileError, fetchAgentProfile, submitChangeRequest, type MyProfile, type ProfileListRequest } from "@/features/profile";
+import { createRequestOps, describeProfileError, fetchAgentProfile, submitChangeRequest, type MyProfile, type ProfileListRequest } from "@/features/profile";
 
 type Loaded = { profile: MyProfile } | { error: string } | null;
 
@@ -27,6 +27,7 @@ export function AgentDocuments({ daId, user }: Props) {
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ops] = useState(createRequestOps);
 
   useEffect(() => {
     let current = true;
@@ -51,11 +52,14 @@ export function AgentDocuments({ daId, user }: Props) {
   }
 
   const { profile, can_request: canRequest } = loaded.profile;
-  // One request per change, idempotent on client_op_id; rejects with the backend's refusal, which the form shows.
+  // One request per change, idempotent on client_op_id: the same request sent again carries the id of its first try.
+  // Rejects with the backend's refusal, which the form shows.
   const sendRequest =
     canRequest && user
       ? async (request: ProfileListRequest, label: string) => {
-          const created = await submitChangeRequest({ ...request, userId: user, reason: REQUEST_REASON, clientOpId: crypto.randomUUID() });
+          const payload = { ...request, userId: user };
+          const created = await submitChangeRequest({ ...payload, reason: REQUEST_REASON, clientOpId: ops.idFor(payload) });
+          ops.done(payload);
           setNotice(`The ${label} request (${created.name}) was sent for approval. The profile shows the current values until it is approved.`);
           setAttempt((n) => n + 1);
         }
