@@ -2,13 +2,15 @@
 // widgets. A list section is one dialog-table whose columns are its fields. readIntakeForm turns that payload into the
 // sections and fields the screen draws; nothing about a particular registry is written here.
 
-export type IntakeFieldKind = "text" | "number" | "date" | "select" | "radio" | "animal" | "age" | "geo";
+export type IntakeFieldKind = "text" | "number" | "date" | "select" | "multi" | "radio" | "animal" | "age" | "geo";
 
 export interface IntakeCondition {
   field: string;
   /** equals, notEquals, empty, notEmpty, contains, in, notIn. A rule with another operator is ignored. */
   operator: string;
   value?: unknown;
+  /** The condition applies only while `when` holds for the row being filled in (e.g. females only for a BIRTH event). */
+  when?: IntakeCondition;
 }
 
 export interface IntakeRule {
@@ -98,6 +100,7 @@ const KINDS: Record<string, IntakeFieldKind> = {
   date: "date",
   "oan-next-due-date": "date",
   select: "select",
+  "multi-select": "multi",
   radio: "radio",
   "oan-animal-picker": "animal",
   "oan-age": "age",
@@ -117,7 +120,9 @@ function readCondition(raw: unknown): IntakeCondition | null {
   if (!isObject(raw)) return null;
   const field = text(raw.field);
   const operator = text(raw.operator);
-  return field && operator ? { field, operator, value: raw.value } : null;
+  if (!field || !operator) return null;
+  const when = readCondition(raw.when);
+  return { field, operator, value: raw.value, ...(when ? { when } : {}) };
 }
 
 function readRules(options: Json): IntakeRule[] {

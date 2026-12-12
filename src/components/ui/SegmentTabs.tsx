@@ -16,14 +16,24 @@ export interface SegmentTab<K extends string> {
 // In-page state tabs (no routing). Same look as PageTabs so hub link-tabs and local tabs read alike.
 // Page-level tabs go in PageHeader's `tabBar`; `actions` sits at the right end of the bar (e.g. an "Add" button for the whole card).
 // `more` adds a last tab that opens a menu of further tabs; while one of them is active the tab shows its label.
-export function SegmentTabs<K extends string>({ tabs, active, onChange, className, actions, label, more }: { tabs: SegmentTab<K>[]; active: K; onChange: (key: K) => void; className?: string; actions?: ReactNode; label?: string; more?: SegmentTab<K>[] }) {
+// `readOnly` shows where the user is (a step-by-step form moved by its own buttons) without letting a click change it.
+export function SegmentTabs<K extends string>({ tabs, active, onChange, className, actions, label, more, readOnly }: { tabs: SegmentTab<K>[]; active: K; onChange: (key: K) => void; className?: string; actions?: ReactNode; label?: string; more?: SegmentTab<K>[]; readOnly?: boolean }) {
   return (
     <div className={cn("flex w-full items-center justify-between rounded-t-xl border border-line bg-white shadow-card overflow-hidden", className)}>
       <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 items-center overflow-x-auto no-scrollbar scroll-smooth">
         {tabs.map((tab) => {
           const isActive = tab.key === active;
           return (
-            <button key={tab.key} type="button" role="tab" aria-selected={isActive} onClick={() => onChange(tab.key)} className={cn(tabClass(isActive), "cursor-pointer select-none transition-all duration-200")}>
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-disabled={readOnly || undefined}
+              tabIndex={readOnly && !isActive ? -1 : undefined}
+              onClick={readOnly ? undefined : () => onChange(tab.key)}
+              className={cn(tabClass(isActive), "select-none transition-all duration-200", readOnly ? "cursor-default hover:bg-transparent hover:text-ink-soft" : "cursor-pointer", readOnly && isActive && "hover:bg-brand-wash hover:text-brand-green")}
+            >
               {tab.icon && (
                 <span className={cn("shrink-0 transition-colors", isActive ? "text-brand-green" : "text-muted")}>
                   {tab.icon}

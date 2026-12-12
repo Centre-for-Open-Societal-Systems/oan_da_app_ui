@@ -15,6 +15,25 @@ export interface IntakeChoice {
 }
 
 export const isBlank = (value: unknown): boolean => value === undefined || value === null || String(value).trim() === "";
+
+/**
+ * A multi-select holds its values in the row as a JSON array ("" when none is picked), since a row keeps strings.
+ * A plain string (a single value from an older draft) reads as one value.
+ */
+export function multiValues(value: string | undefined): string[] {
+  if (isBlank(value)) return [];
+  const text = String(value).trim();
+  if (text.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map(String).filter((v) => !isBlank(v));
+    } catch {
+      // Not a list after all: one value.
+    }
+  }
+  return [text];
+}
+export const multiValue = (values: string[]): string => (values.length ? JSON.stringify(values) : "");
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : [String(value)]);
 /**
  * How a value is compared with the one another list names it by. Master Data spells the same value differently
@@ -23,20 +42,55 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(Str
  */
 const sameAs = (value: string): string => value.trim().toLowerCase().replace(/s$/, "");
 
+/**
+ * The row key holding the other spellings of a dropdown's value (deriveValues): stored value → [id, code, name] of the
+ * Master Data value, or [value, label] of a fixed option. A rule names a value by its code ("DISEASE") while the
+ * dropdown may store its id, so a rule compares with every spelling.
+ */
+export const spellingsKey = (name: string) => `@spellings.${name}`;
+
+function spellingsOf(row: IntakeRow, field: string, one: string): string[] {
+  const raw = row[spellingsKey(field)];
+  if (!raw) return [one];
+  try {
+    const known = (JSON.parse(raw) as Record<string, string[]>)[one];
+    return known ? [one, ...known] : [one];
+  } catch {
+    return [one];
+  }
+}
+
+const sameText = (a: string, b: string) => a === b || a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** Whether a rule's condition holds for a row; undefined for an operator the screen does not know, so the rule is ignored. */
 export function conditionHolds(condition: IntakeCondition, row: IntakeRow): boolean | undefined {
   const value = row[condition.field];
   const held = isBlank(value) ? "" : String(value);
+  // A multi-select holds several values: a condition holds when it holds for one of them.
+  const many = held.startsWith("[") ? multiValues(held) : null;
+  // A value counts as any of its spellings (the id a dropdown stores, its code, its name).
+  const any = (test: (spelling: string) => boolean) =>
+    (many ?? [held]).some((one) => (one === "" ? test(one) : spellingsOf(row, condition.field, one).some(test)));
+  const is = (spelling: string, wanted: unknown) => sameText(spelling, String(wanted));
   switch (condition.operator) {
-    case "empty": return held === "";
-    case "notEmpty": return held !== "";
-    case "equals": return held === String(condition.value);
-    case "notEquals": return held !== String(condition.value);
-    case "contains": return held.includes(String(condition.value));
-    case "in": return list(condition.value).includes(held);
-    case "notIn": return !list(condition.value).includes(held);
+    case "empty": return many ? many.length === 0 : held === "";
+    case "notEmpty": return many ? many.length > 0 : held !== "";
+    case "equals": return any((one) => is(one, condition.value));
+    case "notEquals": return !any((one) => is(one, condition.value));
+    case "contains": return any((one) => one.includes(String(condition.value)));
+    case "in": return any((one) => list(condition.value).some((v) => is(one, v)));
+    case "notIn": return !any((one) => list(condition.value).some((v) => is(one, v)));
     default: return undefined;
   }
+}
+
+/**
+ * Whether a filter rules a row out. `target` is the row being filled in: a filter with `when` applies only while `when`
+ * holds for it (and not at all when that row is not known). The filter itself is checked against `row`.
+ */
+export function filterExcludes(condition: IntakeCondition, row: IntakeRow, target?: IntakeRow): boolean {
+  if (condition.when && !(target && conditionHolds(condition.when, target) === true)) return false;
+  return conditionHolds(condition, row) === false;
 }
 
 const ruleHolds = (field: IntakeField, action: string, row: IntakeRow) =>
@@ -54,8 +108,12 @@ export function isFieldRequired(field: IntakeField, row: IntakeRow): boolean {
   return !field.readOnly && (field.required || ruleHolds(field, "require", row).some(Boolean));
 }
 
-const storedValue = (field: IntakeField, value: CatalogValue): string =>
-  field.catalog?.valueKey === "value_code" ? value.code : field.catalog?.valueKey === "value_display" ? value.name : value.id;
+/**
+ * What a Master Data dropdown holds for a value, and so what its option's value is: the value's `code` from
+ * get_master_data (HEALTHY, not LIVESTOCK_HEALTH_STATUS_HEALTHY), whatever valueKey the form names. The registry takes
+ * the code; the rules, filters and pickers find a value by its id or its code, so either reads the same.
+ */
+const storedValue = (_field: IntakeField, value: CatalogValue): string => value.code;
 
 /** The catalog value a field of the row holds, when that field is a dropdown. */
 function pickedValue(section: IntakeSection, name: string, row: IntakeRow, catalogs: IntakeCatalogs, listId?: string): CatalogValue | undefined {
@@ -65,9 +123,9 @@ function pickedValue(section: IntakeSection, name: string, row: IntakeRow, catal
 
 /**
  * What a dropdown offers for this row: the form's fixed options, or the Master Data list after the form's own
- * narrowing: hide-values, filter-by (breeds of the species picked) and options-by (sexes by species). A narrowing the
- * list carries no data for changes nothing, and one that would leave no value is dropped: an empty dropdown helps
- * nobody, and the registry still checks the value on save. The row's current value is always kept.
+ * narrowing: hide-values, filter-by (breeds of the species picked) and options-by (sexes by species). Filter-by is
+ * applied as the form states it, also when it leaves nothing. An options-by that would leave no value is dropped. The
+ * row's current value is always kept.
  */
 export function fieldChoices(section: IntakeSection, field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): IntakeChoice[] {
   if (field.options) return field.options.map((o) => ({ value: o.value, label: o.label }));
@@ -75,14 +133,19 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
   const all = catalogs[field.catalog.attribute] ?? [];
   let values = all.filter((v) => !field.hideValues.includes(v.id) && !field.hideValues.includes(v.code));
 
+  // widget-filter-by, as the form states it: `field` is the field of the row whose value filters this list, `attribute`
+  // the key of each value's attributes (get_master_data) it is compared with.
+  //  - `field` holds a value: only the values whose `attribute` is that value.
+  //  - `field` is empty: only the values that carry no such attribute, when fallback is "unattributed"; none otherwise.
   const by = field.filterBy;
-  if (by && !isBlank(row[by.field])) {
-    const picked = pickedValue(section, by.field, row, catalogs);
-    const keys = (picked ? [picked.id, picked.code, picked.name] : [String(row[by.field])]).map(sameAs);
+  if (by) {
     const attributeOf = (v: CatalogValue) => v.attributes[by.attribute] ?? v.parent;
-    if (values.some((v) => !isBlank(attributeOf(v)))) {
-      const narrowed = values.filter((v) => (isBlank(attributeOf(v)) ? by.fallback === "unattributed" : list(attributeOf(v)).some((a) => keys.includes(sameAs(a)))));
-      if (narrowed.length) values = narrowed;
+    if (isBlank(row[by.field])) {
+      values = by.fallback === "unattributed" ? values.filter((v) => isBlank(attributeOf(v))) : [];
+    } else {
+      const picked = pickedValue(section, by.field, row, catalogs);
+      const keys = (picked ? [picked.id, picked.code, picked.name] : [String(row[by.field])]).map(sameAs);
+      values = values.filter((v) => !isBlank(attributeOf(v)) && list(attributeOf(v)).some((a) => keys.includes(sameAs(a))));
     }
   }
 
@@ -96,6 +159,11 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
   }
 
   const choices = values.map((v) => ({ value: storedValue(field, v), label: v.name }));
+  if (field.kind === "multi") {
+    // Values picked before that the list no longer offers stay, so they can be seen and taken out.
+    const held = multiValues(row[field.name]).filter((v) => !choices.some((c) => c.value === v));
+    return [...held.map((v) => ({ value: v, label: catalogValue(all, v)?.name ?? v })), ...choices];
+  }
   const current = row[field.name];
   if (isBlank(current) || choices.some((c) => c.value === current)) return choices;
   return [{ value: current, label: catalogValue(all, current)?.name ?? current }, ...choices];
@@ -104,6 +172,7 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
 /** What a stored value reads as: the list's name for it, the fixed option's label, else the value itself. */
 export function displayValue(field: IntakeField, value: string | undefined, catalogs: IntakeCatalogs): string {
   if (isBlank(value)) return "";
+  if (field.kind === "multi") return multiValues(value).map((v) => (field.catalog ? catalogValue(catalogs[field.catalog.attribute], v)?.name : undefined) ?? v).join(", ");
   if (field.options) return field.options.find((o) => o.value === value)?.label ?? String(value);
   if (field.catalog) return catalogValue(catalogs[field.catalog.attribute], value)?.name ?? String(value);
   return String(value);
@@ -169,16 +238,16 @@ export function pickerAccepts(section: IntakeSection, picker: IntakeField, sourc
 /**
  * What a picker offers: the rows of its source section entered in this form, once each, leaving out the rows its
  * filter excludes and the ones holding a value the form no longer lists. Each is named by its identifier, with what the
- * picker copies from it.
+ * picker copies from it. `target` is the row the picker is on: a filter with `when` reads it (females only for a BIRTH).
  */
-export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: IntakeField, values: IntakeValues, catalogs: IntakeCatalogs): IntakeChoice[] {
+export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: IntakeField, values: IntakeValues, catalogs: IntakeCatalogs, target?: IntakeRow): IntakeChoice[] {
   if (!picker.autofill) return [];
   const { sourceSectionId, matchField, fields } = picker.autofill;
   const source = form.sections.find((s) => s.id === sourceSectionId);
   const seen = new Set<string>();
   return (values[sourceSectionId] ?? []).flatMap((row) => {
     const key = sourceKey(source, row, matchField);
-    if (!key || seen.has(key) || picker.optionFilter.some((c) => conditionHolds(c, row) === false) || !pickerAccepts(section, picker, row, catalogs)) return [];
+    if (!key || seen.has(key) || picker.optionFilter.some((c) => filterExcludes(c, row, target)) || !pickerAccepts(section, picker, row, catalogs)) return [];
     seen.add(key);
     const about = Object.values(fields).flatMap((name) => {
       const from = source?.fields.find((f) => f.name === name);
@@ -192,6 +261,23 @@ export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: 
 function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, done: IntakeValues, catalogs: IntakeCatalogs): IntakeRow {
   const next = { ...row };
   for (const field of section.fields) {
+    // A dropdown holds the value's code; an id kept from before (a draft) is read as the code it names.
+    if (field.catalog && !isBlank(next[field.name])) {
+      const list = catalogs[field.catalog.attribute];
+      const asCode = (one: string) => catalogValue(list, one)?.code ?? one;
+      next[field.name] = field.kind === "multi" ? multiValue(multiValues(next[field.name]).map(asCode)) : asCode(String(next[field.name]));
+    }
+    if (field.options || field.catalog) {
+      const spellings: Record<string, string[]> = {};
+      for (const one of field.kind === "multi" ? multiValues(next[field.name]) : isBlank(next[field.name]) ? [] : [String(next[field.name])]) {
+        const option = field.options?.find((o) => o.value === one);
+        const picked = field.catalog ? catalogValue(catalogs[field.catalog.attribute], one) : undefined;
+        const all = option ? [option.label, String(option.raw)] : picked ? [picked.id, picked.code, picked.name] : [];
+        if (all.length) spellings[one] = all.filter((s) => !isBlank(s));
+      }
+      if (Object.keys(spellings).length) next[spellingsKey(field.name)] = JSON.stringify(spellings);
+      else delete next[spellingsKey(field.name)];
+    }
     if (field.defaultToday && isBlank(next[field.name])) next[field.name] = todayIso();
     if (field.copyAttributes) {
       const picked = pickedValue(section, field.name, next, catalogs);
@@ -292,15 +378,40 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
 
 /**
  * A dropdown narrowed by another field (breeds of the species) that still holds a value picked before that field
- * was changed: the dropdown no longer offers it, and the registry would refuse the pair.
+ * was changed or emptied: the dropdown no longer offers it, and the registry would refuse the pair.
  */
 function staleChoice(section: IntakeSection, field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): string | undefined {
   const held = row[field.name];
-  if (!field.filterBy || isBlank(held) || isBlank(row[field.filterBy.field])) return undefined;
+  // A list that was not read rules nothing out.
+  if (!field.filterBy || isBlank(held) || !field.catalog || !catalogs[field.catalog.attribute]) return undefined;
   const choices = fieldChoices(section, field, { ...row, [field.name]: "" }, catalogs);
-  if (!choices.length || choices.some((c) => c.value === held)) return undefined;
+  if (choices.some((c) => c.value === held)) return undefined;
   const by = section.fields.find((f) => f.name === field.filterBy?.field)?.label ?? field.filterBy.field;
-  return `${field.label}: "${displayValue(field, held, catalogs)}" does not go with the ${by} chosen. Choose another from the list.`;
+  // The other field put back to "Select …" counts as not chosen: only the values of no such attribute fit then.
+  const why = isBlank(row[field.filterBy.field]) ? `cannot be kept while no ${by} is chosen` : `does not go with the ${by} chosen`;
+  return `${field.label}: "${displayValue(field, held, catalogs)}" ${why}. Choose another from the list.`;
+}
+
+/**
+ * What changing `name` to `value` does to the rest of the row: a dropdown filtered by that field (widget-filter-by) that
+ * holds a value its list no longer offers is emptied, so a breed of the old species never stays beside a new one, or
+ * beside no species at all. Returns the whole patch, the changed field included. A list not read yet empties nothing.
+ */
+export function changeField(section: IntakeSection, row: IntakeRow, name: string, value: string, catalogs: IntakeCatalogs): IntakeRow {
+  const patch: IntakeRow = { [name]: value };
+  const next = { ...row, ...patch };
+  for (const field of section.fields) {
+    const held = next[field.name];
+    if (field.filterBy?.field !== name || field.name === name || isBlank(held) || !field.catalog || !catalogs[field.catalog.attribute]) continue;
+    const offered = fieldChoices(section, field, { ...next, [field.name]: "" }, catalogs).map((c) => c.value);
+    if (field.kind === "multi") {
+      const kept = multiValues(held).filter((v) => offered.includes(v));
+      if (kept.length !== multiValues(held).length) patch[field.name] = multiValue(kept);
+    } else if (!offered.includes(held)) {
+      patch[field.name] = "";
+    }
+  }
+  return patch;
 }
 
 /**
@@ -318,7 +429,7 @@ export function validateIntake(form: IntakeForm, values: IntakeValues, only?: st
       for (const field of section.fields) {
         if (!field.stored || field.readOnly || !isFieldVisible(field, row)) continue;
         const held = row[field.name];
-        const gone = offered && field.autofill && !isBlank(held) && !pickerChoices(form, section, field, values, offered.catalogs).some((c) => c.value === held);
+        const gone = offered && field.autofill && !isBlank(held) && !pickerChoices(form, section, field, values, offered.catalogs, row).some((c) => c.value === held);
         const wrong = checkField(field, row) ?? (gone ? `${field.label}: "${held}" cannot be used here any more. Choose another from the list.` : undefined) ?? (offered ? staleChoice(section, field, row, offered.catalogs) : undefined);
         if (wrong) errors[fieldId(section.id, index, field.name)] = wrong;
       }
@@ -345,6 +456,38 @@ export type GeoLevel = (typeof GEO_LEVELS)[number]["key"];
 export const geoCodeKey = (level: GeoLevel) => `@${level}`;
 export const geoNameKey = (level: GeoLevel) => `@${level}:name`;
 
+/** The levels the signed-in user's own area fixes (useUserAreaPreset from GET /me): level → code and name. */
+export type GeoPreset = Partial<Record<GeoLevel, { code: string; name: string }>>;
+
+/**
+ * The levels GET /me fixes, as the row keeps them (the #149 rule, see userAreaPreset): each locked level's code and name,
+ * and the field's own value when /me gives the Kebele. Null when the row already holds exactly that. A name /me does
+ * not give (a level taken from a code below it) is left out rather than stored as the code.
+ */
+export function lockedGeoPatch(preset: GeoPreset, row: IntakeRow, fieldName: string): IntakeRow | null {
+  const locked = GEO_LEVELS.filter(({ key }) => preset[key]);
+  if (!locked.length) return null;
+  const nameOf = (level: GeoLevel) => {
+    const area = preset[level];
+    return area && area.name && area.name !== area.code ? area.name : "";
+  };
+  const changed = locked.some(({ key }) => row[geoCodeKey(key)] !== preset[key]?.code || (nameOf(key) && row[geoNameKey(key)] !== nameOf(key)));
+  if (!changed) return null;
+  const patch: IntakeRow = {};
+  for (const { key } of GEO_LEVELS) {
+    if (preset[key]) {
+      patch[geoCodeKey(key)] = preset[key]!.code;
+      patch[geoNameKey(key)] = nameOf(key);
+    } else if (locked.some((l) => row[geoCodeKey(l.key)] !== preset[l.key]?.code)) {
+      // A level picked under another area no longer fits: it is picked again.
+      patch[geoCodeKey(key)] = "";
+      patch[geoNameKey(key)] = "";
+    }
+  }
+  patch[fieldName] = preset.kebele?.code ?? (patch[geoCodeKey("kebele")] === "" ? "" : (row[fieldName] ?? ""));
+  return patch;
+}
+
 /** The place chain the registry stores beside the lowest level's id. */
 function geoHierarchy(row: IntakeRow): Record<string, unknown> {
   const hierarchy = GEO_LEVELS.flatMap(({ key, levelId }) => {
@@ -356,8 +499,20 @@ function geoHierarchy(row: IntakeRow): Record<string, unknown> {
   return { hierarchy, lowest_level_value_id: row[geoCodeKey("kebele")] };
 }
 
-function toStored(field: IntakeField, value: string): unknown {
+/**
+ * A Master Data dropdown's value as the registry takes it: the value's `code` from get_master_data (value_code,
+ * "HEALTHY"), whatever the screen holds for it (its id, LIVESTOCK_HEALTH_STATUS_HEALTHY, when the form's valueKey is
+ * value_id). A value the list does not have, or a list that was not read, is sent as it is held.
+ */
+function sentValue(field: IntakeField, value: string, catalogs?: IntakeCatalogs): string {
+  if (!field.catalog || !catalogs) return value;
+  return catalogValue(catalogs[field.catalog.attribute], value)?.code ?? value;
+}
+
+function toStored(field: IntakeField, value: string, catalogs?: IntakeCatalogs): unknown {
   if (field.kind === "number") return Number(value);
+  if (field.kind === "multi") return multiValues(value).map((one) => sentValue(field, one, catalogs));
+  if (field.catalog) return sentValue(field, value.trim(), catalogs);
   if (field.options) return field.options.find((o) => o.value === value)?.raw ?? value;
   return value.trim();
 }
@@ -380,10 +535,10 @@ function savedCopies(form: IntakeForm, section: IntakeSection): Set<string> {
  * sections (who, by whom, where); the registry keeps it as one row and replaces it with what a save sends, so each of
  * those sections is saved with the whole row, not only its own fields.
  */
-export function buildOwnRecord(form: IntakeForm, values: IntakeValues): Record<string, unknown> {
+export function buildOwnRecord(form: IntakeForm, values: IntakeValues, catalogs?: IntakeCatalogs): Record<string, unknown> {
   return form.sections
     .filter((s) => !s.isList && s.registerId === form.registerId)
-    .reduce<Record<string, unknown>>((row, s) => ({ ...row, ...(buildSectionRecords(form, s, values[s.id] ?? [])[0] ?? {}) }), {});
+    .reduce<Record<string, unknown>>((row, s) => ({ ...row, ...(buildSectionRecords(form, s, values[s.id] ?? [], undefined, catalogs)[0] ?? {}) }), {});
 }
 
 /**
@@ -391,7 +546,7 @@ export function buildOwnRecord(form: IntakeForm, values: IntakeValues): Record<s
  * and hold something, typed as the widget says. An age is the registry's to work out and is not sent. A row of a
  * section on another register is linked to the form's own register row.
  */
-export function buildSectionRecords(form: IntakeForm, section: IntakeSection, rows: IntakeRow[], subjectRecordId?: string): Record<string, unknown>[] {
+export function buildSectionRecords(form: IntakeForm, section: IntakeSection, rows: IntakeRow[], subjectRecordId?: string, catalogs?: IntakeCatalogs): Record<string, unknown>[] {
   const copies = savedCopies(form, section);
   const linked = section.registerId !== form.registerId;
   return rows.flatMap((row) => {
@@ -404,7 +559,7 @@ export function buildSectionRecords(form: IntakeForm, section: IntakeSection, ro
         record[field.geo.value] = value;
         if (field.geo.hierarchy) record[field.geo.hierarchy] = geoHierarchy(row);
       } else {
-        record[field.name] = toStored(field, value);
+        record[field.name] = toStored(field, value, catalogs);
       }
     }
     if (!Object.keys(record).length) return [];

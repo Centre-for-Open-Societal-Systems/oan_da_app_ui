@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Input } from "@/components/ui/Input";
+import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { RadioGroup } from "@/components/ui/RadioGroup";
 import { Select } from "@/components/ui/Select";
 import {
@@ -11,6 +13,9 @@ import {
   geoCodeKey,
   geoNameKey,
   isFieldRequired,
+  lockedGeoPatch,
+  multiValue,
+  multiValues,
   todayIso,
   useGeoOptions,
   type GeoLevel,
@@ -20,6 +25,7 @@ import {
   type IntakeRow,
   type IntakeSection,
 } from "@/features/registryIntake";
+import { useUserAreaPreset } from "@/features/geo";
 
 const READ_ONLY = "cursor-not-allowed border-gray-200 bg-surface text-ink-soft hover:border-gray-200 hover:ring-0 focus:border-gray-200 focus:ring-0";
 const LABEL = "min-h-[32px] sm:min-h-[36px] flex flex-wrap items-end pb-1 gap-1.5 text-[13px] sm:text-[13.5px] font-medium text-ink leading-tight";
@@ -37,6 +43,8 @@ interface IntakeFieldInputProps {
   animals: IntakeChoice[];
   /** Said under the field when it has nothing wrong: why a picker is empty and where its rows come from. */
   hint?: string;
+  /** The screen itself fills this field (the subject's id from the search): shown read-only, whatever the form says. */
+  locked?: boolean;
 }
 
 /** One field of a registry intake form, drawn by its widget kind. The screen holds strings; buildSectionRecords types them. */
@@ -46,7 +54,8 @@ export function IntakeFieldInput(props: IntakeFieldInputProps) {
     <div className={error ? "field-invalid flex min-w-0 flex-col gap-1.5" : "flex min-w-0 flex-col gap-1.5"}>
       <label htmlFor={id} className={LABEL}>
         <span className="min-w-0">
-          {field.label} {isFieldRequired(field, row) && <span className="text-danger">*</span>}
+          {/* Mandatory as the form says it (widget-required, or a require rule that holds), also on a field shown read-only. */}
+          {field.label} {(field.required || isFieldRequired(field, row)) && <span className="text-danger">*</span>}
         </span>
       </label>
       <Control {...props} />
@@ -71,9 +80,10 @@ function Choices({ id, label, value, onChange, choices }: { id: string; label: s
   );
 }
 
-function Control({ id, section, field, row, onChange, catalogs, animals }: IntakeFieldInputProps) {
+function Control({ id, section, field, row, onChange, catalogs, animals, locked }: IntakeFieldInputProps) {
   const value = row[field.name] ?? "";
-  if (field.readOnly || field.kind === "age") {
+  // Read-only as the form says it (widget-readonly), a worked-out age, or a field the screen fills itself.
+  if (field.readOnly || locked || field.kind === "age") {
     return <Input id={id} value={displayValue(field, value, catalogs)} readOnly placeholder="Filled by the form" className={READ_ONLY} />;
   }
   switch (field.kind) {
@@ -88,6 +98,21 @@ function Control({ id, section, field, row, onChange, catalogs, animals }: Intak
           value={options.find((o) => o.value === value)?.label ?? ""}
           onChange={(label) => onChange(options.find((o) => o.label === label)?.value ?? "")}
           options={options.map((o) => o.label)}
+        />
+      );
+    }
+    case "multi": {
+      // The dropdown shows names; the row keeps the stored values (value_id / value_code) as a list.
+      const choices = fieldChoices(section, field, row, catalogs);
+      const labelOf = (v: string) => choices.find((c) => c.value === v)?.label ?? v;
+      const valueOf = (label: string) => choices.find((c) => c.label === label)?.value ?? label;
+      return (
+        <MultiSelectDropdown
+          id={id}
+          placeholder={`Select ${field.label.toLowerCase()}`}
+          options={choices.map((c) => c.label)}
+          selected={multiValues(value).map(labelOf)}
+          onChange={(labels) => onChange(multiValue(labels.map(valueOf)))}
         />
       );
     }
@@ -127,20 +152,36 @@ function GeoLevelSelect({ level, parent, row, onPick }: { level: GeoLevel; paren
 /**
  * The form's place picker (geo-hierarchy): Region > Zone > Woreda > Kebele from the geo Master Data, each level under
  * the one picked above it. The field itself holds the Kebele's id; the levels above are kept for the place chain.
+ * The levels GET /me gives are the user's own: filled in, not shown, and summed up in one line; only the levels /me
+ * leaves out are picked (a DA posted to a Kebele picks nothing).
  */
 export function IntakeGeoPicker({ id, field, row, onPatch, error }: { id: string; field: IntakeField; row: IntakeRow; onPatch: (patch: IntakeRow) => void; error?: string }) {
+  const preset = useUserAreaPreset();
+  const patch = lockedGeoPatch(preset, row, field.name);
+  const patchKey = patch ? JSON.stringify(patch) : "";
+  useEffect(() => {
+    if (patchKey) onPatch(JSON.parse(patchKey) as IntakeRow);
+    // onPatch is a new function each render; patchKey stands for the patch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patchKey]);
+
   const pick = (level: GeoLevel, code: string, name: string) => {
     // A new level empties the levels under it: they belong to the old parent.
     const below = GEO_LEVELS.slice(GEO_LEVELS.findIndex((l) => l.key === level) + 1).flatMap((l) => [[geoCodeKey(l.key), ""], [geoNameKey(l.key), ""]]);
     onPatch({ [geoCodeKey(level)]: code, [geoNameKey(level)]: name, ...Object.fromEntries(below), [field.name]: level === "kebele" ? code : "" });
   };
+  const open = GEO_LEVELS.map((l, i) => ({ ...l, i })).filter(({ key }) => !preset[key]);
+  const own = GEO_LEVELS.filter(({ key }) => preset[key]).map(({ key }) => row[geoNameKey(key)] || preset[key]!.name || preset[key]!.code);
   return (
     <div id={id} className="col-span-full flex flex-col gap-2">
-      <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-        {GEO_LEVELS.map(({ key }, i) => (
-          <GeoLevelSelect key={key} level={key} parent={i === 0 ? undefined : row[geoCodeKey(GEO_LEVELS[i - 1].key)]} row={row} onPick={pick} />
-        ))}
-      </div>
+      {own.length > 0 && <p className="text-[12.5px] text-muted">Your area: {own.join(" › ")}</p>}
+      {open.length > 0 && (
+        <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+          {open.map(({ key, i }) => (
+            <GeoLevelSelect key={key} level={key} parent={i === 0 ? undefined : row[geoCodeKey(GEO_LEVELS[i - 1].key)]} row={row} onPick={pick} />
+          ))}
+        </div>
+      )}
       {error && <p className="text-[12px] text-danger">{error}</p>}
     </div>
   );

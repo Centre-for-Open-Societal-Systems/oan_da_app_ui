@@ -15,6 +15,7 @@ import { readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 import { cn } from "@/lib/utils";
 import {
   buildSectionRecords,
+  changeField,
   deriveValues,
   describeRegistryIntakeError,
   emptyValues,
@@ -43,6 +44,18 @@ export interface IntakeSubjectOption {
   id: string;
   name: string;
   detail?: string;
+  /** What the subject's registry holds for fields of the live form, by field name (their Fayda ID): see IntakeSubjectKnown. */
+  values?: IntakeSubjectKnown["values"];
+}
+
+/**
+ * Who the subject is, as their registry has them. `values` are put into those fields of the form's one-row sections
+ * when the form starts, as the subject's id is: shown read-only when the value fits the field's pattern, still editable
+ * when it does not (the user can put it right) or when the registry holds nothing.
+ */
+export interface IntakeSubjectKnown {
+  name?: string;
+  values?: Record<string, string | null | undefined>;
 }
 
 /** Who a form is about, when it starts by picking them: which field of the live form names them, and where they are found. */
@@ -55,7 +68,7 @@ export interface IntakeSubject {
    * The subject where they are registered, when that is another registry than the form's (a farmer in the Farmer
    * Registry): null when they are not there, and the form is not started. Leave out to start a form for any id.
    */
-  find?: (id: string) => Promise<{ name?: string } | null>;
+  find?: (id: string) => Promise<IntakeSubjectKnown | null>;
   /**
    * The subjects the signed-in user may start the form for, narrowed by the text typed (name, id or phone). When
    * given, the subject is picked from a searchable dropdown of these instead of typing their id.
@@ -109,6 +122,17 @@ interface Draft {
 interface Found {
   id: string;
   name: string;
+  /** Fields filled from the subject's registry and shown read-only, as the id is. */
+  locked: string[];
+}
+
+/** Whether a value fits the field's pattern (a pattern this browser cannot read lets it through). */
+function fitsPattern(field: IntakeField, value: string): boolean {
+  try {
+    return !field.pattern || new RegExp(field.pattern).test(value);
+  } catch {
+    return true;
+  }
 }
 
 type Notice = { tone: "success" | "info" | "error"; title: string; body?: string };
@@ -282,13 +306,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
     setSearchError(null);
     setFound(null);
     const { field } = subjectField;
-    const matches = (id: string) => {
-      try {
-        return !field.pattern || new RegExp(field.pattern).test(id);
-      } catch {
-        return true;
-      }
-    };
+    const matches = (id: string) => fitsPattern(field, id);
     // An id typed in lower case is taken in upper case when only that fits the form's pattern.
     const typed = query.trim();
     const id = matches(typed) ? typed : typed.toUpperCase();
@@ -301,7 +319,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
   };
 
   /** Starts the form for one subject: `known` is who they are when they were picked from the list, so they are not looked up again. */
-  const start = async (id: string, known?: { name?: string } | null) => {
+  const start = async (id: string, known?: IntakeSubjectKnown | null) => {
     if (!subject || !subjectField || searching) return;
     const { field } = subjectField;
     setSearchError(null);
@@ -319,7 +337,18 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
       const start: IntakeValues = restored ? { ...emptyValues(form), ...restored.values } : emptyValues(form);
       // The subject's id is the one picked, whatever the draft holds.
       start[subjectField.section.id] = [{ ...(start[subjectField.section.id]?.[0] ?? {}), [field.name]: id }];
-      setFound({ id, name: known?.name || subject.label });
+      // What the registry holds for them goes in too (their Fayda ID), over what a draft holds.
+      const locked: string[] = [];
+      for (const s of form.sections) {
+        if (s.isList) continue;
+        for (const f of s.fields) {
+          const value = known?.values?.[f.name]?.trim();
+          if (!value || f.name === field.name) continue;
+          start[s.id] = [{ ...(start[s.id]?.[0] ?? {}), [f.name]: value }];
+          if (fitsPattern(f, value)) locked.push(f.name);
+        }
+      }
+      setFound({ id, name: known?.name || subject.label, locked });
       setValues(knownValues ? fillKnownValues(form, start, knownValues) : start);
       setProgress(restored ? usableProgress(form, restored) : null);
       setErrors({});
@@ -394,10 +423,19 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
     if (submitting) return;
     setSubmitting(true);
     try {
-      const done = await submitIntake(formName, form, derived, progress, (next) => {
-        setProgress(next);
-        saveDraft(next);
-      });
+      // Every list a step with something in it needs, so each dropdown goes to the registry as its get_master_data code.
+      const lists = await ensure(form.sections.filter((s) => (values[s.id] ?? []).length > 0));
+      const done = await submitIntake(
+        formName,
+        form,
+        deriveValues(form, values, lists),
+        progress,
+        (next) => {
+          setProgress(next);
+          saveDraft(next);
+        },
+        lists,
+      );
       removeDraft(draftKey);
       setProgress(done);
       setReference(done.reference ?? null);
@@ -435,16 +473,20 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
       .map((field) => {
         const id = fieldId(s.id, rowIndex, field.name);
         if (field.kind === "geo") return <IntakeGeoPicker key={id} id={id} field={field} row={row} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
-        const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, catalogs) : [];
+        // The row itself is passed: a picker filter with `when` reads it (females only for a BIRTH event).
+        const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, catalogs, row) : [];
         return (
           <IntakeFieldInput
             key={id}
             id={id}
             section={s}
-            // The subject's id comes from the search: shown, never typed again.
-            field={found && field.name === subject?.field ? { ...field, readOnly: true } : field}
+            field={field}
+            // The subject's id comes from the search: shown, never typed again. The field keeps what the form says of
+            // it (widget-required), so it is still marked mandatory.
+            locked={!!found && (field.name === subject?.field || found.locked.includes(field.name))}
             row={row}
-            onChange={(value) => patchRow(s.id, rowIndex, { [field.name]: value })}
+            // A dropdown filtered by this field is emptied when it no longer offers what it holds (changeField).
+            onChange={(value) => patchRow(s.id, rowIndex, changeField(s, row, field.name, value, catalogs))}
             error={errors[id]}
             catalogs={catalogs}
             animals={animals}
@@ -500,7 +542,8 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
                       const option = subjectOptions.find((o) => o.value === id) ?? null;
                       setPicked(option);
                       setQuery("");
-                      if (option) void start(option.value, { name: option.label });
+                      const item = subjectList.items.find((o) => o.id === id);
+                      if (option) void start(option.value, { name: option.label, values: item?.values });
                     }}
                   />
                   {searching && <p className="text-[13px] text-muted">Opening the form…</p>}
@@ -587,6 +630,9 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form 
                   tabs={form.sections.map((s) => ({ key: s.id, label: s.title, ...(s.isList ? { count: (values[s.id] ?? []).length } : {}) }))}
                   active={section.id}
                   onChange={setStep}
+                  // Steps move only by Save & Next (which checks the step first) and Previous Step: a tab is not a shortcut
+                  // past a step's required fields. An error found on Submit still opens its step.
+                  readOnly
                 />
               </div>
 

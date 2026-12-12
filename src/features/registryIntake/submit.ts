@@ -1,4 +1,5 @@
 import { finalizeRegistryIntake, saveRegistryIntakeSection, type ApiIntakeSubmission } from "./api";
+import type { IntakeCatalogs } from "./catalogs";
 import type { IntakeForm } from "./form";
 import { buildOwnRecord, buildSectionRecords, type IntakeValues } from "./rules";
 
@@ -27,7 +28,8 @@ function subjectOf(saved: ApiIntakeSubmission, registerId: string): string | und
  * own register first, then finalize. The one-row sections of the form's own register are parts of one row: each is
  * saved with the whole row and, once the registry has named it, with its id, so the row is updated and never replaced
  * by a part of itself. The other registers link to that row.
- * `values` are worked-out values (deriveValues). `onProgress` reports each section that went through.
+ * `values` are worked-out values (deriveValues). `catalogs` are the form's dropdown lists: a dropdown is sent as its
+ * get_master_data code. `onProgress` reports each section that went through.
  */
 export async function submitIntake(
   formName: string,
@@ -35,17 +37,18 @@ export async function submitIntake(
   values: IntakeValues,
   progress: IntakeProgress | null,
   onProgress: (next: IntakeProgress) => void,
+  catalogs?: IntakeCatalogs,
 ): Promise<IntakeProgress> {
   let current = progress;
   const ordered = [...form.sections.filter((s) => s.registerId === form.registerId), ...form.sections.filter((s) => s.registerId !== form.registerId)];
-  const own = buildOwnRecord(form, values);
+  const own = buildOwnRecord(form, values, catalogs);
   for (const section of ordered) {
     if (current?.saved.includes(section.id)) continue;
     const linked = section.registerId !== form.registerId;
     const part = !linked && !section.isList;
     const records = part
       ? Object.keys(own).length ? [{ ...own, ...(current?.subjectRecordId ? { internal_record_id: current.subjectRecordId } : {}) }] : []
-      : buildSectionRecords(form, section, values[section.id] ?? [], current?.subjectRecordId);
+      : buildSectionRecords(form, section, values[section.id] ?? [], current?.subjectRecordId, catalogs);
     if (!records.length) continue;
     if (linked && !current?.subjectRecordId) throw new Error("The registry did not return the main record, so its details cannot be linked. Nothing more was sent.");
     const saved = await saveRegistryIntakeSection({

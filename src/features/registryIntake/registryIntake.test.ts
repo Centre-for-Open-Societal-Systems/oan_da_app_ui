@@ -289,8 +289,9 @@ describe("the form's rules", () => {
   it("offers a dropdown what the form allows for the row", () => {
     const choices = (name: string, r: Record<string, string>) => fieldChoices(section(ANIMALS), field(ANIMALS, name), r, CATALOGS).map((c) => c.value);
     expect(choices("species", {})).toEqual(["CATTLE", "POULTRY"]);
-    expect(choices("breed", { species: "CATTLE" })).toEqual(["BREED_LOCAL", "BREED_BORAN"]);
-    expect(choices("breed", {})).toEqual(["BREED_LOCAL", "BREED_BORAN", "BREED_SASSO"]);
+    // widget-filter-by: a species picked offers its own breeds only; none picked offers the breeds of no species (fallback).
+    expect(choices("breed", { species: "CATTLE" })).toEqual(["BREED_BORAN"]);
+    expect(choices("breed", {})).toEqual(["BREED_LOCAL"]);
     expect(choices("gender", { species: "CATTLE" })).toEqual(["SEX_MALE", "SEX_FEMALE"]);
     expect(choices("gender", { species: "POULTRY" })).toEqual(["SEX_MALE", "SEX_FEMALE", "SEX_MIXED"]);
     // The column the widget's valueKey names is what the registry stores.
@@ -345,9 +346,10 @@ describe("the form's rules", () => {
     expect(fillKnownValues(form, start, { [first.name]: null })[one.id]).toEqual(start[one.id]);
   });
 
-  it("leaves a list as it is when its rows carry nothing to narrow by", () => {
+  it("offers no value of a filtered list for a species none of its rows is attributed to", () => {
     const bare: IntakeCatalogs = { ...CATALOGS, BREED: readCatalogRows([row("BREED_LOCAL", "Local"), row("BREED_BORAN", "Boran")]), SPECIES: readCatalogRows([row("CATTLE", "Cattle")]) };
-    expect(fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), { species: "CATTLE" }, bare).map((c) => c.value)).toEqual(["BREED_LOCAL", "BREED_BORAN"]);
+    expect(fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), { species: "CATTLE" }, bare).map((c) => c.value)).toEqual([]);
+    expect(fieldChoices(section(ANIMALS), field(ANIMALS, "breed"), {}, bare).map((c) => c.value)).toEqual(["BREED_LOCAL", "BREED_BORAN"]);
     expect(deriveValues(form, { ...emptyValues(form), [ANIMALS]: [{ species: "CATTLE" }] }, bare)[ANIMALS][0].species_rules).toBe("");
   });
 
