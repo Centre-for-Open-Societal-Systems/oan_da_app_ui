@@ -295,6 +295,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     !submitting;
   const reference = result?.kind === "sent" ? result.result.ticket_number ?? result.result.ticket_id : null;
   const queued = result?.kind === "sent" && result.result.sync_state === "pending";
+  /** The status PIN, for a grievance the service filed as sensitive only. */
+  const statusPin = result?.kind === "sent" && result.result.is_sensitive ? result.result.status_pin : null;
 
   return (
     <Modal
@@ -335,6 +337,25 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
             <Banner tone="success" title="Submitted to the Grievance Service">
               External case ID {reference}. Status is sourced from the Grievance Service; the submitter is notified on every change.
             </Banner>
+          )}
+          {/* A sensitive grievance (the service's is_sensitive, e.g. a staff conduct category) is opened only through
+              the link the service sends its submitter, with this PIN. Shown once, here; it is not kept after Done. */}
+          {statusPin && (
+            <div className="flex flex-col items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-5 text-center">
+              <p className="flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.12em] text-rose-700">
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="7.5" cy="15.5" r="5.5" />
+                  <path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3" />
+                </svg>
+                Your status PIN
+              </p>
+              <p className="font-mono text-[30px] font-bold tracking-[0.3em] text-ink" aria-label={`Status PIN ${statusPin.split("").join(" ")}`}>
+                {statusPin}
+              </p>
+              <p className="max-w-md text-[13px] leading-relaxed text-rose-800">
+                Keep this PIN private. You&rsquo;ll get a link by SMS or email; open it and enter this PIN to view your grievance.
+              </p>
+            </div>
           )}
           {result.kind === "sent" && (
             <p className="text-[13px] text-ink-soft">
