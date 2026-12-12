@@ -567,7 +567,14 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     // The form alone is read: no dropdown list is asked for until a step that needs it is shown.
     expect(fetchMock.mock.calls).toHaveLength(1);
 
-    await loadIntakeForm("livestock");
-    expect(formCalls()).toBe(2);
+    // A finished read is reused for 15 seconds (authRequest's GET_SHARE_MS); after that the form is read again.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 16_000);
+      await loadIntakeForm("livestock");
+      expect(formCalls()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
