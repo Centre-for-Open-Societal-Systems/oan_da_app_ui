@@ -3,11 +3,10 @@
 import { useEffect, useState } from "react";
 import { BackLink } from "@/components/ui/BackLink";
 import { Banner } from "@/components/ui/Banner";
-import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { cancelChangeRequest, changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, type ChangeRequest, type DaProfile, type MyProfile, type ProfileChanges } from "@/features/profile";
+import { changedFields, clearMyProfileCache, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -47,18 +46,9 @@ function withAreaNames(p: DaProfile, kebeleCode: string | null, names: Record<st
   };
 }
 
-const REQUEST_TONE: Record<string, "warning" | "info" | "success"> = { "Pending Supervisor": "warning", "Pending Administrator": "warning", "Sent to registry": "info", Applied: "success", "Changes requested": "warning" };
-/** What a waiting request is waiting for, in the banner. */
-const REQUEST_WAIT: Record<string, string> = {
-  "Pending Supervisor": ", waiting for your Woreda supervisor.",
-  "Pending Administrator": ", approved by your supervisor and waiting for an OAN Administrator.",
-  "Sent to registry": ", approved and sent to the DA Registry.",
-  Applied: ", applied in the DA Registry.",
-};
-
-// The profile is read-only until the user clicks "Edit profile", which opens the demographics form; edits go to
-// the Woreda supervisor as a change request (POST /profile/change-requests). Every role reads its own DA Registry
-// profile (GET /profile/my_profile); the backend finds the record from the signed-in user.
+// The profile is read-only until the user clicks "Edit profile", which opens the demographics form; edits are sent
+// as a change request (POST /profile/change-requests) that waits for approval in the Approvals inbox. Every role
+// reads its own DA Registry profile (GET /profile/my_profile); the backend finds the record from the signed-in user.
 export function ProfileView() {
   const role = useAuthStore((s) => s.role);
   const authUser = useAuthStore((s) => s.user);
@@ -69,8 +59,7 @@ export function ProfileView() {
   const [editing, setEditing] = useState(false);
   const [loaded, setLoaded] = useState<{ data: MyProfile | null; error: string | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
-  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,26 +79,21 @@ export function ProfileView() {
   const startEditing = () => setEditing(true);
 
   // One request per section, idempotent on client_op_id: a retry after a network error does not create a second one.
-  const submitChanges = async (changes: ProfileChanges, labels: string[]) => {
-    // Own record: no da_id (the backend takes it from the token; da_id is only for a Supervisor asking for a DA).
-    const created = await submitChangeRequest(changes, "Updated from My profile", crypto.randomUUID());
-    setEditing(false);
-    setNotice({ tone: "success", text: `Your update to ${labels.join(", ").toLowerCase()} was sent to your Woreda supervisor (request ${created.name}). Your profile shows the current values until it is approved.` });
+  // Used by the edit form and by the family, education and certificate sections; rejects with the backend's refusal.
+  const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
+    // Own record: the request names the signed-in user (user_id); the backend never takes it from the session.
+    if (!authUser?.id) throw new Error("Your session has no user id. Sign in again.");
+    const created = await submitChangeRequest({ ...request, userId: authUser.id, reason: "Updated from My profile", clientOpId: crypto.randomUUID() });
+    setNotice(`Your update to ${labels.join(", ").toLowerCase()} was sent for approval (request ${created.name}). Your profile shows the current values until it is approved.`);
     reload();
   };
-
-  const cancelRequest = async (request: ChangeRequest) => {
-    setCancelling(request.name);
-    try {
-      await cancelChangeRequest(request.name);
-      setNotice({ tone: "success", text: `Request ${request.name} cancelled.` });
-      reload();
-    } catch (err) {
-      setNotice({ tone: "error", text: describeProfileError(err) });
-    } finally {
-      setCancelling(null);
-    }
+  const submitChanges = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
+    await sendRequest(request, labels);
+    setEditing(false);
   };
+  /** An Executive only reads their profile: no edit form and no list changes. */
+  const canEdit = role !== "Executive";
+  const requestListChange = canEdit ? (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, label: string) => sendRequest(request, [label]) : undefined;
 
   const raw = loaded?.data ?? null;
   // The registry sometimes sends an area code without its name (e.g. kebele_name null): the name is read from geo
@@ -155,34 +139,27 @@ export function ProfileView() {
       )}
 
       {notice && (
-        <Banner tone={notice.tone} onDismiss={() => setNotice(null)}>
-          {notice.text}
+        <Banner tone="success" onDismiss={() => setNotice(null)}>
+          {notice}
         </Banner>
       )}
 
+      {/* The requests still open: a Pending one waits for a decision in the Approvals inbox (it cannot be withdrawn
+          here); an Approved one stays open until the DA Registry applies it, and blocks a new request for its fields. */}
       {openRequests.map((r) => (
-        <Banner key={r.name} tone={REQUEST_TONE[String(r.status)] ?? "info"} title={`${r.section ?? "Profile"} change · ${r.status_label || r.status}${r.registry_approval ? ` · registry ${String(r.registry_approval).toLowerCase()}` : ""}`}>
-          <span className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span>
-              {changedFields(r).join(", ") || "Requested change"} · request {r.name}
-              {REQUEST_WAIT[String(r.status)] ?? "."}
-            </span>
-            {(r.can_cancel ?? isPendingChange(r.status)) && (
-              <Button type="button" variant="outline" size="sm" className="w-fit" disabled={cancelling === r.name} onClick={() => cancelRequest(r)}>
-                {cancelling === r.name ? "Cancelling…" : "Cancel request"}
-              </Button>
-            )}
-          </span>
+        <Banner key={r.name} tone={isPendingChange(r.status) ? "warning" : "info"} title={`${r.section ?? "Profile"} change · ${r.status_label || r.status}`}>
+          {changedFields(r).map(profileFieldLabel).join(", ") || "Requested change"} · request {r.name}
+          {!isPendingChange(r.status) && " · waiting to be applied in the DA Registry"}
         </Banner>
       ))}
 
       {my && (
         <>
-          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={role === "Executive" ? undefined : startEditing} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
+          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={canEdit ? startEditing : undefined} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
           {/* The Admin's profile has no "My change requests". */}
-          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} daId={my.profile.da_id || undefined} cancelling={cancelling} onCancel={cancelRequest} />}
-          <DependentsSection members={my.profile.family_members ?? []} />
-          <QualificationsSection qualifications={my.profile.qualifications ?? []} />
+          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} userId={authUser?.id} />}
+          <DependentsSection members={my.profile.family_members ?? []} onRequest={requestListChange} />
+          <QualificationsSection qualifications={my.profile.qualifications ?? []} daId={my.profile.da_id || undefined} refreshKey={attempt} onRequest={requestListChange} />
         </>
       )}
       {/* Leave & absence is a Part 2 feature (sample data, no API yet): hidden until it is built. */}

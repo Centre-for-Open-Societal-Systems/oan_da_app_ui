@@ -1,82 +1,61 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 
-// DA self-service profile (backend api/v1/profile_self.py; Postman "OAN DA Services - DA Registry", folder 1).
-// The profile is the DA's record as the DA Registry holds it; a change goes to the Woreda Supervisor as a
-// change request and reaches the registry only after approval.
+// DA profile and profile change requests (backend api/v1/profile_self.py, docs/api-da-screens.md 2.18).
+// The profile is the DA's record as the DA Registry holds it. A change is sent as a change request: one section and
+// one action per request, with the old and new value of each property. It waits as Pending and is approved or
+// rejected from the Approvals inbox (features/workflow); there is no cancel, decide or detail call here.
 
-/** Fields a DA may change (backend services/profile.py EDITABLE); everything else is Fayda-verified and locked. */
-export interface ProfileChanges {
-  mobile?: string;
-  telegram?: string;
-  alternate_mobile?: string;
-  email?: string;
-  language?: string;
-  photo?: string;
-  /** A DA_EDUCATION_LEVEL code, e.g. "DIPLOMA". */
-  education_tier?: string;
-  /** A DA_SPECIALISATION code, e.g. "CROP_PRODUCTION". */
-  specialisation?: string;
+/** The sections of a change request (backend profile_fields.SECTIONS and profile_lists.SECTIONS). */
+export type ProfileSection = "Contact" | "Qualifications" | "Identity" | "Education records" | "Certificates" | "Family members" | "Photo";
+/** The action of a request: "update" for Contact, Qualifications and Identity; "set" is for the Photo only. */
+export type ProfileChangeAction = "add" | "update" | "delete" | "set";
+
+/** One changed property of a request, with the value it had and the value asked for. */
+export interface ProfileChange {
+  property: string;
+  old: unknown;
+  new: unknown;
 }
 
 /**
- * A change request's state. Two approvals in DA Services: a Supervisor of the DA's Woreda (level 1), then an OAN
- * Administrator (level 2), whose approval sends the change to the DA Registry.
+ * The single fields a change request may change, with the section each is sent under (backend profile_fields.FIELDS).
+ * Everything else on the profile is verified by Fayda, set by an assignment, or changed through its own list.
  */
-export const CHANGE_REQUEST_STATUSES = [
-  "Pending Supervisor",
-  "Pending Administrator",
-  "Sent to registry",
-  "Applied",
-  "Registry failed",
-  "Rejected",
-  "Changes requested",
-  "Cancelled",
-  "Closed",
-] as const;
-export type ChangeRequestStatus = (typeof CHANGE_REQUEST_STATUSES)[number];
-/** The states still waiting for an approval. */
-export const PENDING_CHANGE_STATUSES: readonly ChangeRequestStatus[] = ["Pending Supervisor", "Pending Administrator"];
-export const isPendingChange = (status: string | null | undefined) => PENDING_CHANGE_STATUSES.includes(status as ChangeRequestStatus);
-export type ChangeRequestDecision = "Approve" | "Reject" | "Request changes";
+export const PROFILE_EDIT_FIELDS = {
+  mobile: "Contact",
+  telegram: "Contact",
+  email: "Contact",
+  /** A DA_SPECIALISATION code, e.g. "CROP_PRODUCTION". */
+  specialisation: "Qualifications",
+  /** A MARITAL_STATUS code. */
+  marital_status: "Identity",
+} as const satisfies Record<string, ProfileSection>;
+export type ProfileEditField = keyof typeof PROFILE_EDIT_FIELDS;
 
-/** A DA Profile Change Request row (backend services/profile.py FIELDS). `changes` maps a field to its from/to. */
+/** A change request's state: it waits as Pending until it is approved or rejected in the Approvals inbox. */
+export const CHANGE_REQUEST_STATUSES = ["Pending", "Approved", "Rejected", "Cancelled"] as const;
+export type ChangeRequestStatus = (typeof CHANGE_REQUEST_STATUSES)[number];
+/** Still waiting for a decision. A request from before the single Pending state reads "Pending Supervisor" or "Pending Administrator". */
+export const isPendingChange = (status: string | null | undefined) => (status ?? "").startsWith("Pending");
+
+/** A DA Profile Change Request row (backend services/profile.py FIELDS and serialize). */
 export interface ChangeRequest {
-  /** The request id, e.g. "DA-PCR-00012". */
+  /** The request id, e.g. "DA-PCR-2026-0000012". */
   name: string;
-  da_id?: string;
-  /** "Contact" or "Qualifications". */
-  section?: string;
+  /** The portal User of the DA the request is about. */
+  user?: string | null;
+  da_id?: string | null;
+  section?: ProfileSection | string;
+  action?: ProfileChangeAction | string;
   status: ChangeRequestStatus | string;
-  /** The state as the DA is told it, e.g. "Waiting for the Supervisor". */
+  /** The state as the DA is told it, e.g. "Waiting for a decision". */
   status_label?: string | null;
-  /** The DA's name, from the registry. */
-  da_name?: string | null;
-  requested_by?: string;
-  requested_by_name?: string | null;
-  woreda_name?: string | null;
-  /** Level 1 (Woreda Supervisor) and level 2 (OAN Administrator): who, when, note. */
-  l1_by?: string | null;
-  l1_by_name?: string | null;
-  l1_at?: string | null;
-  l1_note?: string | null;
-  l2_by?: string | null;
-  l2_by_name?: string | null;
-  l2_at?: string | null;
-  l2_note?: string | null;
-  /** What the signed-in user may do now (the backend's own rules). */
-  can_decide?: boolean;
-  allowed_decisions?: ChangeRequestDecision[];
-  can_cancel?: boolean;
+  /** Who sent the request (a user id) and their name: the DA, or a Supervisor asking for them. */
+  owner?: string | null;
+  owner_name?: string | null;
   reason?: string | null;
-  /** A coded field carries codes in from/to and their names in from_label/to_label. */
-  changes?: Record<string, { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null } | unknown>;
-  region?: string | null;
-  zone?: string | null;
-  woreda?: string | null;
-  approver?: string | null;
-  decided_at?: string | null;
-  decision_note?: string | null;
+  changes?: ProfileChange[];
   /** "Accepted", "Failed", "Not sent": whether the approved change reached the registry. */
   registry_sync_state?: string | null;
   registry_reference?: string | null;
@@ -175,6 +154,8 @@ export interface MyProfile {
   /** Open here, or applied and still waiting for the registry's own approval. */
   pending_requests: ChangeRequest[];
   validation?: { record_found?: boolean; record_status?: string | null; is_active?: boolean } | null;
+  /** GET /profile/agents/{da_id} only: whether the caller may send a change request for this DA (a Supervisor of the DA's Woreda). */
+  can_request?: boolean;
 }
 
 /** A profile answer with its lists always present. */
@@ -210,83 +191,146 @@ export async function fetchProfileDocument(documentId: string, daId?: string): P
   return (await authRequest<{ data: { da_id?: string; document_id: string; name?: string; url: string } }>(`/da-services/profile/documents/${encodeURIComponent(documentId)}${query}`)).data;
 }
 
+/**
+ * A file name the DA Registry's document store takes: it refuses a name with more than one dot ("Filename must contain
+ * exactly one allowlisted extension"), which a phone or chat app often produces ("Image 2026-12-11 at 5.30.12 PM.jpeg").
+ * The dots before the extension become "_"; a name without an extension is left as it is.
+ */
+export function uploadFileName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? name : `${name.slice(0, dot).replace(/\./g, "_")}${name.slice(dot)}`;
+}
+
+/** The largest photo or certificate the backend takes (profile_lists.MAX_FILE_BYTES). */
+export const PROFILE_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * POST /profile/uploads (multipart `file`): stores a photo or certificate in the DA Registry document store and
+ * answers its `document_id`. The file is not on the DA's record yet: a change request (section Photo or Certificates)
+ * carries the id in `new`, and the record changes once that is approved. A file over 2 MB, of another type, or whose
+ * content does not match its extension is refused with 400.
+ */
+export async function uploadProfileDocument(file: File): Promise<{ document_id: string; file_name: string; url?: string | null }> {
+  const form = new FormData();
+  form.append("file", file, uploadFileName(file.name));
+  return (await authRequest<{ data: { document_id: string; file_name: string; url?: string | null } }>("/da-services/profile/uploads", { method: "POST", body: form })).data;
+}
+
+/** One row of GET /profile/certificates. */
+export interface ProfileCertificateRow {
+  /** The registry document; null while the certificate waits for verification or was rejected. */
+  document_id: string | null;
+  file_name?: string | null;
+  /** The education record the certificate belongs to. */
+  record_id?: string | null;
+  status: "Verified" | "Pending verification" | "Rejected" | string;
+  /** The change request that added it, when DA Services knows it. */
+  change_request?: string | null;
+  title?: string | null;
+  issuer?: string | null;
+  /** ISO dates. */
+  issued_on?: string | null;
+  expires_on?: string | null;
+}
+
+/**
+ * GET /profile/certificates?da_id=: a DA's certificates. The ones on the registry record come first (Verified, with
+ * the details DA Services keeps), then those still waiting for verification or rejected. `da_id` is required.
+ */
+export async function listProfileCertificates(daId: string): Promise<ProfileCertificateRow[]> {
+  return (await authRequest<{ data: ProfileCertificateRow[] | null }>(`/da-services/profile/certificates?${new URLSearchParams({ da_id: daId })}`)).data ?? [];
+}
+
 /** GET /agents/{da_id}: a DA registry card, scope-checked. */
 export async function fetchAgent(daId: string): Promise<Record<string, unknown>> {
   return (await authRequest<{ data: Record<string, unknown> }>(`/da-services/agents/${encodeURIComponent(daId)}`)).data;
 }
 
-const requestPath = (id: string, part = "") => `/da-services/profile/change-requests/${encodeURIComponent(id)}${part}`;
+/** What POST /profile/change-requests takes. */
+export interface ChangeRequestInput {
+  /**
+   * The portal User of the DA the change is for: the signed-in user's own id on My Profile, the DA's `user` when a
+   * Supervisor asks for them. The backend never takes it from the session.
+   */
+  userId: string;
+  section: ProfileSection;
+  action: ProfileChangeAction;
+  changes: ProfileChange[];
+  reason?: string;
+  /** Resent on a retry, so the request is not created twice. */
+  clientOpId: string;
+}
 
 /**
- * POST /profile/change-requests: one section per request (Contact or Qualifications); a locked or unknown field
- * is refused with 400. Resend the same clientOpId on a retry so the request is not created twice. Leave `daId` out
- * for the user's own record; it is only for a Supervisor asking for a DA below them in the DA Hierarchy.
+ * POST /profile/change-requests: one section and one action per request. A field outside the section, an empty or
+ * invalid value is refused with 400 (`details` names the field).
  */
-export async function submitChangeRequest(changes: ProfileChanges, reason: string, clientOpId: string, daId?: string): Promise<ChangeRequest> {
-  const body = { ...(daId ? { da_id: daId } : {}), changes, reason, client_op_id: clientOpId };
+export async function submitChangeRequest({ userId, section, action, changes, reason, clientOpId }: ChangeRequestInput): Promise<ChangeRequest> {
+  const body = { user_id: userId, section, action, changes, ...(reason ? { reason } : {}), client_op_id: clientOpId };
   return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
 }
 
-/** GET /profile/change-requests: `status` takes one state or several. */
-export async function listChangeRequests({ status, daId, limit = 50, start = 0 }: { status?: ChangeRequestStatus | readonly ChangeRequestStatus[]; daId?: string; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
+/**
+ * GET /profile/change-requests: the requests in the caller's scope, newest first, each with its `changes`. `status`
+ * takes one state or several; `userId` keeps the requests about that DA's User; `mine` those the caller sent.
+ */
+export async function listChangeRequests({ status, userId, mine, limit = 50, start = 0 }: { status?: ChangeRequestStatus | readonly ChangeRequestStatus[]; userId?: string; mine?: boolean; limit?: number; start?: number } = {}): Promise<{ items: ChangeRequest[]; total: number }> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   const statuses = typeof status === "string" ? [status] : (status ?? []);
   if (statuses.length) query.set("status", statuses.join(","));
-  if (daId) query.set("da_id", daId);
+  if (userId) query.set("user_id", userId);
+  if (mine) query.set("mine", "1");
   const res = await authRequest<{ data: ChangeRequest[]; meta?: { total?: number } }>(`/da-services/profile/change-requests?${query}`);
   return { items: res.data, total: res.meta?.total ?? res.data.length };
 }
 
-export async function fetchChangeRequest(id: string): Promise<ChangeRequest> {
-  return (await authRequest<{ data: ChangeRequest }>(requestPath(id))).data;
-}
+/** The request's changes; empty for a row that carries none (or the map an older backend sent). */
+const changesOf = (request: ChangeRequest): ProfileChange[] => (Array.isArray(request.changes) ? request.changes : []);
 
-/** POST …/cancel: the DA withdraws a request that is still Pending. */
-export async function cancelChangeRequest(id: string): Promise<ChangeRequest> {
-  return (await authRequest<{ data: ChangeRequest }>(requestPath(id, "/cancel"), { method: "POST" })).data;
-}
+/** The properties a change request touches, for a one-line summary: "mobile, email". */
+export const changedFields = (request: ChangeRequest): string[] => changesOf(request).map((c) => c.property);
 
-/**
- * POST …/decide: level 1 (Supervisor of the DA's Woreda: Approve, Reject, Request changes) or level 2 (OAN
- * Administrator: Approve, Reject), by the request's state. The level-2 approval sends the change to the DA Registry.
- */
-export async function decideChangeRequest(id: string, decision: ChangeRequestDecision, note: string): Promise<ChangeRequest> {
-  return (await authRequest<{ data: ChangeRequest }>(requestPath(id, "/decide"), { method: "POST", body: { decision, note } })).data;
-}
-
-/** The fields a change request touches, for a one-line summary: "mobile, email". */
-export const changedFields = (request: ChangeRequest): string[] => Object.keys(request.changes ?? {});
-
-/** Portal labels for the fields a change request may touch (the keys of ProfileChanges). */
+/** Portal labels for the properties a change request may touch; a list property is named by its part before ":". */
 export const PROFILE_FIELD_LABELS: Record<string, string> = {
   mobile: "Phone number",
   telegram: "Telegram number",
-  alternate_mobile: "Alternate number",
   email: "Email",
-  language: "Language",
-  photo: "Profile photo",
-  education_tier: "Education level",
   specialisation: "Specialisation",
-  home_address: "Home address",
+  marital_status: "Marital status",
+  photo: "Profile photo",
+  record: "Education record",
+  certificates: "Certificate",
+  family: "Family member",
 };
 
+/** "record:new", "certificates:<id>" and "family:new" are named by their list; any other property by its own name. */
 export const profileFieldLabel = (field: string): string =>
   PROFILE_FIELD_LABELS[field] ??
+  PROFILE_FIELD_LABELS[field.split(":")[0]] ??
   field
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
-const asText = (v: unknown): string => (v === null || v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
+/** A value as text: "—" when empty, a list record as "name: Abebe, relationship: SPOUSE". */
+function asText(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "string") return v;
+  if (typeof v !== "object" || Array.isArray(v)) return JSON.stringify(v);
+  const parts = Object.entries(v).filter(([, value]) => value !== null && value !== undefined && value !== "");
+  return parts.length ? parts.map(([key, value]) => `${key.replace(/_/g, " ")}: ${typeof value === "object" ? JSON.stringify(value) : String(value)}`).join(", ") : "—";
+}
 
 /**
- * Each changed field with its current and requested value as text. `changes` maps a field to {from, to}; a coded
- * field also carries from_label/to_label, which are shown over the codes. An older row may hold the bare new value.
+ * Each changed property with its old and requested value as text. `nameOf` names a coded value (a specialisation or
+ * marital status code); without a name the value is shown as sent.
  */
-export function changeRows(request: ChangeRequest): { field: string; label: string; from: string; to: string }[] {
-  return Object.entries(request.changes ?? {}).map(([field, v]) => {
-    const pair = v && typeof v === "object" && ("from" in v || "to" in v) ? (v as { from?: unknown; to?: unknown; from_label?: string | null; to_label?: string | null }) : { to: v };
-    return { field, label: profileFieldLabel(field), from: asText(pair.from_label || pair.from), to: asText(pair.to_label || pair.to) };
-  });
+export function changeRows(request: ChangeRequest, nameOf: (property: string, value: unknown) => string | undefined = () => undefined): { field: string; label: string; from: string; to: string }[] {
+  return changesOf(request).map(({ property, old, new: next }) => ({
+    field: property,
+    label: profileFieldLabel(property),
+    from: nameOf(property, old) || asText(old),
+    to: nameOf(property, next) || asText(next),
+  }));
 }
 
 /** What the profile screen says when a call fails. */
@@ -306,6 +350,33 @@ export function describeProfileError(err: unknown): string {
       return "The DA Registry is unavailable. Try again shortly.";
     default:
       if (err.code === "DA_REGISTRY_NOT_CONFIGURED") return "Your profile could not be loaded right now. Try again later.";
+      if (err.code === "OPEN_REQUEST_EXISTS") return describeOpenRequest(err.message);
       return err.message;
   }
+}
+
+/**
+ * What a form says when sending a change request (or uploading its file) fails. A 403 here is about the request
+ * (the caller may not ask for this change, e.g. a Supervisor outside the DA's Woreda), not about the profile: the
+ * backend's own reason is shown. Everything else reads as describeProfileError.
+ */
+export function describeChangeRequestError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 403) return err.message || "You are not allowed to send this change request.";
+  return describeProfileError(err);
+}
+
+/**
+ * The backend allows one open request per property. Its refusal names the user by their internal id ("User …@iam.internal
+ * already has an open change request for mobile (DA-PCR-2026-0000084: Waiting for a decision). …"): this says the same
+ * with the field's name and the request to finish first.
+ */
+function describeOpenRequest(message: string): string {
+  const found = /open change request for (.+?) \((DA-PCR-[\w-]+)(?:: ([^)]+))?\)/.exec(message);
+  if (!found) return "A request for this is already waiting for a decision. It must be approved or rejected before another can be sent.";
+  const what = [...new Set(found[1].split(",").map((property) => profileFieldLabel(property.trim()).toLowerCase()))].join(", ");
+  // An approved request stays open until the DA Registry applies it, so it also blocks a new one.
+  if (/^approved/i.test(found[3] ?? "")) {
+    return `The request for the ${what} (${found[2]}) is approved and waits to be applied in the DA Registry. Another one cannot be sent until then.`;
+  }
+  return `A request for the ${what} (${found[2]}) is already waiting for a decision. It must be approved or rejected before another can be sent.`;
 }

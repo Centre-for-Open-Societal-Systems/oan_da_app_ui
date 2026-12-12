@@ -40,5 +40,5 @@ export function AgentProfileLoader({ daId }: { daId: string }) {
     );
   }
 
-  return <AgentProfile agent={nameAgent(state.agent)} />;
+  return <AgentProfile agent={nameAgent(state.agent)} specialisationCode={state.agent.specialisation} />;
 }

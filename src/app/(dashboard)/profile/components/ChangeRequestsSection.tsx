@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
-import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, fetchChangeRequest, listChangeRequests, profileFieldLabel, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
+import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS: { value: "" | ChangeRequestStatus; label: string }[] = [
@@ -16,15 +15,10 @@ const STATUS_OPTIONS: { value: "" | ChangeRequestStatus; label: string }[] = [
 ];
 
 const STATUS_TONE: Record<string, PillTone> = {
-  "Pending Supervisor": "amber",
-  "Pending Administrator": "amber",
-  "Sent to registry": "blue",
-  Applied: "green",
-  "Registry failed": "red",
-  "Changes requested": "amber",
+  Pending: "amber",
+  Approved: "green",
   Rejected: "red",
   Cancelled: "slate",
-  Closed: "slate",
 };
 const REGISTRY_TONE: Record<string, PillTone> = { Pending: "amber", Approved: "green", Rejected: "red" };
 
@@ -39,15 +33,12 @@ const formatDateTime = (iso: string | null | undefined) => {
 const text = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
 
 type Loaded = { items: ChangeRequest[]; total: number; error: string | null };
-type Detail = { request?: ChangeRequest; error?: string };
 
 interface Props {
-  /** Bumped by the page after a submit or cancel so the list reloads. */
+  /** Bumped by the page after a submit so the list reloads. */
   refreshKey: number;
-  /** The signed-in user's own DA-ID: the list is scope-wide for a Supervisor or Executive, so it is narrowed to it. */
-  daId?: string;
-  cancelling: string | null;
-  onCancel: (request: ChangeRequest) => void;
+  /** The signed-in user's own User id: the list is scope-wide for a Supervisor or Executive, so it is narrowed to it. */
+  userId?: string;
 }
 
 const sectionIcon = (section?: string) => {
@@ -66,37 +57,27 @@ const sectionIcon = (section?: string) => {
   );
 };
 
-// The DA's own change requests (GET /profile/change-requests, filtered by status) and, on expand, the full row
-// (GET /profile/change-requests/{id}) with each field's from → to, the supervisor's decision and the registry's
-// own outcome. A Pending request can still be cancelled from here.
-export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }: Props) {
+// The user's own change requests (GET /profile/change-requests?user_id=, filtered by status). A row carries its
+// changes, so expanding one shows each property's old → new value, the decision so far and the registry's outcome
+// without another call. Requests are approved or rejected in the Approvals inbox, not here.
+export function ChangeRequestsSection({ refreshKey, userId }: Props) {
   const [status, setStatus] = useState<"" | ChangeRequestStatus>("");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, Detail>>({});
+  // A specialisation or marital status is sent as its code; the table shows its name.
+  const nameOf = useChangeValueNames();
 
   useEffect(() => {
     let cancelled = false;
-    listChangeRequests({ status: status || undefined, daId })
+    listChangeRequests({ status: status || undefined, userId })
       .then((r) => !cancelled && setLoaded({ ...r, error: null }))
       .catch((err: unknown) => !cancelled && setLoaded({ items: [], total: 0, error: describeProfileError(err) }));
     return () => {
       cancelled = true;
     };
-  }, [status, refreshKey, daId]);
+  }, [status, refreshKey, userId]);
 
-  const toggle = (request: ChangeRequest) => {
-    if (expanded === request.name) {
-      setExpanded(null);
-      return;
-    }
-    setExpanded(request.name);
-    // Always re-read: the registry's decision on an applied change is refreshed on this call.
-    setDetails((d) => ({ ...d, [request.name]: {} }));
-    fetchChangeRequest(request.name)
-      .then((full) => setDetails((d) => ({ ...d, [request.name]: { request: full } })))
-      .catch((err: unknown) => setDetails((d) => ({ ...d, [request.name]: { error: describeProfileError(err) } })));
-  };
+  const toggle = (request: ChangeRequest) => setExpanded(expanded === request.name ? null : request.name);
 
   return (
     <Card className="overflow-hidden p-0 shadow-card">
@@ -111,7 +92,7 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
             )}
           </div>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
-            Each edit you submit goes to your Woreda supervisor, then to the DA Registry
+            Each edit you submit waits for approval before your profile changes
           </p>
         </div>
         <Dropdown value={status} onChange={(v) => setStatus(v as "" | ChangeRequestStatus)} options={STATUS_OPTIONS} className="w-full sm:w-52 [&>button]:h-10" />
@@ -124,13 +105,11 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
       ) : loaded.error ? (
         <EmptyState tone="error" title="Could not load your change requests" hint={loaded.error} />
       ) : loaded.items.length === 0 ? (
-        <EmptyState title="No change requests" hint={status ? `You have no ${status.toLowerCase()} requests.` : "Use “Edit profile” to request a change to your contact details or qualifications."} />
+        <EmptyState title="No change requests" hint={status ? `You have no ${status.toLowerCase()} requests.` : "Use “Edit profile” to request a change to your contact details, specialisation or marital status."} />
       ) : (
         <ul className="divide-y divide-line">
           {loaded.items.map((r) => {
             const open = expanded === r.name;
-            const detail = details[r.name];
-            const full = detail?.request ?? r;
             return (
               <li key={r.name} className={cn("transition-colors", open && "bg-brand-tint/20")}>
                 <button
@@ -175,13 +154,6 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
 
                 {open && (
                   <div className="border-t border-line bg-surface/30 p-4 sm:p-5 sm:px-6">
-                    {!detail?.request && !detail?.error && (
-                      <p className="flex items-center gap-2 py-4 text-[13px] text-ink-soft">
-                        <Spinner className="h-4 w-4 text-brand-green" /> Loading request details…
-                      </p>
-                    )}
-                    {detail?.error && <p className="py-2 text-[13px] text-danger">{detail.error}</p>}
-                    {detail?.request && (
                       <div className="flex flex-col gap-4 animate-fade-in">
                         {/* Table container */}
                         <div className="overflow-hidden rounded-xl border border-line bg-white shadow-2xs">
@@ -196,7 +168,7 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-line text-[13.5px]">
-                                {changeRows(full).map((c, idx) => (
+                                {changeRows(r, nameOf).map((c, idx) => (
                                   <tr key={c.field} className="transition-colors hover:bg-surface/30">
                                     <td className="w-16 px-4 py-3.5 text-center font-mono text-[13px] text-muted">
                                       {idx + 1}
@@ -233,29 +205,27 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                           {/* Submission Reason */}
                           <div className="flex h-full flex-col justify-between gap-1.5 rounded-xl border border-line bg-white p-3.5 shadow-2xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Submission Reason</span>
-                            <span className="text-[13px] font-medium text-ink break-words">{text(full.reason)}</span>
+                            <span className="text-[13px] font-medium text-ink break-words">{text(r.reason)}</span>
                           </div>
 
-                          {/* Supervisor Decision */}
+                          {/* Decision: the request's state; a decided one was last changed when it was decided. */}
                           <div className="flex h-full flex-col justify-between gap-1.5 rounded-xl border border-line bg-white p-3.5 shadow-2xs">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Supervisor Review</span>
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Decision</span>
                             <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
-                              {!isPendingChange(full.status) && full.decided_at ? (
+                              {isPendingChange(r.status) ? (
                                 <>
-                                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                                  <span className="truncate" title={String(full.l2_by || full.l1_by || full.approver)}>
-                                    {String(full.status_label || full.status)} by {(full.l2_by_name || full.l1_by_name || text(full.approver)).replace(/@iam\.internal$/, "")}
-                                  </span>
+                                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                                  <span className="text-amber-800">{r.status_label || "Waiting for a decision"}</span>
                                 </>
                               ) : (
                                 <>
-                                  <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                                  <span className="text-amber-800">{full.status_label || "Waiting for supervisor review"}</span>
+                                  <span className={cn("h-2 w-2 rounded-full shrink-0", r.status === "Approved" ? "bg-emerald-500" : "bg-slate-400")} />
+                                  <span className="truncate">{String(r.status_label || r.status)}</span>
                                 </>
                               )}
                             </div>
-                            {full.decided_at && (
-                              <span className="text-[11.5px] text-muted">{formatDateTime(full.decided_at)}</span>
+                            {!isPendingChange(r.status) && r.modified && (
+                              <span className="text-[11.5px] text-muted">{formatDateTime(r.modified)}</span>
                             )}
                           </div>
 
@@ -263,13 +233,13 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                           <div className="flex h-full flex-col justify-between gap-1.5 rounded-xl border border-line bg-white p-3.5 shadow-2xs sm:col-span-2 lg:col-span-1">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">DA Registry Status</span>
                             <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
-                              {full.registry_sync_state ? (
+                              {r.registry_sync_state ? (
                                 <>
-                                  <span className={cn("h-2 w-2 rounded-full shrink-0", full.registry_sync_state === "Accepted" ? "bg-emerald-500" : "bg-blue-500")} />
-                                  <span>{full.registry_sync_state}</span>
-                                  {full.registry_reference && (
-                                    <span className="font-mono text-xs text-muted" title={full.registry_reference}>
-                                      ({full.registry_reference.length > 12 ? `${full.registry_reference.slice(0, 8)}…` : full.registry_reference})
+                                  <span className={cn("h-2 w-2 rounded-full shrink-0", r.registry_sync_state === "Accepted" ? "bg-emerald-500" : "bg-blue-500")} />
+                                  <span>{r.registry_sync_state}</span>
+                                  {r.registry_reference && (
+                                    <span className="font-mono text-xs text-muted" title={r.registry_reference}>
+                                      ({r.registry_reference.length > 12 ? `${r.registry_reference.slice(0, 8)}…` : r.registry_reference})
                                     </span>
                                   )}
                                 </>
@@ -280,45 +250,20 @@ export function ChangeRequestsSection({ refreshKey, daId, cancelling, onCancel }
                                 </>
                               )}
                             </div>
-                            {full.applied_at && (
-                              <span className="text-[11.5px] text-muted">{formatDateTime(full.applied_at)}</span>
+                            {r.applied_at && (
+                              <span className="text-[11.5px] text-muted">{formatDateTime(r.applied_at)}</span>
                             )}
                           </div>
 
-                          {/* Supervisor Note if present */}
-                          {full.decision_note && (
-                            <div className="flex flex-col gap-1 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:col-span-2 lg:col-span-3">
-                              <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">Supervisor Note</span>
-                              <p className="text-[13px] text-amber-950 leading-relaxed">{full.decision_note}</p>
-                            </div>
-                          )}
-
                           {/* Registry Error if present */}
-                          {full.registry_error && (
+                          {r.registry_error && (
                             <div className="flex flex-col gap-1 rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 sm:col-span-2 lg:col-span-3">
                               <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-800">Registry Sync Error</span>
-                              <p className="text-[13px] text-rose-950 font-mono">{String(full.registry_error)}</p>
+                              <p className="text-[13px] text-rose-950 font-mono">{String(r.registry_error)}</p>
                             </div>
                           )}
                         </div>
-
-                        {/* Cancel while it waits for an approval (the backend's can_cancel: only the sender) */}
-                        {(full.can_cancel ?? isPendingChange(full.status)) && (
-                          <div className="flex justify-end pt-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="w-full sm:w-fit border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
-                              disabled={cancelling === full.name}
-                              onClick={() => onCancel(full)}
-                            >
-                              {cancelling === full.name ? "Cancelling…" : "Cancel this request"}
-                            </Button>
-                          </div>
-                        )}
                       </div>
-                    )}
                   </div>
                 )}
               </li>

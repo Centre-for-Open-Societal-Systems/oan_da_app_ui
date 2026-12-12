@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
-import { cancelChangeRequest, decideChangeRequest, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, listChangeRequests, submitChangeRequest } from "./api";
+import { changedFields, changeRows, describeChangeRequestError, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, submitChangeRequest, uploadFileName, uploadProfileDocument } from "./api";
 import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -75,32 +75,114 @@ describe("my profile", () => {
 });
 
 describe("profile change requests", () => {
-  it("submits changes with the reason and client_op_id", async () => {
-    fetchMock.mockResolvedValueOnce(json(201, { data: { request_id: "CR-1", status: "Pending" } }));
+  it("submits one section and action with the DA's user_id, the old and new values, the reason and client_op_id", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-1", status: "Pending" } }));
 
-    await submitChangeRequest({ mobile: "+251911000111" }, "New SIM card", "op-1", "DA-1");
+    const changes = [{ property: "mobile", old: "0921562251", new: "+251911000111" }];
+    await submitChangeRequest({ userId: "da1@iam.internal", section: "Contact", action: "update", changes, reason: "New SIM card", clientOpId: "op-1" });
 
     expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests", method: "POST" });
-    expect(sentBody(0)).toEqual({ da_id: "DA-1", changes: { mobile: "+251911000111" }, reason: "New SIM card", client_op_id: "op-1" });
+    expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", section: "Contact", action: "update", changes, reason: "New SIM card", client_op_id: "op-1" });
   });
 
-  it("lists by status and reads meta.total", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: [{ request_id: "CR-1" }], meta: { total: 4 } }));
+  it("leaves an empty reason out", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-2" } }));
 
-    await expect(listChangeRequests({ status: ["Pending Supervisor", "Pending Administrator"] })).resolves.toEqual({ items: [{ request_id: "CR-1" }], total: 4 });
+    await submitChangeRequest({ userId: "u", section: "Identity", action: "update", changes: [{ property: "marital_status", old: null, new: "MARRIED" }], clientOpId: "op-2" });
 
-    expect(new URL(call(0).url, "http://x").searchParams.get("status")).toBe("Pending Supervisor,Pending Administrator");
+    expect(sentBody(0)).not.toHaveProperty("reason");
   });
 
-  it("cancels and decides on the request path", async () => {
-    fetchMock.mockImplementation(async () => json(200, { data: { request_id: "CR-1" } }));
+  it("uploads a photo as multipart `file` and answers its document_id for the Photo request", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { document_id: "doc-7", file_name: "me.png", url: null } }));
 
-    await cancelChangeRequest("CR-1");
-    await decideChangeRequest("CR-1", "Request changes", "Add the SIM receipt");
+    const file = new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" });
+    await expect(uploadProfileDocument(file)).resolves.toMatchObject({ document_id: "doc-7", file_name: "me.png" });
 
-    expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/cancel", method: "POST" });
-    expect(call(1)).toEqual({ url: "/v1/da-services/profile/change-requests/CR-1/decide", method: "POST" });
-    expect(sentBody(1)).toEqual({ decision: "Request changes", note: "Add the SIM receipt" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/uploads", method: "POST" });
+    const body = fetchMock.mock.calls[0][1]!.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body.get("file") as File).name).toBe("me.png");
+  });
+
+  it("uploads a file whose name has several dots under a name with one extension", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { document_id: "doc-8", file_name: "x.jpeg" } }));
+
+    await uploadProfileDocument(new File([new Uint8Array([1])], "WhatsApp Image 2026-12-11 at 5.30.12 PM.jpeg", { type: "image/jpeg" }));
+
+    expect(((fetchMock.mock.calls[0][1]!.body as FormData).get("file") as File).name).toBe("WhatsApp Image 2026-12-11 at 5_30_12 PM.jpeg");
+    expect(uploadFileName("diploma.pdf")).toBe("diploma.pdf");
+    expect(uploadFileName("scan.final.v2.PNG")).toBe("scan_final_v2.PNG");
+    expect(uploadFileName("noextension")).toBe("noextension");
+  });
+
+  it("shows the backend's reason when a request is not allowed, not the profile's own 403 text", async () => {
+    fetchMock.mockImplementation(async () => json(403, { status: "error", code: "PERMISSION_DENIED", message: "You are not a Supervisor of this DA's Woreda." }));
+    const refused = await submitChangeRequest({ userId: "da@x", section: "Contact", action: "update", changes: [{ property: "mobile", old: null, new: "0911000000" }], clientOpId: "op" }).catch((e: unknown) => e);
+
+    expect(describeChangeRequestError(refused)).toBe("You are not a Supervisor of this DA's Woreda.");
+    expect(describeProfileError(refused)).toBe("Your account is not bound to a DA-ID, so there is no registry profile to show.");
+  });
+
+  it("says which request is still open when the backend refuses a second one for the same property", async () => {
+    const refusal = (message: string) => json(400, { status: "error", code: "OPEN_REQUEST_EXISTS", message });
+    fetchMock.mockResolvedValueOnce(refusal("User 6449e68cfb7ffebca1a9dfcce37fa681@iam.internal already has an open change request for photo (DA-PCR-2026-0000094: Waiting for a decision). It must be finished first."));
+    fetchMock.mockResolvedValueOnce(refusal("User u@iam.internal already has an open change request for family:new (DA-PCR-2026-0000101: Waiting for a decision). It must be finished first."));
+    const send = () => submitChangeRequest({ userId: "u", section: "Photo", action: "delete", changes: [{ property: "photo", old: null, new: null }], clientOpId: "op" }).catch((e: unknown) => e);
+
+    expect(describeProfileError(await send())).toBe("A request for the profile photo (DA-PCR-2026-0000094) is already waiting for a decision. It must be approved or rejected before another can be sent.");
+    expect(describeProfileError(await send())).toContain("A request for the family member (DA-PCR-2026-0000101)");
+  });
+
+  it("says an approved request still blocks a new one until the registry applies it", async () => {
+    fetchMock.mockResolvedValueOnce(json(400, { status: "error", code: "OPEN_REQUEST_EXISTS", message: "User u@iam.internal already has an open change request for mobile (DA-PCR-2026-0000089: Approved). It must be finished first." }));
+    const refused = await submitChangeRequest({ userId: "u", section: "Contact", action: "update", changes: [{ property: "mobile", old: null, new: "0911000000" }], clientOpId: "op" }).catch((e: unknown) => e);
+
+    expect(describeProfileError(refused)).toBe("The request for the phone number (DA-PCR-2026-0000089) is approved and waits to be applied in the DA Registry. Another one cannot be sent until then.");
+  });
+
+  it("lists by status, the DA's user and the caller's own, and reads meta.total", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: [{ name: "DA-PCR-1" }], meta: { total: 4 } }));
+
+    await expect(listChangeRequests({ status: ["Pending", "Approved"], userId: "da1@iam.internal", mine: true })).resolves.toEqual({ items: [{ name: "DA-PCR-1" }], total: 4 });
+
+    const query = new URL(call(0).url, "http://x").searchParams;
+    expect(Object.fromEntries(query)).toEqual({ limit: "50", start: "0", status: "Pending,Approved", user_id: "da1@iam.internal", mine: "1" });
+  });
+});
+
+describe("a change request's rows", () => {
+  const request = {
+    name: "DA-PCR-1",
+    status: "Pending",
+    changes: [
+      { property: "mobile", old: "0921562251", new: "0911000000" },
+      { property: "specialisation", old: null, new: "LIVESTOCK" },
+    ],
+  };
+
+  it("names the properties and shows old and new, with a coded value named when a name is given", () => {
+    expect(changedFields(request)).toEqual(["mobile", "specialisation"]);
+    expect(changeRows(request, (property, value) => (property === "specialisation" && value === "LIVESTOCK" ? "Livestock" : undefined))).toEqual([
+      { field: "mobile", label: "Phone number", from: "0921562251", to: "0911000000" },
+      { field: "specialisation", label: "Specialisation", from: "—", to: "Livestock" },
+    ]);
+  });
+
+  it("names a list property by its list and writes a record as its fields", () => {
+    expect(profileFieldLabel("family:new")).toBe("Family member");
+    expect(profileFieldLabel("certificates:q-1")).toBe("Certificate");
+    const added = { name: "DA-PCR-2", status: "Pending", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE", date_of_birth: null } }] };
+    expect(changeRows(added)).toEqual([{ field: "family:new", label: "Family member", from: "—", to: "name: Sara, relationship: SPOUSE" }]);
+  });
+
+  it("has no rows for a request without a changes list", () => {
+    expect(changeRows({ name: "X", status: "Pending" })).toEqual([]);
+    expect(changeRows({ name: "X", status: "Pending", changes: { mobile: { from: "a", to: "b" } } as never })).toEqual([]);
+  });
+
+  it("reads Pending, and the Pending states of older requests, as waiting", () => {
+    expect(["Pending", "Pending Supervisor", "Approved", "Rejected", null].map(isPendingChange)).toEqual([true, true, false, false, false]);
   });
 });
 

@@ -1,60 +1,29 @@
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
 import { formatAssignmentDate } from "@/features/assignments";
-import { changeRows, type ChangeRequest, type ChangeRequestDecision } from "@/features/profile";
-import type { WorkflowAction, WorkflowDocumentDetail } from "@/features/workflow";
+import { changeRows, isPendingChange, type ChangeRequest } from "@/features/profile";
+import { PROFILE_CHANGE_DOCTYPE, type WorkflowAction, type WorkflowDocumentDetail } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 
-export type Decision = "approve" | "changes" | "reject";
+/** What the queue can do with a request: the workflow's Approve and Reject. */
+export type Decision = "approve" | "reject";
 
-export type Outcome = { tone: "success" | "warning" | "info"; text: string };
+export type Outcome = { tone: "success" | "info"; text: string };
 
-/** Minimum reviewer note length for Reject / Request changes (the backend refuses shorter notes). */
+/** Minimum length of the reason for a Reject. */
 export const MIN_NOTE = 5;
 
-/** What POST /profile/change-requests/{id}/decide expects for each button. */
-export const DECISION_API: Record<Decision, ChangeRequestDecision> = {
-  approve: "Approve",
-  changes: "Request changes",
-  reject: "Reject",
-};
-
 /**
- * Backend request status → the queue's status chip. A request waiting at a level is "Awaiting verification" only for
- * the person who may decide it there (can_decide); for others it reads who it is waiting for. Sent to registry,
- * Applied and Registry failed were all approved here (the audit trail tells the registry's part).
+ * Backend request status → the queue's status chip. A Pending request is "Awaiting verification" only for the person
+ * whose inbox it is in (`actionable`: it has an Open Workflow Action for them); for others it reads "Pending".
  */
-function statusChip(r: ChangeRequest): ApprovalRequestStatus {
-  switch (r.status) {
-    case "Pending Supervisor":
-      return r.can_decide ? "Awaiting verification" : "With Supervisor";
-    case "Pending Administrator":
-      return r.can_decide ? "Awaiting verification" : "With Administrator";
-    case "Sent to registry":
-    case "Applied":
-    case "Registry failed":
-      return "Approved";
-    case "Rejected":
-      return "Rejected";
-    case "Changes requested":
-      return "Changes requested";
-    default:
-      return "Cancelled";
-  }
+function statusChip(r: ChangeRequest, actionable: boolean): ApprovalRequestStatus {
+  if (isPendingChange(r.status)) return actionable ? "Awaiting verification" : "Pending";
+  if (r.status === "Approved" || r.status === "Rejected" || r.status === "Cancelled") return r.status;
+  return "Decided";
 }
-
-/** How a level ended, from the request's state after it. */
-const levelOutcome = (r: ChangeRequest, level: 1 | 2): string => {
-  const decidedLater = level === 1 && !!r.l2_at;
-  if (decidedLater || r.status === "Pending Administrator" || r.status === "Sent to registry" || r.status === "Applied" || r.status === "Registry failed") return "Approved";
-  return String(r.status);
-};
 
 /** Only requests still awaiting verification can be selected or decided. */
 export const isOpen = (r: ApprovalRequest) => r.status === "Awaiting verification";
-
-/** Whether the review dialog may offer "Request changes" for every one of these requests. */
-export const allowsChanges = (requests: ApprovalRequest[]) =>
-  requests.length > 0 && requests.every((r) => r.source !== "workflow" && (!r.allowedDecisions || r.allowedDecisions.includes("Request changes")));
 
 export const formatDateTime = (iso: string | null | undefined): string => {
   if (!iso) return "—";
@@ -70,16 +39,25 @@ const initialsOf = (name: string) =>
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("") || "DA";
 
+/** What toApprovalRequest needs beside the request itself. */
+export interface ProfileApprovalContext {
+  /** The request has an Open Workflow Action in the signed-in user's inbox: they may approve or reject it now. */
+  actionable?: boolean;
+  /** DA-ID → the registry's full name (filled in lazily for the selected request); the DA-ID until it is known. */
+  agentNames?: Record<string, string>;
+  /** Names a coded value of a change (a specialisation or marital status code), see useChangeValueNames. */
+  nameOf?: (property: string, value: unknown) => string | undefined;
+}
+
 /**
- * A DA Profile Change Request (GET /profile/change-requests) in the shape the queue and detail panel render.
- * `areaNames` maps area-master codes to names; `agentNames` maps a DA-ID to the registry's full name (filled in
- * lazily for the selected request). Both fall back to the code / DA-ID until they are known.
+ * A DA Profile Change Request (GET /profile/change-requests) in the shape the queue and detail panel render. It is
+ * approved or rejected through the Workflow APIs, like a Kebele assignment; its audit trail is the workflow history
+ * once that is read (historyTrail), and the short trail built here until then.
  */
-export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, string> = {}, agentNames: Record<string, string> = {}): ApprovalRequest {
-  const rows = changeRows(r);
-  const woredaName = r.woreda_name || (r.woreda ? (areaNames[r.woreda] ?? r.woreda) : "—");
-  const name = r.da_name || (r.da_id && agentNames[r.da_id]) || r.da_id || r.requested_by || "—";
-  const status = statusChip(r);
+export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentNames = {}, nameOf }: ProfileApprovalContext = {}): ApprovalRequest {
+  const rows = changeRows(r, nameOf);
+  const name = (r.da_id && agentNames[r.da_id]) || r.da_id || "—";
+  const status = statusChip(r, actionable);
   const title = rows.length === 1 ? `${rows[0].label} → ${rows[0].to}` : `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`;
 
   const data: ApprovalRequest["data"] =
@@ -93,15 +71,13 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
           { label: `${c.label} (current)`, value: c.from },
           { label: `${c.label} (requested)`, value: c.to },
         ]);
+  // The action is told only when it is not a plain update: an added or removed family member, record or certificate.
+  if (r.action && r.action !== "update") data.push({ label: "Change", value: String(r.action) });
   data.push({ label: "Section", value: r.section ?? "—" }, { label: "DA-ID", value: r.da_id ?? "—" }, { label: "Reason", value: r.reason ?? "—" });
 
-  const by = r.requested_by_name || r.requested_by || name;
-  const trail: ApprovalTrailStep[] = [{ label: "Submitted", detail: `by ${by}`, at: formatDateTime(r.creation) }];
-  const note = (text: string | null | undefined) => (text ? ` · ${text}` : "");
-  if (r.l1_at) trail.push({ label: `Supervisor: ${levelOutcome(r, 1)}`, detail: `by ${r.l1_by_name || r.l1_by || "the Woreda supervisor"}${note(r.l1_note)}`, at: formatDateTime(r.l1_at) });
-  if (r.l2_at) trail.push({ label: `Administrator: ${levelOutcome(r, 2)}`, detail: `by ${r.l2_by_name || r.l2_by || "the OAN Administrator"}${note(r.l2_note)}`, at: formatDateTime(r.l2_at) });
-  // A request from before the two levels carries one decision only.
-  if (!r.l1_at && !r.l2_at && r.decided_at) trail.push({ label: String(r.status === "Applied" ? "Approved" : r.status), detail: `by ${r.approver ?? "supervisor"}${note(r.decision_note)}`, at: formatDateTime(r.decided_at) });
+  // Sent by the DA, or by a Supervisor asking for them (owner_name).
+  const trail: ApprovalTrailStep[] = [{ label: "Submitted", detail: `by ${r.owner_name || name}`, at: formatDateTime(r.creation) }];
+  if (!isPendingChange(r.status)) trail.push({ label: status, detail: String(r.status_label || r.status), at: formatDateTime(r.modified) });
   if (r.registry_sync_state && r.registry_sync_state !== "Not sent") {
     trail.push({
       label: r.registry_sync_state === "Accepted" ? "Sent to the DA Registry" : `DA Registry: ${r.registry_sync_state}`,
@@ -111,25 +87,24 @@ export function toApprovalRequest(r: ChangeRequest, areaNames: Record<string, st
     });
   }
   if (r.registry_approval) trail.push({ label: `Registry ${String(r.registry_approval).toLowerCase()}`, detail: "The DA Registry's own decision on the applied change", at: r.registry_approval === "Pending" ? "Current" : formatDateTime(r.modified), registry: true });
-  if (r.status === "Pending Supervisor") trail.push({ label: "Waiting for the Supervisor", detail: `Woreda supervisor · ${woredaName}`, at: "Current", current: true });
-  else if (r.status === "Pending Administrator") trail.push({ label: "Waiting for the Administrator", detail: "OAN Administrator (second approval)", at: "Current", current: true });
+  if (isPendingChange(r.status)) trail.push({ label: actionable ? "Waiting for your decision" : "Waiting for a decision", detail: String(r.status_label || r.status), at: "Current", current: true });
   else trail[trail.length - 1].current = true;
 
   return {
     id: r.name,
     kind: "Profile change",
     title,
-    place: woredaName,
+    // A change request row does not carry the DA's area: the queue row shows its section.
+    place: r.section ?? "Profile",
     kebele: "",
-    woreda: `${woredaName} woreda`,
-    woredaCode: r.woreda ?? undefined,
-    daId: r.da_id,
+    woreda: "",
+    daId: r.da_id ?? undefined,
     submittedAt: formatDateTime(r.creation),
     submittedBy: { name, agentId: r.da_id ?? "—", initials: initialsOf(name) },
     status,
     data,
     trail,
-    ...(r.allowed_decisions ? { allowedDecisions: r.allowed_decisions } : {}),
+    doctype: PROFILE_CHANGE_DOCTYPE,
   };
 }
 
@@ -190,7 +165,6 @@ export function toAssignmentApproval(action: WorkflowAction, doc: Record<string,
           { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
           { label: status === "Approved" ? "Approved" : "Decided", detail: decidedBy, at: formatDateTime(action.modified), current: true },
         ],
-    source: "workflow",
     doctype: action.reference_doctype,
   };
 }
@@ -217,33 +191,12 @@ export function historyTrail(request: ApprovalRequest, detail: WorkflowDocumentD
   return steps;
 }
 
-/**
- * What an approval achieved. A first (Supervisor) approval passes the request on to an OAN Administrator; a second one
- * sends it to the DA Registry, and a registry failure comes back on the request (Registry failed), not as a failed call.
- */
-export interface ApprovalResult {
-  /** Approved at level 1: now waiting for an OAN Administrator. */
-  forwarded: number;
-  sent: number;
-  failed: { id: string; error: string }[];
-}
-
-export function approvalResult(approved: ChangeRequest[]): ApprovalResult {
-  const forwarded = approved.filter((r) => r.status === "Pending Administrator").length;
-  const failed = approved.filter((r) => r.status === "Registry failed");
-  return {
-    forwarded,
-    sent: approved.length - forwarded - failed.length,
-    failed: failed.map((r) => ({ id: r.name, error: String(r.registry_error ?? "The DA Registry did not apply the change.") })),
-  };
-}
-
-/** Banner shown after a request-changes / reject decision. */
-export function outcomeFor(decision: "changes" | "reject", ids: string[]): Outcome {
-  const count = ids.length === 1 ? "1 request" : `${ids.length} requests`;
-  return decision === "changes"
-    ? { tone: "warning", text: `Changes requested — ${count} sent back to the agent with your note.` }
-    : { tone: "info", text: `${count} rejected. The record and its audit trail are retained.` };
+/** Banner shown after a decision on `count` requests (profile changes, Kebele assignments, or both). */
+export function outcomeFor(decision: Decision, count: number): Outcome {
+  const requests = count === 1 ? "1 request" : `${count} requests`;
+  return decision === "approve"
+    ? { tone: "success", text: `${requests} approved.` }
+    : { tone: "info", text: `${requests} rejected. The reason is kept on ${count === 1 ? "it" : "each"} as a remark.` };
 }
 
 /** What the queue says when a decision is refused: the backend names the rule (outside your Woreda, own request, already decided). */
