@@ -176,6 +176,19 @@ describe("grievances api", () => {
     expect(form.has("farmer_id")).toBe(false);
     expect((form.getAll("files")[0] as File).name).toBe("note.mp3");
   });
+
+  it("reads the status PIN of a sensitive grievance only", async () => {
+    const body = { subject: "Staff conduct" } as SubmitGrievanceRequest;
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-0010-0", is_sensitive: true, status_pin: 230475 } }, 201));
+    await expect(submitGrievance(body)).resolves.toMatchObject({ is_sensitive: true, status_pin: "230475" });
+
+    // Not sensitive: no PIN, even when the answer carries one.
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-0011-0", is_sensitive: false, status_pin: "111111" } }, 201));
+    await expect(submitGrievance(body)).resolves.toMatchObject({ is_sensitive: false, status_pin: null });
+
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-0012-0" } }, 201));
+    await expect(submitGrievance(body)).resolves.toMatchObject({ is_sensitive: false, status_pin: null });
+  });
 });
 
 describe("mapping", () => {

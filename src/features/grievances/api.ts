@@ -345,6 +345,23 @@ export interface SubmitGrievanceResult {
   sync_state: "synced" | "pending";
   queue_ref?: string;
   message?: string | null;
+  /**
+   * True when the Grievance Service filed the grievance as a sensitive one (its category is sensitive, e.g. staff
+   * conduct): it is then opened only through the link the service sends the submitter, with the status PIN.
+   */
+  is_sensitive: boolean;
+  /** The status PIN of a sensitive grievance, as the service sent it; null for any other grievance. */
+  status_pin: string | null;
+}
+
+/** The service's flag as a boolean: true, 1, "1" or "true". */
+const isTrue = (v: unknown) => v === true || v === 1 || v === "1" || (typeof v === "string" && v.trim().toLowerCase() === "true");
+
+/** The `status_pin` of a create answer, sent as text or as digits. */
+function statusPinOf(data: Raw): string | null {
+  const v = data.status_pin;
+  if (typeof v === "string" && v.trim()) return v.trim();
+  return typeof v === "number" && Number.isFinite(v) ? String(v) : null;
 }
 
 /** Sent as the description when the submitter recorded a voice note instead of typing one. */
@@ -379,12 +396,17 @@ export async function submitGrievance(body: SubmitGrievanceRequest, files: reado
     payload = form;
   }
   const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body: payload })).data || {};
+  // DA Services answers with the Grievance Service's own create payload: a sensitive grievance carries is_sensitive
+  // and its status PIN. The PIN is read only for a sensitive one.
+  const sensitive = isTrue(rawObj(data).is_sensitive);
   return {
     ticket_id: data.ticket_id ?? data.ticket_number ?? null,
     ticket_number: data.ticket_number ?? data.ticket_id ?? null,
     sync_state: data.sync_state ?? "synced",
     queue_ref: data.queue_ref,
     message: data.message ?? null,
+    is_sensitive: sensitive,
+    status_pin: sensitive ? statusPinOf(rawObj(data)) : null,
   };
 }
 
