@@ -8,5 +8,6 @@ export * from "./rememberLogin";
 export * from "./passwordReset";
 export * from "./keycloak";
 export * from "./me";
+export * from "./usePortalUser";
 export * from "./components/ProfileSync";
 export * from "./components/SessionExpiredDialog";

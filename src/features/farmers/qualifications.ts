@@ -1,4 +1,4 @@
-export type CertificateStatus = "verified" | "pending";
+export type CertificateStatus = "verified" | "pending" | "rejected";
 
 export interface Certificate {
   id: string;
@@ -13,6 +13,7 @@ export interface Certificate {
 export const CERTIFICATE_BADGE: Record<CertificateStatus, { label: string; className: string }> = {
   verified: { label: "Verified", className: "border border-emerald-300 bg-emerald-50 text-emerald-700" },
   pending: { label: "Pending verification", className: "border border-amber-300 bg-amber-50 text-amber-800" },
+  rejected: { label: "Rejected", className: "border border-rose-300 bg-rose-50 text-rose-700" },
 };
 
 // Shared by the registration wizard (Step 4) and the agent's own profile until the qualifications API lands.

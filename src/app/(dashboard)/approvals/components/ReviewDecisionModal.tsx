@@ -14,13 +14,12 @@ interface ReviewDecisionModalProps {
   reasonError: boolean;
   onReasonChange: (value: string) => void;
   onClose: () => void;
-  onSubmit: (decision: "changes" | "reject") => void;
-  /** False when a request under review can only be rejected (a Kebele assignment). */
-  allowChanges?: boolean;
+  /** Rejects the requests under review with the reason. */
+  onSubmit: () => void;
 }
 
-// Reject / Request changes — reason is mandatory and goes to the applicant + audit trail.
-export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonChange, onClose, onSubmit, allowChanges = true }: ReviewDecisionModalProps) {
+// Reject: the reason is mandatory and is kept on the request as a remark (its audit trail).
+export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonChange, onClose, onSubmit }: ReviewDecisionModalProps) {
   return (
     <Modal
       isOpen={reviewIds !== null}
@@ -32,21 +31,14 @@ export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonCh
           <Button variant="outline" onClick={onClose} className="sm:mr-auto">
             Cancel
           </Button>
-          {allowChanges && (
-            <Button variant="dangerOutline" onClick={() => onSubmit("changes")}>
-              Request changes
-            </Button>
-          )}
-          <Button variant="danger" onClick={() => onSubmit("reject")}>
+          <Button variant="danger" onClick={onSubmit}>
             Reject
           </Button>
         </>
       }
     >
       <p className="text-[13.5px] leading-relaxed text-muted">
-        {allowChanges
-          ? <>Return {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} DA submissions to their applicants` : "this DA submission to the applicant"} or reject it. The applicant is notified and the audit trail is updated.</>
-          : <>Reject {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} Kebele assignments` : "this Kebele assignment"}. The reason is kept on the assignment as a remark.</>}
+        Reject {reviewIds && reviewIds.length > 1 ? `these ${reviewIds.length} requests` : "this request"}. The reason is kept on {reviewIds && reviewIds.length > 1 ? "each request" : "the request"} as a remark.
       </p>
       <FormField
         label="Reason"
@@ -61,7 +53,7 @@ export function ReviewDecisionModal({ reviewIds, reason, reasonError, onReasonCh
           rows={3}
           value={reason}
           onChange={(e) => onReasonChange(e.target.value)}
-          placeholder="e.g. Education certificate unclear — please re-upload."
+          placeholder="e.g. The phone number does not match the SIM registration."
           className={cn("border-zinc-200", reasonError && "border-danger")}
         />
       </FormField>

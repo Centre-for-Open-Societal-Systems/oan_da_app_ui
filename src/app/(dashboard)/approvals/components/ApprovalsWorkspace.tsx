@@ -6,14 +6,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { ApprovalDetail } from "./ApprovalDetail";
 import { ApprovalQueue } from "./ApprovalQueue";
-import { ApprovedModal } from "./ApprovedModal";
 import { ReviewDecisionModal } from "./ReviewDecisionModal";
 import { useApprovals } from "./useApprovals";
 
-// Approvals queue: DA profile changes, approved by the Woreda Supervisor (level 1) and then an OAN Administrator
-// (level 2, which sends the change to the DA Registry): GET /profile/change-requests, POST .../{id}/decide. And Kebele
-// assignments on the Frappe Workflow APIs: GET /approvals, details and audit trail from
-// GET /approvals/{reference_doctype}/{reference_name}, approve / reject with POST /approvals/action or bulk_action.
+// Approvals queue: DA profile changes (listed with GET /profile/change-requests) and Kebele assignments (GET
+// /approvals), both on the Frappe Workflow APIs: the audit trail from GET /approvals/{reference_doctype}/{reference_name},
+// approve / reject with POST /approvals/action or bulk_action.
 export function ApprovalsWorkspace() {
   const a = useApprovals();
   const { selected } = a;
@@ -85,10 +83,7 @@ export function ApprovalsWorkspace() {
         onReasonChange={a.changeReason}
         onClose={a.closeReview}
         onSubmit={a.submitReview}
-        allowChanges={a.reviewAllowsChanges}
       />
-
-      <ApprovedModal result={a.approved} onClose={a.closeApproved} />
     </>
   );
 }

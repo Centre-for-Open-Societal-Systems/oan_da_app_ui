@@ -16,11 +16,18 @@ interface CertificateDocumentsProps {
   inputRef?: RefObject<HTMLInputElement | null>;
   /** Opens a certificate that has no `url` of its own (e.g. a registry document whose link is fetched on click). */
   onView?: (cert: Certificate) => void;
+  /** Whether a certificate can be opened; when left out every certificate has a View. */
+  canView?: (cert: Certificate) => boolean;
+  /** Adds a Remove action to the certificates it answers true for (with `canRemove`; all of them without it). */
+  onRemove?: (cert: Certificate) => void;
+  canRemove?: (cert: Certificate) => boolean;
+  /** The line under the title; when left out it follows `onAdd`. */
+  description?: string;
   className?: string;
 }
 
 // Certificates list + compact drop bar; uploads are added as pending until a supervisor verifies them.
-export function CertificateDocuments({ certificates, onAdd, inputRef, onView, emptyText = "No certificates on your record yet.", className }: CertificateDocumentsProps) {
+export function CertificateDocuments({ certificates, onAdd, inputRef, onView, canView, onRemove, canRemove, description, emptyText = "No certificates on your record yet.", className }: CertificateDocumentsProps) {
   const localRef = useRef<HTMLInputElement>(null);
   const fileInput = inputRef ?? localRef;
   const [isDragging, setIsDragging] = useState(false);
@@ -46,7 +53,7 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, em
       <div>
         <h3 className="text-[15px] font-semibold text-ink">Certificates &amp; documents</h3>
         <p className="mt-0.5 text-[12.5px] text-ink-soft">
-          {onAdd ? "Upload certificates for supervisor verification." : "Certificates on the DA Registry record."}
+          {description ?? (onAdd ? "Upload certificates for supervisor verification." : "Certificates on the DA Registry record.")}
         </p>
       </div>
 
@@ -76,6 +83,12 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, em
               <div className="flex w-full items-center justify-between gap-3 pl-[56px] text-[13px] sm:w-auto sm:shrink-0 sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
                 <span className="font-mono text-[12px] text-muted">{cert.fileMeta ?? "—"}</span>
                 <div className="flex items-center gap-2">
+                  {onRemove && (canRemove?.(cert) ?? true) && (
+                    <button type="button" onClick={() => onRemove(cert)} className={cn(ACTION, "cursor-pointer rounded-lg border-rose-200 bg-white text-rose-700 hover:bg-rose-50 shadow-2xs")}>
+                      Remove
+                    </button>
+                  )}
+                  {(canView?.(cert) ?? true) && (
                   <a
                     href={cert.url ?? "#"}
                     target={cert.url ? "_blank" : undefined}
@@ -92,6 +105,7 @@ export function CertificateDocuments({ certificates, onAdd, inputRef, onView, em
                     </svg>
                     View
                   </a>
+                  )}
                 </div>
               </div>
             </li>
