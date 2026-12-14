@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
 
-import { createKbCategory, kbCategoryLabels, listKbCategories, listKbCategoryRows, resetKbCategories, updateKbCategory } from "./knowledgeApi";
+import { createKbCategory, disabledKbCategoryIds, kbCategoryLabels, listKbCategories, listKbCategoryRows, resetKbCategories, updateKbCategory } from "./knowledgeApi";
 
 const rows = [
   { category_id: "KB-CAT-00001", category_name: "Fertilizers and Pesticides", category_name_am: null, color: null, sort_order: 0, enabled: 1 },
@@ -28,6 +28,7 @@ describe("KB categories by category_id", () => {
     authRequest.mockResolvedValueOnce({ data: rows });
     expect(await listKbCategories()).toEqual([{ id: "KB-CAT-00001", label: "Fertilizers and Pesticides" }]);
     expect(await kbCategoryLabels()).toEqual({ "KB-CAT-00001": "Fertilizers and Pesticides", Livestock: "Livestock" });
+    expect([...(await disabledKbCategoryIds())]).toEqual(["Livestock"]);
     expect(authRequest).toHaveBeenCalledTimes(1);
   });
 
