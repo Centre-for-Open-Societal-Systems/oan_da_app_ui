@@ -17,7 +17,7 @@ import { BackLink } from "@/components/ui/BackLink";
 import { cn, localDateTime, todayIso } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { apiFarmerId, describeFarmerError, listFarmers, type ApiFarmer } from "@/features/farmers";
-import { listAgents, MY_TEAM_MAX_PAGE, type ApiAgent } from "@/features/agents";
+import { listDaAgents, MY_TEAM_MAX_PAGE, type ApiAgent } from "@/features/agents";
 import {
   RESPONSE_TONE,
   describeSurveyError,
@@ -94,7 +94,7 @@ export function SurveyCapture({ id }: { id: string }) {
   }, []);
 
   // The pickers read their options from the server only when opened, a page at a time; typing searches the rest
-  // (GET /farmers search_text, GET /agents search), as on My Farmers.
+  // (GET /farmers search_text, POST /da-agents search), as on My Farmers.
   // Capture needs a Kebele, so farmers without one are not offered.
   const farmerPick = useLazyOptions(
     "survey-farmers",
@@ -108,7 +108,12 @@ export function SurveyCapture({ id }: { id: string }) {
     async (search) => {
       // A survey for named DAs: read the Woreda's DAs in one full page before keeping the named ones, so none is missed
       // by a 50-row page; otherwise the usual first page, and typing searches the rest.
-      const { agents } = await listAgents({ woreda: task?.woreda ?? undefined, search: search || undefined, limit: assignedDas ? MY_TEAM_MAX_PAGE : LAZY_OPTIONS_LIMIT });
+      const { agents } = await listDaAgents({
+        filters: task?.woreda ? { woreda: [task.woreda] } : {},
+        search: search || undefined,
+        limit: assignedDas ? MY_TEAM_MAX_PAGE : LAZY_OPTIONS_LIMIT,
+        includeAttendance: false,
+      });
       return assignedDas ? agents.filter((a) => assignedDas.includes(a.da_id)) : agents;
     },
     (err) => (err instanceof Error && err.message ? err.message : "Could not load the development agents."),

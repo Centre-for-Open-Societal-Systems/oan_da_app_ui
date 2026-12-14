@@ -1,7 +1,9 @@
 import { ADVISORY_VISIT_TYPE, listAllVisits, type ApiVisit } from "@/features/visits";
 import { fetchGrievanceSummary } from "@/features/grievances";
-import { listAgents } from "@/features/agents";
+import { listDaAgents, type AgentFilters } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
+import { ownAreaScope } from "@/features/geo";
+import { useAuthStore } from "@/store/useAuthStore";
 import type { DateRange } from "./agentSummary";
 
 // Dashboard KPI tiles, one feature API per tile (not GET /dashboard/summary). See the backend's
@@ -30,6 +32,24 @@ export async function fetchRaisedGrievances(): Promise<number> {
 /** The visit_type of a Follow Ups Completed visit (DA Visit's options); Advisories use ADVISORY_VISIT_TYPE. */
 export const FOLLOW_UP_VISIT_TYPE = "Follow-up";
 
+/**
+ * The signed-in user's own area as the filters of POST /da-agents: the levels GET /me gives (ownAreaScope), as the
+ * Agents / My Teams screen sends them. Empty for an Admin, who sees every Development Agent.
+ */
+function ownAgentFilters(): AgentFilters & { zone?: string[] } {
+  const own = ownAreaScope(useAuthStore.getState().profile?.location).locked;
+  return Object.fromEntries(Object.entries(own).map(([level, area]) => [level, [area.id]]));
+}
+
+/**
+ * The Agents tile: the Development Agents of the DA Hierarchy in the user's own area (POST /da-agents → meta.total).
+ * The same list and number as the Agents / My Teams screen the tile opens and as the dashboard's comparison table;
+ * GET /agents counts the DA Registry's records instead, which need not be in the hierarchy.
+ */
+export async function fetchAgentCount(): Promise<number> {
+  return (await listDaAgents({ filters: ownAgentFilters(), limit: 1, includeAttendance: false })).total;
+}
+
 /** The Completed visits of the range, read once and shared by the three visit tiles (see fetchKpis). */
 type CompletedVisits = () => Promise<ApiVisit[]>;
 
@@ -41,8 +61,8 @@ const FETCHERS: Record<KpiKey, ((range: DateRange, completed: CompletedVisits) =
   advisoriesCompleted: async (_range, completed) => (await completed()).filter((v) => v.visit_type === ADVISORY_VISIT_TYPE).length,
   // GET /grievances/summary; not date-ranged.
   raisedGrievances: () => fetchRaisedGrievances(),
-  // GET /agents → data.total (DA Registry today; moves to the DA Hierarchy API when it ships).
-  agents: async () => (await listAgents({ limit: 1 })).total,
+  // POST /da-agents → meta.total, the number the Agents screen shows.
+  agents: () => fetchAgentCount(),
   // GET /farmers → meta.number_of_items, same number as the farmers screen.
   farmers: async () => (await listFarmers({ pageSize: 1 })).total,
 };
