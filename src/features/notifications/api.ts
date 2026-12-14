@@ -30,6 +30,20 @@ export async function markAllNotificationsRead(): Promise<void> {
   await authRequest("/da-services/notifications/read-all", { method: "POST" });
 }
 
+/**
+ * Where a notification's link opens in the portal. The backend points a waiting profile change at
+ * "/profile/change-requests/<request>", a page the portal does not have: such a request is decided in the Approvals
+ * inbox, so the link opens that with the request selected (its details on the right). A follow-up task is pointed at
+ * "/tasks/<task>", which the portal does not have either: follow-ups are worked from Field Visits. Any other link is
+ * used as sent.
+ */
+export function notificationRoute(href: string): string {
+  if (/^\/tasks(\/|$)/.test(href)) return "/visits";
+  const found = /^\/profile\/change-requests(?:\/([^/?#]+))?/.exec(href);
+  if (!found) return href;
+  return found[1] ? `/approvals?${new URLSearchParams({ request: decodeURIComponent(found[1]) })}` : "/approvals";
+}
+
 /** The notification kind the broadcast engine writes when a message reaches this user. */
 export const BROADCAST_KIND = "Broadcast";
 

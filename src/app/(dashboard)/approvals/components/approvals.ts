@@ -7,7 +7,8 @@ import { ApiError } from "@/lib/api";
 /** What the queue can do with a request: the workflow's Approve and Reject. */
 export type Decision = "approve" | "reject";
 
-export type Outcome = { tone: "success" | "info"; text: string };
+/** What a decision did, told in a dialog: its heading and the line under it. */
+export type Outcome = { tone: "success" | "info"; title: string; text: string };
 
 /** Minimum length of the reason for a Reject. */
 export const MIN_NOTE = 5;
@@ -59,7 +60,15 @@ export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentN
   // A request without a DA-ID (its user has no registry id yet) is named by who sent it, else by its portal User.
   const name = (r.da_id && agentNames[r.da_id]) || r.da_id || r.owner_name || r.user || "—";
   const status = statusChip(r, actionable);
-  const title = rows.length === 1 ? `${rows[0].label} → ${rows[0].to}` : `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`;
+  // One change reads as what happens: a row added or removed by its details, anything else as its new value.
+  const one = rows.length === 1 ? rows[0] : null;
+  const title = !one
+    ? `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`
+    : r.action === "add"
+      ? `${one.label} added: ${one.to}`
+      : r.action === "delete"
+        ? `${one.label} removed${one.from === "—" ? "" : `: ${one.from}`}`
+        : `${one.label} → ${one.to}`;
 
   const data: ApprovalRequest["data"] =
     rows.length === 1
@@ -192,12 +201,13 @@ export function historyTrail(request: ApprovalRequest, detail: WorkflowDocumentD
   return steps;
 }
 
-/** Banner shown after a decision on `count` requests (profile changes, Kebele assignments, or both). */
+/** The dialog shown after a decision on `count` requests (profile changes, Kebele assignments, or both). */
 export function outcomeFor(decision: Decision, count: number): Outcome {
   const requests = count === 1 ? "1 request" : `${count} requests`;
+  const noun = count === 1 ? "Request" : "Requests";
   return decision === "approve"
-    ? { tone: "success", text: `${requests} approved.` }
-    : { tone: "info", text: `${requests} rejected. The reason is kept on ${count === 1 ? "it" : "each"} as a remark.` };
+    ? { tone: "success", title: `${noun} approved`, text: `${requests} approved.` }
+    : { tone: "info", title: `${noun} rejected`, text: `${requests} rejected. The reason is kept on ${count === 1 ? "it" : "each"} as a remark.` };
 }
 
 /** What the queue says when a decision is refused: the backend names the rule (outside your Woreda, own request, already decided). */

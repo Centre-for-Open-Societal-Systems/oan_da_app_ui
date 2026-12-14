@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { APPROVAL_TABS, type ApprovalRequest, type ApprovalTab } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
 import { describeProfileError, fetchAgent, listChangeRequests, useChangeValueNames, type ChangeRequest } from "@/features/profile";
@@ -102,6 +103,8 @@ async function readInbox(): Promise<Inbox> {
 // decision the row shows its new status until reload, and stays in the Pending list until then.
 export function useApprovals() {
   const role = useAuthStore((s) => s.role);
+  /** The request a notification link names, if any. */
+  const linkedRequest = useSearchParams().get("request");
   /** Only a Supervisor or an Admin decides; an Executive reads only. The workflow says which requests each may decide. */
   const canDecide = role === "Supervisor" || role === "Admin";
 
@@ -188,6 +191,26 @@ export function useApprovals() {
     const assignments = inbox.assignments.map((a) => toAssignmentApproval(a, docs[a.reference_name], areaNames, agentNames));
     return [...profile, ...assignments].map(withDecision);
   }, [rows, inbox, docs, decided, areaNames, agentNames, nameOf, canDecide]);
+
+  // A notification opens the queue on its request (/approvals?request=<id>): once the queue is read, that request is
+  // selected, on the page that holds it, with the status filter widened when it is no longer waiting. Done once per
+  // link and load, so the user can move on from it.
+  const linkKey = linkedRequest && rows !== null ? `${linkedRequest}:${attempt}` : null;
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
+  const [linkMissing, setLinkMissing] = useState<string | null>(null);
+  if (linkKey && linkKey !== openedLink) {
+    setOpenedLink(linkKey);
+    const target = requests.find((r) => r.id === linkedRequest);
+    setLinkMissing(target ? null : linkedRequest);
+    if (target) {
+      const waiting = PENDING_CHIPS.has(target.status);
+      const pool = requests.filter((r) => !waiting || PENDING_CHIPS.has(r.status));
+      setTabState("all");
+      setStatusFilterState(waiting ? "pending" : "all");
+      setPage(Math.floor(pool.indexOf(target) / pageSize) + 1);
+      setSelectedId(target.id);
+    }
+  }
 
   const kinds = APPROVAL_TABS.find((t) => t.key === tab)?.kinds ?? null;
   // A request decided here stays in the Pending list, showing its new status, until the next load.
@@ -339,6 +362,9 @@ export function useApprovals() {
     loading: rows === null && !loadError,
     loadError,
     sourceError,
+    /** The request a notification named, when it is not in the caller's queue. */
+    linkMissing,
+    dismissLinkMissing: () => setLinkMissing(null),
     reload: () => setAttempt((n) => n + 1),
     canDecide,
     deciding,

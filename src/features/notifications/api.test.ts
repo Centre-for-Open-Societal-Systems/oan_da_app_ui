@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { broadcastToKebele, broadcastToWoreda, listNotifications, markAllNotificationsRead, markNotificationRead } from "./api";
+import { broadcastToKebele, broadcastToWoreda, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -72,5 +72,19 @@ describe("notifications api", () => {
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({ scope: "kebele", scope_value: "ET04-W01-K03", client_op_id: "op-2" });
     expect(result).toEqual({ broadcastId: "B-2", duplicate: false, recipients: 2, scopeValue: "ET04-W01-K03" });
+  });
+});
+
+describe("notificationRoute", () => {
+  it("opens a waiting profile change in the Approvals inbox, on its request", () => {
+    expect(notificationRoute("/profile/change-requests/DA-PCR-2026-0000105")).toBe("/approvals?request=DA-PCR-2026-0000105");
+    expect(notificationRoute("/profile/change-requests")).toBe("/approvals");
+    // A follow-up task has no page of its own: it opens Field Visits.
+    expect(notificationRoute("/tasks/DA-TASK-0001")).toBe("/visits");
+  });
+
+  it("leaves any other link as sent", () => {
+    expect(notificationRoute("/profile")).toBe("/profile");
+    expect(notificationRoute("/assignments")).toBe("/assignments");
   });
 });

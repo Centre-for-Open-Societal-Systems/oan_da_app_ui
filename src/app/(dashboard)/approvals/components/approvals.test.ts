@@ -70,7 +70,15 @@ describe("toApprovalRequest", () => {
 
     const added = toApprovalRequest({ ...pending, section: "Family members", action: "add", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE" } }] });
     expect(added.data).toContainEqual({ label: "Change", value: "add" });
-    expect(added.data).toContainEqual({ label: "New value", value: "name: Sara, relationship: SPOUSE" });
+    expect(added.data).toContainEqual({ label: "New value", value: "Sara · SPOUSE" });
+    expect(added.title).toBe("Family member added: Sara · SPOUSE");
+
+    // A list row reads by its details, never by the ids it is found by.
+    const certificate = { record_id: "45304a73", document_id: "506f5cf1", name: "scan.png", title: "Diploma in Plant Science", issued_on: "2020-01-01" };
+    const uploaded = toApprovalRequest({ ...pending, section: "Certificates", action: "add", changes: [{ property: "certificates:45304a73", old: null, new: certificate }] });
+    expect(uploaded.title).toBe("Certificate added: Diploma in Plant Science · scan.png · issued 2020");
+    const removed = toApprovalRequest({ ...pending, section: "Certificates", action: "delete", changes: [{ property: "certificates:45304a73", old: { record_id: "45304a73", document_id: "506f5cf1", name: "scan.png" }, new: null }] });
+    expect(removed.title).toBe("Certificate removed: scan.png");
   });
 
   it("lists every field of a multi-field request", () => {
@@ -82,8 +90,8 @@ describe("toApprovalRequest", () => {
 
 describe("outcomeFor", () => {
   it("counts the requests a decision reached", () => {
-    expect(outcomeFor("approve", 1)).toEqual({ tone: "success", text: "1 request approved." });
-    expect(outcomeFor("reject", 3)).toEqual({ tone: "info", text: "3 requests rejected. The reason is kept on each as a remark." });
+    expect(outcomeFor("approve", 1)).toEqual({ tone: "success", title: "Request approved", text: "1 request approved." });
+    expect(outcomeFor("reject", 3)).toEqual({ tone: "info", title: "Requests rejected", text: "3 requests rejected. The reason is kept on each as a remark." });
   });
 });
 

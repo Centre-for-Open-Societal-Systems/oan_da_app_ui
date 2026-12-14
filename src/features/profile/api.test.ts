@@ -173,7 +173,19 @@ describe("a change request's rows", () => {
     expect(profileFieldLabel("family:new")).toBe("Family member");
     expect(profileFieldLabel("certificates:q-1")).toBe("Certificate");
     const added = { name: "DA-PCR-2", status: "Pending", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE", date_of_birth: null } }] };
-    expect(changeRows(added)).toEqual([{ field: "family:new", label: "Family member", from: "—", to: "name: Sara, relationship: SPOUSE" }]);
+    expect(changeRows(added)).toEqual([{ field: "family:new", label: "Family member", from: "—", to: "Sara · SPOUSE" }]);
+  });
+
+  it("writes a list row as its details, without the ids it is found by", () => {
+    const row = (property: string, old: unknown, next: unknown) => changeRows({ name: "X", status: "Pending", changes: [{ property, old, new: next }] })[0];
+    const NAMES: Record<string, string> = { SPOUSE: "Spouse", DIPLOMA: "Diploma" };
+    const names = (property: string, value: unknown) => (property === "relationship" || property === "education_level" ? NAMES[String(value)] : undefined);
+
+    expect(row("certificates:q-1", null, { record_id: "q-1", document_id: "506f5cf1", name: "scan.png", title: "Diploma in Plant Science", issued_on: "2020-01-01" })).toMatchObject({ from: "—", to: "Diploma in Plant Science · scan.png · issued 2020" });
+    expect(row("certificates:q-1", { record_id: "q-1", document_id: "506f5cf1", name: "scan.png" }, null)).toMatchObject({ from: "scan.png", to: "—" });
+    expect(row("photo", { name: "Current photo" }, { document_id: "4af4fbc2", name: "me.png" })).toMatchObject({ from: "Current photo", to: "me.png" });
+    expect(changeRows({ name: "X", status: "Pending", changes: [{ property: "family", old: null, new: { record_id: "m-1", name: "Sara", relationship: "SPOUSE", date_of_birth: "1990-03-12" } }] }, names)[0].to).toBe("Sara · Spouse · born 12 Mar 1990");
+    expect(changeRows({ name: "X", status: "Pending", changes: [{ property: "record:new", old: null, new: { education_level: "DIPLOMA", passout_year: 2018 } }] }, names)[0].to).toBe("Diploma · passed 2018");
   });
 
   it("has no rows for a request without a changes list", () => {
