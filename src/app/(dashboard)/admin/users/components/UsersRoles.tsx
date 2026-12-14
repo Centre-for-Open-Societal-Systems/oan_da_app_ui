@@ -18,7 +18,7 @@ import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useUserNames } from "@/features/users";
 
-// §5 RBAC assignment: user_id, role, active, region_scope, woreda_scope, effective_from/to, assigned_by. Read only.
+// §5 RBAC assignment: user_id, role, active, region_scope, woreda_scope, effective_from/to. Read only. Who assigned the role is not shown (the API gives only an internal user id for it).
 interface RbacAssignment {
   /** Backend assignment id (e.g. "DA-RBAC-00111"). */
   assignmentId: string;
@@ -31,12 +31,11 @@ interface RbacAssignment {
   woredaScope: string;
   effectiveFrom: string;
   effectiveTo: string;
-  assignedBy: string;
 }
 
 const ROLE_TONE: Record<Role, PillTone> = { DA: "green", Supervisor: "blue", Executive: "purple", Admin: "red", CommsOfficer: "amber", SuperAdmin: "red" };
 
-const SEARCH_PLACEHOLDER = searchPlaceholder(["User", "Role", "Scope", "Active", "Effective", "Assigned by"]);
+const SEARCH_PLACEHOLDER = searchPlaceholder(["User", "Role", "Scope", "Active", "Effective"]);
 
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
@@ -58,7 +57,6 @@ function toRow(r: RbacAssignmentRecord): RbacAssignment | null {
     woredaScope: r.woreda_scope ?? "",
     effectiveFrom: formatIso(r.effective_from),
     effectiveTo: formatIso(r.effective_to),
-    assignedBy: r.assigned_by,
   };
 }
 
@@ -100,7 +98,6 @@ export function UsersRoles() {
 
   // The user's name (DA-ID for a DA's assignment as a second key), else the DA-ID. The internal user id is never shown.
   const userName = (u: RbacAssignment) => nameOf(u.userId) ?? nameOf(u.daId) ?? (u.daId || "—");
-  const assignedByName = (u: RbacAssignment) => nameOf(u.assignedBy) ?? u.assignedBy;
 
   // Scopes are stored as area-master codes; the names make the table readable. Older rows that hold a name show as is.
   const areaNames = useAreaNames(users.flatMap((u) => [u.regionScope, u.woredaScope]));
@@ -129,7 +126,7 @@ export function UsersRoles() {
       (filters.active.size === 0 || filters.active.has(activeLabel(u))) &&
       (filters.region.size === 0 || filters.region.has(u.regionScope)) &&
       (filters.scope.size === 0 || filters.scope.has(u.woredaScope)) &&
-      matchesQuery(query, userName(u), u.daId, scopeText(u.regionScope), scopeText(u.woredaScope), u.effectiveFrom, u.effectiveTo, assignedByName(u), ROLE_LABELS[u.role], activeLabel(u)),
+      matchesQuery(query, userName(u), u.daId, scopeText(u.regionScope), scopeText(u.woredaScope), u.effectiveFrom, u.effectiveTo, ROLE_LABELS[u.role], activeLabel(u)),
   );
 
   const columns: Column<RbacAssignment>[] = [
@@ -147,7 +144,6 @@ export function UsersRoles() {
     { key: "scope", header: <FilterDropdown label="Scope" allLabel="All woreda scopes" options={scopeOptions} selected={filters.scope} onApply={setFilter("scope")} />, cell: (u) => <span className="text-[13px]">{scopeText(u.regionScope)}<span className="block text-[12px] text-muted">{scopeText(u.woredaScope)}</span></span> },
     { key: "active", header: <FilterDropdown label="Active" allLabel="All users" options={activeOptions} selected={filters.active} onApply={setFilter("active")} />, cell: (u) => <Pill tone={u.active ? "green" : "slate"} dot>{u.active ? "Active" : "Inactive"}</Pill> },
     { key: "eff", header: "Effective", cell: (u) => <span className="text-[13px] text-muted">{u.effectiveFrom} → {u.effectiveTo}</span> },
-    { key: "by", header: "Assigned by", cell: (u) => <span className="text-[13px] text-muted">{assignedByName(u)}</span> },
   ];
 
   return (
