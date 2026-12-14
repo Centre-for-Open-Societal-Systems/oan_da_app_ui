@@ -1,9 +1,10 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 
-// A registry intake form by name, through DA Services (docs/registry-intake-form-integration.md in the backend repo).
-// One staff call per route, with the form's host and ids from DA Services Settings:
-//   GET  /registry_intake_form?form_name=          the staff render_intake_form payload, unchanged
+// A registry intake form, through DA Services (docs/registry-intake-form-integration.md in the backend repo).
+// One staff call per route, with the form's host from DA Services Settings:
+//   GET  /get_all_intake_forms?form_name=          the intake forms of a survey (livestock, cropsown): one or several
+//   GET  /registry_intake_form?form_id=&form_name= the staff render_intake_form payload of one of them, unchanged
 //   POST /registry_intake_form                     one section into a draft
 //   POST /registry_intake_form/finalize            the draft goes for approval
 //   GET  /registry_intake_form/search              the form's own register, searched by text
@@ -11,6 +12,17 @@ import { ApiError } from "@/lib/api";
 // authRequest attaches the Bearer token and CSRF value, which DA Services forwards to the registry's staff host.
 
 const PATH = "/da-services/registry_intake_form";
+
+/** One intake form of a survey (GET /get_all_intake_forms): the user picks one by `form_description` when there are several. */
+export interface ApiIntakeFormOption {
+  form_id: string;
+  form_description: string | null;
+  form_mnemonic?: string | null;
+  register_id?: string | null;
+  register_mnemonic?: string | null;
+  number_of_verifications?: number | null;
+  used_only_in_ingestion_pipeline?: boolean | null;
+}
 
 export interface ApiRegistryIntakeForm {
   form_name: string;
@@ -29,6 +41,8 @@ export interface ApiIntakeSubmission {
 
 export interface IntakeSectionSave {
   form_name: string;
+  /** The intake form picked (GET /get_all_intake_forms), sent beside form_name. */
+  form_id: string;
   /** Null opens a draft; every later section sends the id the first save returned. */
   submission_id: string | null;
   section_id: string;
@@ -36,8 +50,16 @@ export interface IntakeSectionSave {
   section_payload: Record<string, unknown>[];
 }
 
-export async function fetchRegistryIntakeForm(formName: string): Promise<ApiRegistryIntakeForm> {
+/** GET /get_all_intake_forms?form_name=: the intake forms of a survey; rows without a form_id are left out. */
+export async function listIntakeForms(formName: string): Promise<ApiIntakeFormOption[]> {
   const query = new URLSearchParams({ form_name: formName });
+  const data = (await authRequest<{ data: ApiIntakeFormOption[] | null }>(`/da-services/get_all_intake_forms?${query}`)).data;
+  return (data ?? []).filter((f) => !!f?.form_id);
+}
+
+/** GET /registry_intake_form?form_id=&form_name=: the form picked from GET /get_all_intake_forms, of the survey `formName`. */
+export async function fetchRegistryIntakeForm(formName: string, formId: string): Promise<ApiRegistryIntakeForm> {
+  const query = new URLSearchParams({ form_id: formId, form_name: formName });
   return (await authRequest<{ data: ApiRegistryIntakeForm }>(`${PATH}?${query}`)).data;
 }
 
@@ -45,8 +67,8 @@ export async function saveRegistryIntakeSection(body: IntakeSectionSave): Promis
   return (await authRequest<{ data: ApiIntakeSubmission }>(PATH, { method: "POST", body })).data;
 }
 
-export async function finalizeRegistryIntake(formName: string, submissionId: string): Promise<ApiIntakeSubmission> {
-  const body = { form_name: formName, submission_id: submissionId };
+export async function finalizeRegistryIntake(formName: string, formId: string, submissionId: string): Promise<ApiIntakeSubmission> {
+  const body = { form_name: formName, form_id: formId, submission_id: submissionId };
   return (await authRequest<{ data: ApiIntakeSubmission }>(`${PATH}/finalize`, { method: "POST", body })).data;
 }
 

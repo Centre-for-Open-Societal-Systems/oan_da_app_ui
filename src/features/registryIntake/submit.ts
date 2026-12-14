@@ -33,6 +33,7 @@ function subjectOf(saved: ApiIntakeSubmission, registerId: string): string | und
  */
 export async function submitIntake(
   formName: string,
+  formId: string,
   form: IntakeForm,
   values: IntakeValues,
   progress: IntakeProgress | null,
@@ -53,6 +54,7 @@ export async function submitIntake(
     if (linked && !current?.subjectRecordId) throw new Error("The registry did not return the main record, so its details cannot be linked. Nothing more was sent.");
     const saved = await saveRegistryIntakeSection({
       form_name: formName,
+      form_id: formId,
       submission_id: current?.submissionId ?? null,
       section_id: section.id,
       section_register_id: section.registerId,
@@ -69,6 +71,6 @@ export async function submitIntake(
     onProgress(current);
   }
   if (!current) throw new Error("There is nothing to submit yet.");
-  const finalized = await finalizeRegistryIntake(formName, current.submissionId);
+  const finalized = await finalizeRegistryIntake(formName, formId, current.submissionId);
   return { ...current, reference: finalized.application_reference ?? current.reference };
 }
