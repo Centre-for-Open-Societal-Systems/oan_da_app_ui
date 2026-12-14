@@ -121,7 +121,11 @@ export function NotificationBell() {
     if (!hasSession) return;
     setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })) } : prev));
     setUnreadCount(0);
-    markAllNotificationsRead().catch(refreshCount);
+    // Not saved: the list is read again, so the drawer shows what the server really holds instead of "all read".
+    markAllNotificationsRead().catch(() => {
+      setReload((n) => n + 1);
+      refreshCount();
+    });
   };
 
   return (
