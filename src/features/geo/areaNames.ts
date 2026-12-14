@@ -18,18 +18,38 @@ function levelOf(code: string): { level: KbGeoLevel; parent: string } | null {
 /** The area's name once loaded (loadAreaNames), else the value as given; empty stays empty. */
 export const areaName = (code: string | null | undefined): string => (code ? (names.get(code) ?? code) : "");
 
-/** Reads the names of these area codes (one call per parent, cached). Never throws: an unread name shows as its code. */
+/** The name read so far for this code, or undefined when it has not been read (areaName gives the code back then). */
+export const knownAreaName = (code: string): string | undefined => names.get(code);
+
+/** True for a code whose name loadAreaNames can read (a geo Master Data code). */
+export const isAreaCode = (code: string): boolean => levelOf(code) !== null;
+
+/** How often a list of names is read again when the read fails, and the wait before each try. */
+const NAME_READ_TRIES = 3;
+const NAME_READ_WAIT_MS = 800;
+
+/** One parent's list, read again when the read fails (a slow or restarting backend), so the names are not left as codes. */
+async function readNames(level: KbGeoLevel, parent: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      for (const r of await listKbGeo(level, parent)) names.set(r.code, r.name);
+      return;
+    } catch (err) {
+      if (attempt >= NAME_READ_TRIES) throw err;
+      await new Promise((resolve) => setTimeout(resolve, NAME_READ_WAIT_MS * attempt));
+    }
+  }
+}
+
+/**
+ * Reads the names of these area codes (one call per parent, cached; a failed read is tried again). Never throws: a
+ * name that still cannot be read shows as its code.
+ */
 export async function loadAreaNames(codes: (string | null | undefined)[]): Promise<void> {
   const lists = new Map<string, { level: KbGeoLevel; parent: string }>();
   for (const code of codes) {
     const at = code && !names.has(code) ? levelOf(code) : null;
     if (at) lists.set(`${at.level}:${at.parent}`, at);
   }
-  await Promise.allSettled(
-    [...lists.values()].map(({ level, parent }) =>
-      listKbGeo(level, parent).then((rows) => {
-        for (const r of rows) names.set(r.code, r.name);
-      }),
-    ),
-  );
+  await Promise.allSettled([...lists.values()].map(({ level, parent }) => readNames(level, parent)));
 }
