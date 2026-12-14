@@ -2,6 +2,9 @@
 
 import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { ApprovalDetail } from "./ApprovalDetail";
@@ -15,6 +18,7 @@ import { useApprovals } from "./useApprovals";
 export function ApprovalsWorkspace() {
   const a = useApprovals();
   const { selected } = a;
+  const approved = a.outcome?.tone === "success";
 
   if (a.loading) return <PageLoader label="Loading the approval queue…" />;
   if (a.loadError) {
@@ -29,7 +33,11 @@ export function ApprovalsWorkspace() {
     <>
       {a.error && <Banner tone="error" onDismiss={a.dismissError}>{a.error}</Banner>}
       {a.sourceError && <Banner tone="warning">{a.sourceError}</Banner>}
-      {a.outcome && <Banner tone={a.outcome.tone} onDismiss={a.dismissOutcome}>{a.outcome.text}</Banner>}
+      {a.linkMissing && (
+        <Banner tone="warning" onDismiss={a.dismissLinkMissing}>
+          Request {a.linkMissing} is not in your approval queue. It may be outside your area, or no longer exist.
+        </Banner>
+      )}
       {!a.canDecide && <Banner tone="info">You can review this queue, but only the Woreda supervisor or an administrator can decide a request.</Banner>}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[350px_1fr]">
@@ -84,6 +92,23 @@ export function ApprovalsWorkspace() {
         onClose={a.closeReview}
         onSubmit={a.submitReview}
       />
+
+      {/* What the decision did, said in a dialog so it is not missed: approved or rejected, for a Supervisor and an Admin alike. */}
+      <Modal
+        isOpen={!!a.outcome}
+        onClose={a.dismissOutcome}
+        title={a.outcome?.title ?? ""}
+        icon={
+          <div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border", approved ? "border-emerald-200 bg-emerald-50 text-brand-green" : "border-rose-200 bg-rose-50 text-rose-600")}>
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {approved ? <path d="M20 6 9 17l-5-5" /> : <path d="M18 6 6 18M6 6l12 12" />}
+            </svg>
+          </div>
+        }
+        footer={<Button variant="brand" onClick={a.dismissOutcome}>OK</Button>}
+      >
+        <p className="text-[14px] leading-relaxed text-ink">{a.outcome?.text}</p>
+      </Modal>
     </>
   );
 }

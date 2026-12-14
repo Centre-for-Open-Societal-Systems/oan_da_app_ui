@@ -47,7 +47,7 @@ export interface ApiAgent {
   [field: string]: unknown;
 }
 
-/** The filters of GET /agents and /agents/my-team; the backend names them the same. */
+/** The filter fields of the agent lists; POST /da-agents takes region, zone, woreda, kebele and specialisation of them. */
 export const AGENT_FILTER_FIELDS = ["region", "woreda", "kebele", "active_status", "education_tier", "fayda_status", "approval_status", "specialisation"] as const;
 export type AgentFilterField = (typeof AGENT_FILTER_FIELDS)[number];
 /** Values per filter; a DA matches any value of a filter, and every filter given. "unassigned" = no area at that level. */
@@ -59,34 +59,6 @@ export interface AgentFacet {
   count: number;
 }
 export type AgentFacets = Partial<Record<AgentFilterField, AgentFacet[]>>;
-
-export interface ListAgentsParams {
-  /** Part of a DA-ID or name. */
-  search?: string;
-  /** Codes, e.g. "ET04", "ET04-W01". */
-  region?: string;
-  woreda?: string;
-  kebele?: string;
-  activeStatus?: string;
-  educationTier?: string;
-  /** Several values per filter; wins over the single-value fields above. */
-  filters?: AgentFilters;
-  limit?: number;
-  start?: number;
-}
-
-/** The filters as query parameters: each one's values comma-separated, empty ones left out. */
-const filterParams = (filters: AgentFilters = {}): Record<string, string | undefined> =>
-  Object.fromEntries(AGENT_FILTER_FIELDS.map((f) => [f, filters[f]?.length ? filters[f].join(",") : undefined]));
-
-/** GET /da-services/agents: every DA the registry returns (the Admin's view), filtered and paged, with filter facets. */
-export async function listAgents({ search, region, woreda, kebele, activeStatus, educationTier, filters, limit = 50, start = 0 }: ListAgentsParams = {}): Promise<{ agents: ApiAgent[]; total: number; facets: AgentFacets }> {
-  const single = { region, woreda, kebele, active_status: activeStatus, education_tier: educationTier };
-  const many = filterParams(filters);
-  const params = Object.fromEntries(AGENT_FILTER_FIELDS.map((f) => [f, many[f] ?? (single as Record<string, string | undefined>)[f]]));
-  const res = await authRequest<{ data: { agents: ApiAgent[]; total: number; facets?: AgentFacets } }>(`/da-services/agents${queryString({ search, ...params, limit, start })}`);
-  return { agents: res.data.agents ?? [], total: res.data.total ?? 0, facets: res.data.facets ?? {} };
-}
 
 /**
  * How the backend chose the team: every DA (Admin), the DAs posted to the caller's Woreda (Supervisor), the caller's

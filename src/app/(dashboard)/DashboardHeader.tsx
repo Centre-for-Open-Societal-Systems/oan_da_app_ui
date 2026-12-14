@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import { Header } from "@/components/layout/Header";
 import type { SearchHit } from "@/components/layout/SearchModal";
 import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
-import { listAgents } from "@/features/agents";
+import { listDaAgents } from "@/features/agents";
 import { requestPasswordChangeOtp, verifyPasswordChange } from "@/features/auth";
 import { listKbGeo } from "@/features/communication";
 import { areaName, loadAreaNames } from "@/features/geo";
@@ -22,13 +22,17 @@ async function searchFarmers(searchText: string): Promise<SearchHit[]> {
   return items.map(apiFarmerToFarmer).map((f) => ({ id: f.id, name: f.name, details: `${f.kebele}, ${f.woreda}`, href: `/farmers/${f.internalId ?? f.id}` }));
 }
 
-/** Global search's DAs from GET /agents, scoped by the backend (Supervisor: Woreda, Executive: Region, Admin: all). */
+/**
+ * Global search's Development Agents from POST /da-agents (the DA Hierarchy, as the Agents screen), those the caller
+ * may see. A row carries area codes only, so the Kebele and Woreda names come from the geo Master Data.
+ */
 async function searchAgents(searchText: string): Promise<SearchHit[]> {
-  const { agents } = await listAgents({ search: searchText, limit: RESULTS });
+  const { agents } = await listDaAgents({ search: searchText, limit: RESULTS, includeAttendance: false });
+  await loadAreaNames(agents.flatMap((a) => [a.kebele, a.woreda]));
   return agents.map((a) => ({
     id: a.da_id,
     name: a.full_name || a.da_id,
-    details: [a.da_id, a.kebele_name ?? a.kebele, a.woreda_name ?? a.woreda].filter(Boolean).join(" · "),
+    details: [a.da_id, a.kebele && areaName(a.kebele), a.woreda && areaName(a.woreda)].filter(Boolean).join(" · "),
     href: `/agents/${encodeURIComponent(a.da_id)}`,
   }));
 }

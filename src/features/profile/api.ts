@@ -319,16 +319,54 @@ function asText(v: unknown): string {
   return parts.length ? parts.map(([key, value]) => `${key.replace(/_/g, " ")}: ${typeof value === "object" ? JSON.stringify(value) : String(value)}`).join(", ") : "—";
 }
 
+type NameOf = (property: string, value: unknown) => string | undefined;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "1990-03-12" as "12 Mar 1990"; anything else as sent. */
+const dateText = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}` : iso;
+};
+
 /**
- * Each changed property with its old and requested value as text. `nameOf` names a coded value (a specialisation or
- * marital status code); without a name the value is shown as sent.
+ * A row of a list (a certificate, the photo, a family member, an education record) as a reader's line: what it is
+ * called and its details, "Diploma in Plant Science · scan.png · issued 2020". The ids the backend finds the row by
+ * (document_id, record_id) are not shown. Null for a value that is not such a row, or that has nothing to show.
  */
-export function changeRows(request: ChangeRequest, nameOf: (property: string, value: unknown) => string | undefined = () => undefined): { field: string; label: string; from: string; to: string }[] {
+function listRowText(property: string, value: unknown, nameOf: NameOf): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const field = (key: string) => (typeof row[key] === "string" && row[key].trim() ? row[key].trim() : typeof row[key] === "number" ? String(row[key]) : "");
+  const coded = (key: string) => (field(key) ? nameOf(key, field(key)) || field(key) : "");
+  const list = property.split(":")[0];
+  let parts: string[];
+  if (list === "certificates") {
+    // The file name is told only beside a title: it is the title when there is none.
+    parts = [field("title") || field("name"), field("title") && field("name") !== field("title") ? field("name") : "", field("issuer"), field("issued_on") ? `issued ${field("issued_on").slice(0, 4)}` : "", field("expires_on") ? `expires ${dateText(field("expires_on"))}` : ""];
+  } else if (list === "photo") {
+    parts = [field("name")];
+  } else if (list === "family") {
+    parts = [field("name"), coded("relationship"), field("date_of_birth") ? `born ${dateText(field("date_of_birth"))}` : ""];
+  } else if (list === "record") {
+    parts = [coded("education_level"), field("passout_year") ? `passed ${field("passout_year")}` : ""];
+  } else {
+    return null;
+  }
+  return parts.filter(Boolean).join(" · ") || null;
+}
+
+/**
+ * Each changed property with its old and requested value as text. `nameOf` names a coded value (a specialisation,
+ * marital status, relationship or education level code); without a name the value is shown as sent. A list row reads
+ * as a line of its details (listRowText).
+ */
+export function changeRows(request: ChangeRequest, nameOf: NameOf = () => undefined): { field: string; label: string; from: string; to: string }[] {
+  const shown = (property: string, value: unknown) => nameOf(property, value) || listRowText(property, value, nameOf) || asText(value);
   return changesOf(request).map(({ property, old, new: next }) => ({
     field: property,
     label: profileFieldLabel(property),
-    from: nameOf(property, old) || asText(old),
-    to: nameOf(property, next) || asText(next),
+    from: shown(property, old),
+    to: shown(property, next),
   }));
 }
 

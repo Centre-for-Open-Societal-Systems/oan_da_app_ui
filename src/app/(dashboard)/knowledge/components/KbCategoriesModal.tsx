@@ -174,7 +174,8 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
                   </tbody>
                 </table>
               </div>
-              <TablePagination {...paginationProps} itemLabel="categories" />
+              {/* Stacked: the popup is narrower than a page, so the summary sits above the page buttons and none is cut off (DA-631). */}
+              <TablePagination {...paginationProps} itemLabel="categories" stacked />
             </div>
           )}
         </div>

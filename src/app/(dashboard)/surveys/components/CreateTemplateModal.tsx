@@ -13,7 +13,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { todayIso } from "@/lib/utils";
 import { AreaPicker, type AreaSelection } from "@/features/geo";
-import { listAgents, type ApiAgent } from "@/features/agents";
+import { listDaAgents, type ApiAgent } from "@/features/agents";
 import {
   DEFAULT_TARGET_FARMERS,
   QUESTION_MAX_LENGTH,
@@ -109,7 +109,7 @@ export function CreateTemplateModal({ onClose, onSaved, template }: CreateTempla
   useEffect(() => {
     if (draft.assignmentMode !== "Selected" && !agentWoreda) return;
     let current = true;
-    listAgents({ woreda: agentWoreda || undefined, limit: 500 })
+    listDaAgents({ filters: agentWoreda ? { woreda: [agentWoreda] } : {}, limit: 500, includeAttendance: false })
       .then(({ agents: rows }) => current && setAgentList({ woreda: agentWoreda, rows }))
       .catch((err: unknown) => current && setAgentList({ woreda: agentWoreda, rows: [], error: describeSurveyError(err) }));
     return () => {
