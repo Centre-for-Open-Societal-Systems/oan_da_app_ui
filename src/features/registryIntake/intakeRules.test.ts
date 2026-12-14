@@ -91,7 +91,7 @@ describe("multi-select", () => {
   it("is read as a field, with its list, and shown and required by its rules", () => {
     const disease = field("disease_type");
     expect(disease.kind).toBe("multi");
-    expect(disease.catalog).toEqual({ attribute: "LIVESTOCK_DISEASE", valueKey: "value_id" });
+    expect(disease.catalog).toMatchObject({ attribute: "LIVESTOCK_DISEASE", valueKey: "value_id" });
     expect(isFieldVisible(disease, { event_type: "MORTALITY" })).toBe(false);
     expect(isFieldVisible(disease, { event_type: "DISEASE" })).toBe(true);
     expect(isFieldRequired(disease, { event_type: "DISEASE" })).toBe(true);

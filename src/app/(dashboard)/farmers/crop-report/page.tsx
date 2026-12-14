@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CropReportForm } from "./components/CropReportForm";
+import { FarmerIntakeSurvey } from "../components/registry-intake/FarmerIntakeSurvey";
 
 export const metadata: Metadata = {
   title: "Crop Sown Survey | OpenAgriNet",
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 export default function CropReportPage() {
   return (
     <div className="flex w-full flex-col gap-4">
-      <CropReportForm />
+      <FarmerIntakeSurvey form="cropsown" />
     </div>
   );
 }

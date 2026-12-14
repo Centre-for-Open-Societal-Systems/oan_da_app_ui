@@ -1,5 +1,5 @@
 import { attributeText, catalogValue, type CatalogValue, type IntakeCatalogs } from "./catalogs";
-import type { IntakeCondition, IntakeField, IntakeForm, IntakeSection } from "./form";
+import { listKey, type IntakeCondition, type IntakeField, type IntakeForm, type IntakeSection } from "./form";
 
 // What the form's own rules say about a row: which fields show, which are required, what a dropdown offers, and the
 // values the form works out itself (an age, an animal's species, a next due date). Everything is read from the widget
@@ -115,10 +115,16 @@ export function isFieldRequired(field: IntakeField, row: IntakeRow): boolean {
  */
 const storedValue = (_field: IntakeField, value: CatalogValue): string => value.code;
 
+/** The list a dropdown offers on this row (the zones of the region it holds); none while it is not read. */
+function listOf(field: IntakeField | undefined, row: IntakeRow | undefined, catalogs: IntakeCatalogs): CatalogValue[] | undefined {
+  const key = field && listKey(field, row);
+  return key ? catalogs[key] : undefined;
+}
+
 /** The catalog value a field of the row holds, when that field is a dropdown. */
 function pickedValue(section: IntakeSection, name: string, row: IntakeRow, catalogs: IntakeCatalogs, listId?: string): CatalogValue | undefined {
-  const attribute = listId ?? section.fields.find((f) => f.name === name)?.catalog?.attribute;
-  return attribute ? catalogValue(catalogs[attribute], row[name]) : undefined;
+  const list = listId ? catalogs[listId] : listOf(section.fields.find((f) => f.name === name), row, catalogs);
+  return catalogValue(list, row[name]);
 }
 
 /**
@@ -130,7 +136,7 @@ function pickedValue(section: IntakeSection, name: string, row: IntakeRow, catal
 export function fieldChoices(section: IntakeSection, field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): IntakeChoice[] {
   if (field.options) return field.options.map((o) => ({ value: o.value, label: o.label }));
   if (!field.catalog) return [];
-  const all = catalogs[field.catalog.attribute] ?? [];
+  const all = listOf(field, row, catalogs) ?? [];
   let values = all.filter((v) => !field.hideValues.includes(v.id) && !field.hideValues.includes(v.code));
 
   // widget-filter-by, as the form states it: `field` is the field of the row whose value filters this list, `attribute`
@@ -169,12 +175,13 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
   return [{ value: current, label: catalogValue(all, current)?.name ?? current }, ...choices];
 }
 
-/** What a stored value reads as: the list's name for it, the fixed option's label, else the value itself. */
-export function displayValue(field: IntakeField, value: string | undefined, catalogs: IntakeCatalogs): string {
+/** What a stored value reads as: the list's name for it, the fixed option's label, else the value itself. `row` is the row it is on. */
+export function displayValue(field: IntakeField, value: string | undefined, catalogs: IntakeCatalogs, row?: IntakeRow): string {
   if (isBlank(value)) return "";
-  if (field.kind === "multi") return multiValues(value).map((v) => (field.catalog ? catalogValue(catalogs[field.catalog.attribute], v)?.name : undefined) ?? v).join(", ");
+  const list = listOf(field, row, catalogs);
+  if (field.kind === "multi") return multiValues(value).map((v) => catalogValue(list, v)?.name ?? v).join(", ");
   if (field.options) return field.options.find((o) => o.value === value)?.label ?? String(value);
-  if (field.catalog) return catalogValue(catalogs[field.catalog.attribute], value)?.name ?? String(value);
+  if (field.catalog) return catalogValue(list, value)?.name ?? String(value);
   return String(value);
 }
 
@@ -230,7 +237,7 @@ export function sourceKey(source: IntakeSection | undefined, row: IntakeRow, mat
 export function pickerAccepts(section: IntakeSection, picker: IntakeField, source: IntakeRow, catalogs: IntakeCatalogs): boolean {
   if (!picker.autofill) return true;
   return Object.entries(picker.autofill.fields).every(([target, from]) => {
-    const list = catalogs[section.fields.find((f) => f.name === target)?.catalog?.attribute ?? ""];
+    const list = listOf(section.fields.find((f) => f.name === target), source, catalogs);
     return !list || isBlank(source[from]) || !!catalogValue(list, source[from]);
   });
 }
@@ -251,7 +258,7 @@ export function pickerChoices(form: IntakeForm, section: IntakeSection, picker: 
     seen.add(key);
     const about = Object.values(fields).flatMap((name) => {
       const from = source?.fields.find((f) => f.name === name);
-      const shown = from ? displayValue(from, row[name], catalogs) : (row[name] ?? "");
+      const shown = from ? displayValue(from, row[name], catalogs, row) : (row[name] ?? "");
       return shown ? [shown] : [];
     });
     return [{ value: key, label: [key, ...about].join(" · ") }];
@@ -263,7 +270,7 @@ function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, don
   for (const field of section.fields) {
     // A dropdown holds the value's code; an id kept from before (a draft) is read as the code it names.
     if (field.catalog && !isBlank(next[field.name])) {
-      const list = catalogs[field.catalog.attribute];
+      const list = listOf(field, next, catalogs);
       const asCode = (one: string) => catalogValue(list, one)?.code ?? one;
       next[field.name] = field.kind === "multi" ? multiValue(multiValues(next[field.name]).map(asCode)) : asCode(String(next[field.name]));
     }
@@ -271,7 +278,7 @@ function deriveRow(form: IntakeForm, section: IntakeSection, row: IntakeRow, don
       const spellings: Record<string, string[]> = {};
       for (const one of field.kind === "multi" ? multiValues(next[field.name]) : isBlank(next[field.name]) ? [] : [String(next[field.name])]) {
         const option = field.options?.find((o) => o.value === one);
-        const picked = field.catalog ? catalogValue(catalogs[field.catalog.attribute], one) : undefined;
+        const picked = field.catalog ? catalogValue(listOf(field, next, catalogs), one) : undefined;
         const all = option ? [option.label, String(option.raw)] : picked ? [picked.id, picked.code, picked.name] : [];
         if (all.length) spellings[one] = all.filter((s) => !isBlank(s));
       }
@@ -373,6 +380,12 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
     const before = field.notBefore && row[field.notBefore.field];
     if (field.notBefore && before && value < before) return field.notBefore.message ?? `${field.label} is too early.`;
   }
+  if (field.name === "crop_year") {
+    // Crops are reported for this year or one ahead; a date-shaped value is read by its year.
+    const year = new Date().getFullYear();
+    const held = /^\d{4}/.exec(value)?.[0];
+    if (!held || Number(held) < year) return `${field.label} must be the current year (${year}) or a later year.`;
+  }
   return undefined;
 }
 
@@ -383,26 +396,38 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
 function staleChoice(section: IntakeSection, field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): string | undefined {
   const held = row[field.name];
   // A list that was not read rules nothing out.
-  if (!field.filterBy || isBlank(held) || !field.catalog || !catalogs[field.catalog.attribute]) return undefined;
+  if (!field.filterBy || isBlank(held) || !listOf(field, row, catalogs)) return undefined;
   const choices = fieldChoices(section, field, { ...row, [field.name]: "" }, catalogs);
   if (choices.some((c) => c.value === held)) return undefined;
   const by = section.fields.find((f) => f.name === field.filterBy?.field)?.label ?? field.filterBy.field;
   // The other field put back to "Select …" counts as not chosen: only the values of no such attribute fit then.
   const why = isBlank(row[field.filterBy.field]) ? `cannot be kept while no ${by} is chosen` : `does not go with the ${by} chosen`;
-  return `${field.label}: "${displayValue(field, held, catalogs)}" ${why}. Choose another from the list.`;
+  return `${field.label}: "${displayValue(field, held, catalogs, row)}" ${why}. Choose another from the list.`;
 }
 
 /**
  * What changing `name` to `value` does to the rest of the row: a dropdown filtered by that field (widget-filter-by) that
  * holds a value its list no longer offers is emptied, so a breed of the old species never stays beside a new one, or
- * beside no species at all. Returns the whole patch, the changed field included. A list not read yet empties nothing.
+ * beside no species at all. A dropdown whose list hangs under that field (the zone under the region) is emptied when it
+ * changes, and so are the ones under it in turn. Returns the whole patch, the changed field included. A list not read
+ * yet empties nothing.
  */
 export function changeField(section: IntakeSection, row: IntakeRow, name: string, value: string, catalogs: IntakeCatalogs): IntakeRow {
   const patch: IntakeRow = { [name]: value };
   const next = { ...row, ...patch };
+  if ((row[name] ?? "") !== value) {
+    const changed = [name];
+    for (let i = 0; i < changed.length; i++) {
+      for (const field of section.fields) {
+        if (field.catalog?.parentField !== changed[i] || changed.includes(field.name)) continue;
+        changed.push(field.name);
+        if (!isBlank(next[field.name])) patch[field.name] = next[field.name] = "";
+      }
+    }
+  }
   for (const field of section.fields) {
     const held = next[field.name];
-    if (field.filterBy?.field !== name || field.name === name || isBlank(held) || !field.catalog || !catalogs[field.catalog.attribute]) continue;
+    if (field.filterBy?.field !== name || field.name === name || isBlank(held) || !listOf(field, next, catalogs)) continue;
     const offered = fieldChoices(section, field, { ...next, [field.name]: "" }, catalogs).map((c) => c.value);
     if (field.kind === "multi") {
       const kept = multiValues(held).filter((v) => offered.includes(v));
@@ -504,15 +529,15 @@ function geoHierarchy(row: IntakeRow): Record<string, unknown> {
  * "HEALTHY"), whatever the screen holds for it (its id, LIVESTOCK_HEALTH_STATUS_HEALTHY, when the form's valueKey is
  * value_id). A value the list does not have, or a list that was not read, is sent as it is held.
  */
-function sentValue(field: IntakeField, value: string, catalogs?: IntakeCatalogs): string {
+function sentValue(field: IntakeField, value: string, row: IntakeRow, catalogs?: IntakeCatalogs): string {
   if (!field.catalog || !catalogs) return value;
-  return catalogValue(catalogs[field.catalog.attribute], value)?.code ?? value;
+  return catalogValue(listOf(field, row, catalogs), value)?.code ?? value;
 }
 
-function toStored(field: IntakeField, value: string, catalogs?: IntakeCatalogs): unknown {
+function toStored(field: IntakeField, value: string, row: IntakeRow, catalogs?: IntakeCatalogs): unknown {
   if (field.kind === "number") return Number(value);
-  if (field.kind === "multi") return multiValues(value).map((one) => sentValue(field, one, catalogs));
-  if (field.catalog) return sentValue(field, value.trim(), catalogs);
+  if (field.kind === "multi") return multiValues(value).map((one) => sentValue(field, one, row, catalogs));
+  if (field.catalog) return sentValue(field, value.trim(), row, catalogs);
   if (field.options) return field.options.find((o) => o.value === value)?.raw ?? value;
   return value.trim();
 }
@@ -559,7 +584,7 @@ export function buildSectionRecords(form: IntakeForm, section: IntakeSection, ro
         record[field.geo.value] = value;
         if (field.geo.hierarchy) record[field.geo.hierarchy] = geoHierarchy(row);
       } else {
-        record[field.name] = toStored(field, value, catalogs);
+        record[field.name] = toStored(field, value, row, catalogs);
       }
     }
     if (!Object.keys(record).length) return [];
