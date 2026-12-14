@@ -100,7 +100,7 @@ async function readInbox(): Promise<Inbox> {
 // GET /approvals/{reference_doctype}/{reference_name}; a decision is POST /approvals/action or /approvals/bulk_action
 // (approve / reject, with an optional remark).
 // The queue is filtered by status (Pending by default, Decided = the history, All) and paged on screen. After a
-// decision the row shows its new status until reload, and stays in the Pending list until then.
+// decision the row takes its new status at once, so an approved or rejected request leaves the Pending list.
 export function useApprovals() {
   const role = useAuthStore((s) => s.role);
   /** The request a notification link names, if any. */
@@ -213,8 +213,9 @@ export function useApprovals() {
   }
 
   const kinds = APPROVAL_TABS.find((t) => t.key === tab)?.kinds ?? null;
-  // A request decided here stays in the Pending list, showing its new status, until the next load.
-  const inStatus = (r: ApprovalRequest) => statusFilter === "all" || r.id in decided || (statusFilter === "pending") === PENDING_CHIPS.has(r.status);
+  // A request decided here takes its new status at once: an approved or rejected one leaves the Pending list for the
+  // Decided one, and one that waits for a further approval stays Pending.
+  const inStatus = (r: ApprovalRequest) => statusFilter === "all" || (statusFilter === "pending") === PENDING_CHIPS.has(r.status);
   const filtered = requests.filter((r) => (!kinds || kinds.includes(r.kind)) && inStatus(r));
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
