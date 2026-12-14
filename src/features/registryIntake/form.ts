@@ -40,8 +40,11 @@ export interface IntakeField {
   pattern?: string;
   patternMessage?: string;
   rules: IntakeRule[];
-  /** The Master Data list behind a dropdown and the column of it the registry stores. */
-  catalog?: { attribute: string; valueKey: string };
+  /**
+   * The Master Data list behind a dropdown: `attribute` names it, `params` are what GET /get_master_data is asked. With
+   * `parentField` the list is the one under the value that field of the row holds (the zones of the region picked).
+   */
+  catalog?: { attribute: string; valueKey: string; params: ListParams; parentField?: string };
   options?: IntakeOption[];
   /** Values of the list the form never offers. */
   hideValues: string[];
@@ -65,6 +68,15 @@ export interface IntakeField {
   notBefore?: { field: string; message?: string };
   /** A place picker: the fields it writes. */
   geo?: { value: string; hierarchy?: string };
+}
+
+/** The query of one GET /get_master_data read (data_type, field_name, parent, page_size). */
+export type ListParams = Record<string, string | number>;
+
+/** One dropdown list to read: `key` is what the screen keeps it under. */
+export interface ListRequest {
+  key: string;
+  params: ListParams;
 }
 
 export interface IntakeSection {
@@ -171,8 +183,8 @@ function readField(widget: Json): IntakeField | null {
     minDate: text(options.minDate),
   };
 
-  const attribute = text(params.attribute_id);
-  if (attribute) field.catalog = { attribute, valueKey: text(source.valueKey) ?? "value_id" };
+  const catalog = readCatalog(source, params);
+  if (catalog) field.catalog = catalog;
   const fixed = objects(source.options).map((o): IntakeOption => ({ value: String(o.value), label: text(o.label) ?? String(o.value), raw: o.value }));
   if (fixed.length) field.options = fixed;
   if (filterBy && text(filterBy.field) && text(filterBy.attribute)) {
@@ -196,6 +208,50 @@ function readField(widget: Json): IntakeField | null {
   if (text(validation.notBeforeField)) field.notBefore = { field: String(validation.notBeforeField), message: text(validation.notBeforeFieldMessage) };
   if (kind === "geo" && isObject(path)) field.geo = { value: name, hierarchy: lastPart(path.hierarchy) };
   return field;
+}
+
+/** The top of the geo tree: a list whose parent is the country needs no other field picked first. */
+const COUNTRY_PARENT = "ET";
+/** Master Data serves at most 1000 rows a page; every form list is far smaller. */
+const PAGE_SIZE = 1000;
+
+/** The read of a Master Data attribute named by id only (widget-data-source params.attribute_id, widget-options-by list). */
+export const attributeParams = (attribute: string): ListParams => ({ data_type: "attribute", field_name: attribute, page_size: PAGE_SIZE });
+
+/**
+ * The list behind a dropdown. A source with service "get_master_data" is read with its own params; an attribute list is
+ * kept under its field_name (the name filter-by and options-by use), any other under data_type:field_name. A params
+ * parent other than the country is the name of the field whose value is the parent: the list is read once it is picked.
+ * A source naming only params.attribute_id is an attribute list.
+ */
+function readCatalog(source: Json, params: Json): IntakeField["catalog"] {
+  const valueKey = text(source.valueKey) ?? "value_id";
+  const attributeId = text(params.attribute_id);
+  if (attributeId) return { attribute: attributeId, valueKey, params: attributeParams(attributeId) };
+  const name = text(params.field_name);
+  if (source.service !== "get_master_data" || !name) return undefined;
+  const dataType = text(params.data_type) ?? "attribute";
+  const sent = Object.fromEntries(Object.entries(params).filter(([, v]) => typeof v === "string" || typeof v === "number")) as ListParams;
+  const parent = text(params.parent);
+  const parentField = parent && parent !== COUNTRY_PARENT ? parent : undefined;
+  return { attribute: dataType === "attribute" ? name : `${dataType}:${name}`, valueKey, params: sent, ...(parentField ? { parentField } : {}) };
+}
+
+/** What a dropdown's list is kept under for this row; none while the field it hangs under is empty. */
+export function listKey(field: IntakeField, row?: Record<string, string>): string | undefined {
+  const catalog = field.catalog;
+  if (!catalog) return undefined;
+  if (!catalog.parentField) return catalog.attribute;
+  const parent = row?.[catalog.parentField]?.trim();
+  return parent ? `${catalog.attribute}@${parent}` : undefined;
+}
+
+/** The read of a dropdown's list for this row: its params, with the parent field's value as parent. */
+export function listRequest(field: IntakeField, row?: Record<string, string>): ListRequest | undefined {
+  const key = listKey(field, row);
+  if (!key || !field.catalog) return undefined;
+  const { params, parentField } = field.catalog;
+  return { key, params: parentField ? { ...params, parent: row![parentField].trim() } : params };
 }
 
 /** A map-point widget (oan-geo-point) is drawn as its two coordinates: plain numbers the registry stores as they are. */
@@ -252,31 +308,31 @@ export function readIntakeForm(answer: { register_id?: string; form_id?: string;
 
 /**
  * The dropdown lists one section needs to be drawn and checked: those of its own fields, and those of the fields a
- * picker of it copies from its source section (their values are shown and checked here too).
+ * picker of it copies from its source section (their values are shown and checked here too). A list under another
+ * field's value (zones of a region) is asked for each of `rows` that holds that value.
  */
-export function sectionAttributes(form: IntakeForm, section: IntakeSection): string[] {
-  const found = new Set<string>();
-  const add = (field: IntakeField | undefined) => {
-    if (field?.catalog) found.add(field.catalog.attribute);
-    if (field?.optionsBy?.list) found.add(field.optionsBy.list);
+export function sectionLists(form: IntakeForm, section: IntakeSection, rows: Record<string, string>[] = []): ListRequest[] {
+  const found = new Map<string, ListRequest>();
+  const add = (field: IntakeField | undefined, row?: Record<string, string>) => {
+    const list = field && listRequest(field, row);
+    if (list) found.set(list.key, list);
+    if (field?.optionsBy?.list) found.set(field.optionsBy.list, { key: field.optionsBy.list, params: attributeParams(field.optionsBy.list) });
   };
   for (const field of section.fields) {
     add(field);
+    if (field.catalog?.parentField) for (const row of rows) add(field, row);
     if (!field.autofill) continue;
     const source = form.sections.find((s) => s.id === field.autofill?.sourceSectionId);
     for (const name of Object.values(field.autofill.fields)) add(source?.fields.find((f) => f.name === name));
   }
-  return [...found];
+  return [...found.values()];
 }
 
-/** Every dropdown list the form names, once. */
-export function catalogAttributes(form: IntakeForm): string[] {
-  const found = new Set<string>();
-  for (const section of form.sections) {
-    for (const field of section.fields) {
-      if (field.catalog) found.add(field.catalog.attribute);
-      if (field.optionsBy?.list) found.add(field.optionsBy.list);
-    }
-  }
-  return [...found];
-}
+/** The keys of the lists a section needs whatever its rows hold (see sectionLists). */
+export const sectionAttributes = (form: IntakeForm, section: IntakeSection): string[] => sectionLists(form, section).map((l) => l.key);
+
+/** Every dropdown list the form needs whatever its rows hold, once. */
+export const catalogLists = (form: IntakeForm): ListRequest[] => [...new Map(form.sections.flatMap((s) => sectionLists(form, s)).map((l) => [l.key, l])).values()];
+
+/** The keys of catalogLists. */
+export const catalogAttributes = (form: IntakeForm): string[] => catalogLists(form).map((l) => l.key);

@@ -4,6 +4,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { loadIntakeCatalogs, readCatalogRows, type IntakeCatalogs } from "./catalogs";
 import { catalogAttributes, readIntakeForm, sectionAttributes } from "./form";
 import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, fillKnownValues, isFieldRequired, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
+import { listIntakeForms } from "./api";
 import { submitIntake, type IntakeProgress } from "./submit";
 import { loadIntakeForm } from "./useIntakeForm";
 
@@ -249,7 +250,7 @@ describe("readIntakeForm", () => {
 
   it("reads what each widget says about its field", () => {
     expect(field(ANIMALS, "species")).toMatchObject({ kind: "select", required: true, stored: true, catalog: { attribute: "SPECIES", valueKey: "value_id" }, hideValues: ["OTHER"] });
-    expect(field(ANIMALS, "gender").catalog).toEqual({ attribute: "SEX", valueKey: "value_code" });
+    expect(field(ANIMALS, "gender").catalog).toEqual({ attribute: "SEX", valueKey: "value_code", params: { data_type: "attribute", field_name: "SEX", page_size: 1000 } });
     expect(field(ANIMALS, "quantity")).toMatchObject({ kind: "number", integer: true });
     expect(field(ANIMALS, "species_rules")).toMatchObject({ stored: false, hidden: true });
     expect(field(ANIMALS, "age")).toMatchObject({ kind: "age", readOnly: true, ageFrom: "date_of_birth" });
@@ -396,6 +397,19 @@ describe("validateIntake", () => {
     // Only the section asked for.
     expect(Object.keys(validateIntake(form, deriveValues(form, wrong, CATALOGS), HOLDING))).toEqual([fieldId(HOLDING, 0, "farmer_id")]);
   });
+
+  it("takes a crop year of this year or later only", () => {
+    const year = new Date().getFullYear();
+    const cropYear = { ...field(HOLDING, "latitude"), name: "crop_year", label: "Crop year", kind: "text" as const, required: false, rules: [] };
+    const withYear = { ...form, sections: form.sections.map((s) => (s.id === HOLDING ? { ...s, fields: [...s.fields, cropYear] } : s)) };
+    const errorFor = (crop_year: string) => validateIntake(withYear, { ...filled(), [HOLDING]: [{ ...filled()[HOLDING][0], crop_year }] }, HOLDING)[fieldId(HOLDING, 0, "crop_year")];
+    const message = `Crop year must be the current year (${year}) or a later year.`;
+    expect(errorFor(String(year - 1))).toBe(message);
+    expect(errorFor("abcd")).toBe(message);
+    expect(errorFor(String(year))).toBeUndefined();
+    expect(errorFor(String(year + 1))).toBeUndefined();
+    expect(errorFor("")).toBeUndefined();
+  });
 });
 
 describe("buildSectionRecords", () => {
@@ -477,7 +491,7 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     fetchMock.mockImplementation(async (input) => (String(input).endsWith("/finalize") ? json({ status: "success", data: { submission_id: "sub-1", application_reference: "APP-7" } }) : json(saved)));
     const steps: IntakeProgress[] = [];
 
-    const done = await submitIntake("livestock", form, deriveValues(form, filled(), CATALOGS), null, (p) => steps.push(p));
+    const done = await submitIntake("livestock", "form-1", form, deriveValues(form, filled(), CATALOGS), null, (p) => steps.push(p));
 
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
       "/v1/da-services/registry_intake_form",
@@ -485,11 +499,11 @@ describe("submitIntake and loadIntakeCatalogs", () => {
       "/v1/da-services/registry_intake_form",
       "/v1/da-services/registry_intake_form/finalize",
     ]);
-    expect(bodyOf(0)).toMatchObject({ form_name: "livestock", submission_id: null, section_id: HOLDING, section_register_id: OWN });
+    expect(bodyOf(0)).toMatchObject({ form_name: "livestock", form_id: "form-1", submission_id: null, section_id: HOLDING, section_register_id: OWN });
     expect(bodyOf(1)).toMatchObject({ submission_id: "sub-1", section_id: ANIMALS, section_register_id: ANIMAL_REG });
     expect(bodyOf(1).section_payload[0].link_internal_record_id).toBe("row-1");
     expect(bodyOf(2).section_payload[0]).toMatchObject({ species: "CATTLE", link_internal_record_id: "row-1" });
-    expect(bodyOf(3)).toEqual({ form_name: "livestock", submission_id: "sub-1" });
+    expect(bodyOf(3)).toEqual({ form_name: "livestock", form_id: "form-1", submission_id: "sub-1" });
     expect(steps.map((s) => s.saved)).toEqual([[HOLDING], [HOLDING, ANIMALS], [HOLDING, ANIMALS, EVENTS]]);
     expect(done).toMatchObject({ submissionId: "sub-1", subjectRecordId: "row-1", reference: "APP-7" });
   });
@@ -498,7 +512,7 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     fetchMock.mockImplementation(async (input) => (String(input).endsWith("/finalize") ? json({ status: "success", data: { submission_id: "sub-1" } }) : json(saved)));
     const progress = { submissionId: "sub-1", subjectRecordId: "an-earlier-row", saved: [] };
 
-    const done = await submitIntake("livestock", form, deriveValues(form, filled(), CATALOGS), progress, () => {});
+    const done = await submitIntake("livestock", "form-1", form, deriveValues(form, filled(), CATALOGS), progress, () => {});
 
     expect(bodyOf(1).section_payload[0].link_internal_record_id).toBe("row-1");
     expect(done.subjectRecordId).toBe("row-1");
@@ -525,7 +539,7 @@ describe("submitIntake and loadIntakeCatalogs", () => {
       return json({ status: "success", data: { submission_id: "sub-1", section_payloads: [{ section_register_id: OWN, records: [{ internal_record_id: ids.shift() }] }] } });
     });
 
-    await submitIntake("livestock", split, { who: [{ farmer_id: "FR-1" }], by: [{ surveyor_name: "Abebe" }], kids: [{ tag: "T1" }] }, null, () => {});
+    await submitIntake("livestock", "form-1", split, { who: [{ farmer_id: "FR-1" }], by: [{ surveyor_name: "Abebe" }], kids: [{ tag: "T1" }] }, null, () => {});
 
     expect(bodyOf(0)).toMatchObject({ section_id: "who", submission_id: null, section_payload: [{ farmer_id: "FR-1", surveyor_name: "Abebe" }] });
     expect(bodyOf(0).section_payload[0]).not.toHaveProperty("internal_record_id");
@@ -537,7 +551,7 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     fetchMock.mockImplementation(async (input) => (String(input).endsWith("/finalize") ? json({ status: "success", data: { submission_id: "sub-1" } }) : json(saved)));
     const progress = { submissionId: "sub-1", subjectRecordId: "row-1", saved: [HOLDING, ANIMALS] };
 
-    await submitIntake("livestock", form, deriveValues(form, filled(), CATALOGS), progress, () => {});
+    await submitIntake("livestock", "form-1", form, deriveValues(form, filled(), CATALOGS), progress, () => {});
 
     expect(fetchMock.mock.calls).toHaveLength(2);
     expect(bodyOf(0)).toMatchObject({ submission_id: "sub-1", section_id: EVENTS });
@@ -556,14 +570,33 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     expect(catalogs).toEqual({ SPECIES: [{ id: "CATTLE", code: "CATTLE", name: "Cattle", attributes: { requires_ear_tag: true } }] });
   });
 
+  it("lists a survey's intake forms by form_name, leaving out rows without a form_id", async () => {
+    // GET /get_all_intake_forms?form_name=cropsown on development (2026-12-14), shortened.
+    const forms = [
+      { form_description: "Cultivation intake form", form_id: "6be15ab9", form_mnemonic: "Crop cultivation intake", register_id: "reg-crop", register_mnemonic: "CropSown", number_of_verifications: 0, used_only_in_ingestion_pipeline: false },
+      { form_description: "Harvesting intake form", form_id: "52150a37", form_mnemonic: "Crop harvesting intake", register_id: "reg-crop", register_mnemonic: "CropSown", number_of_verifications: 0, used_only_in_ingestion_pipeline: false },
+      { form_description: "Broken row", form_id: "" },
+    ];
+    fetchMock.mockResolvedValueOnce(json({ status: "success", data: forms }));
+
+    const listed = await listIntakeForms("cropsown");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/get_all_intake_forms?form_name=cropsown");
+    expect(listed.map((f) => [f.form_id, f.form_description])).toEqual([["6be15ab9", "Cultivation intake form"], ["52150a37", "Harvesting intake form"]]);
+
+    fetchMock.mockResolvedValueOnce(json({ status: "success", data: null }));
+    await expect(listIntakeForms("livestock")).resolves.toEqual([]);
+  });
+
   it("shares one read of the form between two screens that ask at the same time, and reads again afterwards", async () => {
     fetchMock.mockImplementation(async (input) => (String(input).includes("/registry_intake_form") ? json({ status: "success", data: ANSWER }) : json({ status: "success", data: [] })));
     const formCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("/registry_intake_form")).length;
 
-    const [first, second] = await Promise.all([loadIntakeForm("livestock"), loadIntakeForm("livestock")]);
+    const [first, second] = await Promise.all([loadIntakeForm("livestock", "form-1"), loadIntakeForm("livestock", "form-1")]);
     expect(second).toBe(first);
     expect(first.form.sections).toHaveLength(3);
     expect(formCalls()).toBe(1);
+    // The form is read by the form_id picked from GET /get_all_intake_forms, with its survey's form_name.
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/registry_intake_form?form_id=form-1&form_name=livestock");
     // The form alone is read: no dropdown list is asked for until a step that needs it is shown.
     expect(fetchMock.mock.calls).toHaveLength(1);
 
@@ -571,7 +604,7 @@ describe("submitIntake and loadIntakeCatalogs", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + 16_000);
-      await loadIntakeForm("livestock");
+      await loadIntakeForm("livestock", "form-1");
       expect(formCalls()).toBe(2);
     } finally {
       vi.useRealTimers();

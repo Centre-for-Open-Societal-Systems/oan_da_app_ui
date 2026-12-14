@@ -12,22 +12,50 @@ export interface NotificationPage {
   unreadCount: number;
 }
 
+/**
+ * The "mark read" calls still on their way. A list read waits for them, so a screen opened right after "Mark all read"
+ * (the drawer's "View all notifications") does not read, and show, the state from before it (DA-525).
+ */
+const pendingReads = new Set<Promise<unknown>>();
+function tracked<T>(write: Promise<T>): Promise<T> {
+  pendingReads.add(write);
+  const done = () => pendingReads.delete(write);
+  write.then(done, done);
+  return write;
+}
+
 /** GET /v1/da-services/notifications: the signed-in user's own notifications, newest first. */
 export async function listNotifications({ unread = false, limit = 20, start = 0 } = {}): Promise<NotificationPage> {
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   if (unread) query.set("unread", "1");
+  // A failed write is reported by its own caller; the list is read either way.
+  if (pendingReads.size) await Promise.allSettled([...pendingReads]);
   const res = await authRequest<ListResponse>(`/da-services/notifications?${query}`);
   return { items: res.data, unreadCount: res.meta.unread_count };
 }
 
 /** POST /notifications/{id}/read. Already-read rows are left as they are. */
 export async function markNotificationRead(id: string): Promise<void> {
-  await authRequest(`/da-services/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+  await tracked(authRequest(`/da-services/notifications/${encodeURIComponent(id)}/read`, { method: "POST" }));
 }
 
 /** POST /notifications/read-all. */
 export async function markAllNotificationsRead(): Promise<void> {
-  await authRequest("/da-services/notifications/read-all", { method: "POST" });
+  await tracked(authRequest("/da-services/notifications/read-all", { method: "POST" }));
+}
+
+/**
+ * Where a notification's link opens in the portal. The backend points a waiting profile change at
+ * "/profile/change-requests/<request>", a page the portal does not have: such a request is decided in the Approvals
+ * inbox, so the link opens that with the request selected (its details on the right). A follow-up task is pointed at
+ * "/tasks/<task>", which the portal does not have either: follow-ups are worked from Field Visits. Any other link is
+ * used as sent.
+ */
+export function notificationRoute(href: string): string {
+  if (/^\/tasks(\/|$)/.test(href)) return "/visits";
+  const found = /^\/profile\/change-requests(?:\/([^/?#]+))?/.exec(href);
+  if (!found) return href;
+  return found[1] ? `/approvals?${new URLSearchParams({ request: decodeURIComponent(found[1]) })}` : "/approvals";
 }
 
 /** The notification kind the broadcast engine writes when a message reaches this user. */

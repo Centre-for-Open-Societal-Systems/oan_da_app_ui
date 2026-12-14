@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { APPROVAL_TABS, type ApprovalRequest, type ApprovalTab } from "@/features/agents";
 import { useAreaNames } from "@/features/geo";
 import { describeProfileError, fetchAgent, listChangeRequests, useChangeValueNames, type ChangeRequest } from "@/features/profile";
@@ -99,9 +100,11 @@ async function readInbox(): Promise<Inbox> {
 // GET /approvals/{reference_doctype}/{reference_name}; a decision is POST /approvals/action or /approvals/bulk_action
 // (approve / reject, with an optional remark).
 // The queue is filtered by status (Pending by default, Decided = the history, All) and paged on screen. After a
-// decision the row shows its new status until reload, and stays in the Pending list until then.
+// decision the row takes its new status at once, so an approved or rejected request leaves the Pending list.
 export function useApprovals() {
   const role = useAuthStore((s) => s.role);
+  /** The request a notification link names, if any. */
+  const linkedRequest = useSearchParams().get("request");
   /** Only a Supervisor or an Admin decides; an Executive reads only. The workflow says which requests each may decide. */
   const canDecide = role === "Supervisor" || role === "Admin";
 
@@ -189,9 +192,30 @@ export function useApprovals() {
     return [...profile, ...assignments].map(withDecision);
   }, [rows, inbox, docs, decided, areaNames, agentNames, nameOf, canDecide]);
 
+  // A notification opens the queue on its request (/approvals?request=<id>): once the queue is read, that request is
+  // selected, on the page that holds it, with the status filter widened when it is no longer waiting. Done once per
+  // link and load, so the user can move on from it.
+  const linkKey = linkedRequest && rows !== null ? `${linkedRequest}:${attempt}` : null;
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
+  const [linkMissing, setLinkMissing] = useState<string | null>(null);
+  if (linkKey && linkKey !== openedLink) {
+    setOpenedLink(linkKey);
+    const target = requests.find((r) => r.id === linkedRequest);
+    setLinkMissing(target ? null : linkedRequest);
+    if (target) {
+      const waiting = PENDING_CHIPS.has(target.status);
+      const pool = requests.filter((r) => !waiting || PENDING_CHIPS.has(r.status));
+      setTabState("all");
+      setStatusFilterState(waiting ? "pending" : "all");
+      setPage(Math.floor(pool.indexOf(target) / pageSize) + 1);
+      setSelectedId(target.id);
+    }
+  }
+
   const kinds = APPROVAL_TABS.find((t) => t.key === tab)?.kinds ?? null;
-  // A request decided here stays in the Pending list, showing its new status, until the next load.
-  const inStatus = (r: ApprovalRequest) => statusFilter === "all" || r.id in decided || (statusFilter === "pending") === PENDING_CHIPS.has(r.status);
+  // A request decided here takes its new status at once: an approved or rejected one leaves the Pending list for the
+  // Decided one, and one that waits for a further approval stays Pending.
+  const inStatus = (r: ApprovalRequest) => statusFilter === "all" || (statusFilter === "pending") === PENDING_CHIPS.has(r.status);
   const filtered = requests.filter((r) => (!kinds || kinds.includes(r.kind)) && inStatus(r));
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -339,6 +363,9 @@ export function useApprovals() {
     loading: rows === null && !loadError,
     loadError,
     sourceError,
+    /** The request a notification named, when it is not in the caller's queue. */
+    linkMissing,
+    dismissLinkMissing: () => setLinkMissing(null),
     reload: () => setAttempt((n) => n + 1),
     canDecide,
     deciding,

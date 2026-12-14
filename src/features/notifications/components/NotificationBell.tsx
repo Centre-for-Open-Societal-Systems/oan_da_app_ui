@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { NotificationsPanel, type AppNotification, type NotificationsTab } from "@/components/layout/NotificationsPanel";
 import { sharedRead } from "@/lib/sharedRead";
 import { useAuthStore } from "@/store/useAuthStore";
-import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../api";
+import { listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "../api";
 
 const PAGE_SIZE = 20;
 // The badge re-reads the unread count this often while the tab is visible.
@@ -112,7 +112,7 @@ export function NotificationBell() {
     }
     if (n.href) {
       setIsOpen(false);
-      router.push(n.href);
+      router.push(notificationRoute(n.href));
     }
   };
 
@@ -121,7 +121,11 @@ export function NotificationBell() {
     if (!hasSession) return;
     setList((prev) => (prev ? { ...prev, items: prev.items.map((n) => ({ ...n, read: true })) } : prev));
     setUnreadCount(0);
-    markAllNotificationsRead().catch(refreshCount);
+    // Not saved: the list is read again, so the drawer shows what the server really holds instead of "all read".
+    markAllNotificationsRead().catch(() => {
+      setReload((n) => n + 1);
+      refreshCount();
+    });
   };
 
   return (

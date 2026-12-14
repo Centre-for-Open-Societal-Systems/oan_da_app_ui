@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSharedReads } from "@/lib/sharedRead";
-import { agentEmail, apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, includeAttendanceFor, listAgents, listDaAgents } from "./api";
+import { agentEmail, apiAgentToAgent, describeImportException, importStatusLabel, listAllImportExceptions, fetchMyTeamTree, includeAttendanceFor, listDaAgents } from "./api";
 
 const { authRequest } = vi.hoisted(() => ({ authRequest: vi.fn() }));
 vi.mock("@/features/auth", () => ({ authRequest }));
@@ -140,39 +140,6 @@ describe("fetchMyTeamTree", () => {
   it("reads no node as an empty tree", async () => {
     authRequest.mockResolvedValueOnce({ data: { team: "none", tree: null } });
     expect(await fetchMyTeamTree()).toEqual({ team: "none", tree: null });
-  });
-});
-
-describe("listAgents", () => {
-  it("sends several values per filter comma-separated and returns the facets", async () => {
-    const facets = { region: [{ value: "ET04", label: "Oromia", count: 2 }] };
-    authRequest.mockResolvedValueOnce({ data: { agents: [], total: 0, facets } });
-
-    const result = await listAgents({ search: "abe", filters: { region: ["ET04", "ET03"], approval_status: ["Published"] }, limit: 25 });
-
-    const params = new URLSearchParams((authRequest.mock.calls[0][0] as string).split("?")[1]);
-    expect(params.get("region")).toBe("ET04,ET03");
-    expect(params.get("approval_status")).toBe("Published");
-    expect(params.get("search")).toBe("abe");
-    expect(params.get("limit")).toBe("25");
-    expect(result.facets).toEqual(facets);
-  });
-
-  it("keeps the single-value parameters other screens use", async () => {
-    authRequest.mockResolvedValueOnce({ data: { agents: [], total: 0 } });
-
-    const result = await listAgents({ woreda: "ET04-W01", activeStatus: "Active" });
-
-    const params = new URLSearchParams((authRequest.mock.calls[0][0] as string).split("?")[1]);
-    expect(params.get("woreda")).toBe("ET04-W01");
-    expect(params.get("active_status")).toBe("Active");
-    expect(result.facets).toEqual({});
-  });
-
-  it("lets the filters win over a single value of the same field", async () => {
-    authRequest.mockResolvedValueOnce({ data: { agents: [], total: 0 } });
-    await listAgents({ woreda: "ET04-W01", filters: { woreda: ["ET03-W02"] } });
-    expect(new URLSearchParams((authRequest.mock.calls[0][0] as string).split("?")[1]).get("woreda")).toBe("ET03-W02");
   });
 });
 

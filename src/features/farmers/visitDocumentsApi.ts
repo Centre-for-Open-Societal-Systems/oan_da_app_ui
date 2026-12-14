@@ -1,4 +1,4 @@
-import { authRequest, openAuthFile } from "@/features/auth";
+import { authRequest, fetchAuthFile } from "@/features/auth";
 
 // A farmer's visit documents: everything attached to any of the farmer's visits (evidence from Log Visit Outcome and
 // the visit's Evidence panel), for the farmer profile's Documents tab. Backend PR #150 (DA-463).
@@ -28,10 +28,7 @@ export async function listFarmerVisitDocuments(farmerId: string, { limit = 500, 
   return res.data ?? [];
 }
 
-/**
- * GET /farmers/{farmer_id}/attachments/{id}/view: opens the document inline in `tab` (a window opened during the click),
- * or saves it when there is no tab.
- */
-export function openFarmerVisitDocument(farmerId: string, doc: Pick<FarmerVisitDocument, "id" | "name">, tab: Window | null): Promise<void> {
-  return openAuthFile(`${farmerPath(farmerId)}/${encodeURIComponent(doc.id)}/view`, doc.name || doc.id, tab);
+/** GET /farmers/{farmer_id}/attachments/{id}/view: the document's bytes and name, for the viewer on the page. */
+export function fetchFarmerVisitDocument(farmerId: string, doc: Pick<FarmerVisitDocument, "id" | "name">): Promise<{ blob: Blob; name: string }> {
+  return fetchAuthFile(`${farmerPath(farmerId)}/${encodeURIComponent(doc.id)}/view`, doc.name || doc.id);
 }

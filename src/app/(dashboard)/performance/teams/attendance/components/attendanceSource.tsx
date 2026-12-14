@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { listAttendanceDays, listDaAgents, loadAgentCodeLists, nameAgentCodes, type AgentCodeLists, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
+import { listAttendanceDays, listWholeTeam, loadAgentCodeLists, nameAgentCodes, type AgentCodeLists, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
 import { EMPTY_SOURCE, type AttendanceAgent, type AttendanceSource } from "./attendanceData";
 
 const initialsOf = (name: string) =>
@@ -52,14 +52,17 @@ export function apiAreaFilters(filters: AreaFilters): Partial<Record<AreaFilterK
 
 type TeamState = { agents: AttendanceAgent[]; error: string | null } | null;
 
-/** The Development Agents (POST /da-services/da-agents, the whole list in one call, with today's punches); null while loading. */
+/**
+ * The Development Agents (POST /da-services/da-agents, with today's punches); null while loading. Read page by page:
+ * one call returns at most 500, and a wide scope (an Admin's) may hold more.
+ */
 function useTeam(): TeamState {
   const [team, setTeam] = useState<TeamState>(null);
   useEffect(() => {
     let live = true;
     // The specialisation code list never fails the page: an unread list shows the codes.
-    Promise.all([listDaAgents({ limit: 500 }), loadAgentCodeLists()]).then(
-      ([t, lists]) => live && setTeam({ agents: t.agents.map((a) => toAttendanceAgent(a, lists)), error: null }),
+    Promise.all([listWholeTeam(), loadAgentCodeLists()]).then(
+      ([agents, lists]) => live && setTeam({ agents: agents.map((a) => toAttendanceAgent(a, lists)), error: null }),
       (err: unknown) => live && setTeam({ agents: [], error: err instanceof Error ? err.message : "Could not load your team." }),
     );
     return () => {

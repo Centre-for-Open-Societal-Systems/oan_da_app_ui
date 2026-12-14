@@ -1,4 +1,4 @@
-import { authRequest, openAuthFile } from "@/features/auth";
+import { authRequest, fetchAuthFile } from "@/features/auth";
 
 // A farmer's grievance documents: every file on any grievance filed with this farmer_id (the FR id), for the farmer
 // profile's Documents tab. The Grievance Service's rows are passed through as they arrive.
@@ -43,10 +43,10 @@ export async function listFarmerGrievanceDocuments(farmerId: string, { page = 1,
 export const isGrievanceDocumentReady = (doc: Pick<FarmerGrievanceDocument, "scan_status">) => (doc.scan_status ?? "").toLowerCase() === "clean";
 
 /**
- * GET /farmers/{farmer_id}/documents/{attachment}/view?page&page_size: opens the document inline in `tab` (a window
- * opened during the click). `page` / `pageSize` are those of the list the document came from.
+ * GET /farmers/{farmer_id}/documents/{attachment}/view?page&page_size: the document's bytes and name, for the viewer on
+ * the page. `page` / `pageSize` are those of the list the document came from.
  */
-export function openFarmerGrievanceDocument(farmerId: string, doc: Pick<FarmerGrievanceDocument, "attachment" | "file_name">, { page, pageSize }: Pick<GrievanceDocumentsPage, "page" | "pageSize">, tab: Window | null): Promise<void> {
+export function fetchFarmerGrievanceDocument(farmerId: string, doc: Pick<FarmerGrievanceDocument, "attachment" | "file_name">, { page, pageSize }: Pick<GrievanceDocumentsPage, "page" | "pageSize">): Promise<{ blob: Blob; name: string }> {
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
-  return openAuthFile(`${farmerPath(farmerId)}/${encodeURIComponent(doc.attachment)}/view?${query}`, doc.file_name || doc.attachment, tab);
+  return fetchAuthFile(`${farmerPath(farmerId)}/${encodeURIComponent(doc.attachment)}/view?${query}`, doc.file_name || doc.attachment);
 }

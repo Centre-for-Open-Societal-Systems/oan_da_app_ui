@@ -1,8 +1,8 @@
-import { getMasterData } from "@/features/masterData";
-import { catalogAttributes, type IntakeForm } from "./form";
+import { getMasterData, type MasterDataRequest } from "@/features/masterData";
+import { catalogLists, type IntakeForm, type ListRequest } from "./form";
 
-// The dropdown lists of an intake form: each select widget names a Master Data attribute, read once with
-// GET /get_master_data?data_type=attribute&field_name=<attribute id>.
+// The dropdown lists of an intake form: each select widget names a Master Data list, read once with
+// GET /get_master_data and the params of its widget-data-source (data_type, field_name, parent, page_size).
 
 /** One value of a list. `id`, `code` and `name` are Master Data's value_id, value_code and value_display. */
 export interface CatalogValue {
@@ -15,7 +15,7 @@ export interface CatalogValue {
   attributes: Record<string, unknown>;
 }
 
-/** Attribute id → its values. A list that could not be read is absent. */
+/** List key (an attribute id, geo:region, geo:zone@ET04: see listKey) → its values. A list that could not be read is absent. */
 export type IntakeCatalogs = Record<string, CatalogValue[]>;
 
 interface CatalogRow {
@@ -29,8 +29,6 @@ interface CatalogRow {
 
 /** The row keys the route always sends; the rest of a row is the value's own attributes. */
 const ROW_KEYS = new Set(["id", "code", "name", "parent", "field_name", "sort_order", "attributes"]);
-/** Master Data serves at most 1000 rows a page; every form list is far smaller. */
-const PAGE_SIZE = 1000;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -67,17 +65,14 @@ export function readCatalogRows(rows: CatalogRow[]): CatalogValue[] {
   });
 }
 
-/** Every list the form names: see loadCatalogLists. A screen reads only the lists of the step it shows (sectionAttributes). */
-export const loadIntakeCatalogs = (form: IntakeForm): Promise<IntakeCatalogs> => loadCatalogLists(catalogAttributes(form));
+/** Every list the form needs whatever its rows hold: see loadCatalogLists. A screen reads only the lists of the step it shows (sectionLists). */
+export const loadIntakeCatalogs = (form: IntakeForm): Promise<IntakeCatalogs> => loadCatalogLists(catalogLists(form));
 
-/** The lists asked for, read side by side. A list that fails is left out: its dropdown then has no values. */
-export async function loadCatalogLists(attributes: string[]): Promise<IntakeCatalogs> {
-  const lists = await Promise.all(
-    attributes.map((attribute) =>
-      getMasterData<CatalogRow>({ data_type: "attribute", field_name: attribute, page_size: PAGE_SIZE }).then(readCatalogRows, () => null),
-    ),
-  );
-  return Object.fromEntries(attributes.flatMap((attribute, i) => (lists[i] ? [[attribute, lists[i]]] : [])));
+/** The lists asked for, read side by side, each once. A list that fails is left out: its dropdown then has no values. */
+export async function loadCatalogLists(asked: ListRequest[]): Promise<IntakeCatalogs> {
+  const lists = [...new Map(asked.map((l) => [l.key, l])).values()];
+  const read = await Promise.all(lists.map(({ params }) => getMasterData<CatalogRow>(params as unknown as MasterDataRequest).then(readCatalogRows, () => null)));
+  return Object.fromEntries(lists.flatMap(({ key }, i) => (read[i] ? [[key, read[i]]] : [])));
 }
 
 /** The value of a list a stored value names: by id or by code, whichever the field stores. */

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ApprovalsWorkspace } from "./components/ApprovalsWorkspace";
 
@@ -14,7 +15,10 @@ export default function ApprovalsPage() {
         title="Approvals"
         description="DA profile changes → verify → approve → sent to the DA Registry · Kebele assignments → approve or reject in the workflow"
       />
-      <ApprovalsWorkspace />
+      {/* useSearchParams (the request a notification opens) needs a Suspense boundary for static rendering */}
+      <Suspense fallback={null}>
+        <ApprovalsWorkspace />
+      </Suspense>
     </div>
   );
 }

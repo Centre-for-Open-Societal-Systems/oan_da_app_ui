@@ -8,6 +8,7 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  notificationRoute,
 } from "@/features/notifications";
 import { useAuthStore } from "@/store/useAuthStore";
 import { NotificationDetailModal } from "./NotificationDetailModal";
@@ -151,7 +152,7 @@ export function NotificationsWorkspace() {
       <NotificationDetailModal
         notification={selected}
         onClose={() => setSelected(null)}
-        onNavigate={(href) => router.push(href)}
+        onNavigate={(href) => router.push(notificationRoute(href))}
       />
 
       <NotificationSettingsModal

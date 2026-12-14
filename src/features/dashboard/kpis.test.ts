@@ -40,7 +40,9 @@ describe("fetchKpis", () => {
       // Every visit count reads the rows (meta.total is only the page's size).
       if (url.startsWith("/v1/da-services/visits?")) return json({ data: VISITS, meta: { total: VISITS.length } });
       if (url.startsWith("/v1/da-services/grievances/summary")) return json({ data: { cards: [{ status: "Submitted", label: "Submitted", order: 2, is_open: 1, is_terminal: 0, count: 3 }, { status: "All", label: "All", order: 1, is_open: 0, is_terminal: 0, count: 12 }] } });
-      if (url.startsWith("/v1/da-services/agents?")) return json({ data: { agents: [], total: 42 } });
+      // The Agents tile reads the DA Hierarchy (POST /da-agents), as the Agents screen does; not the DA Registry (GET /agents).
+      if (url === "/v1/da-services/da-agents") return json({ data: [], meta: { total: 42 } });
+      if (url.startsWith("/v1/da-services/agents?")) return json({ data: { agents: [], total: 999 } });
       if (url.startsWith("/v1/da-services/farmers?")) return json({ data: [], meta: { number_of_items: 128 } });
       return json({}, 404);
     });
@@ -59,6 +61,28 @@ describe("fetchKpis", () => {
     const visitUrls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/visits?"));
     const params = visitUrls.map((u) => new URL(u, "http://x").searchParams.toString());
     expect(params).toEqual(["status=Completed&from=2026-10-30&to=2026-11-28&limit=500&start=0"]);
+  });
+
+  it("counts the Agents tile in the user's own area, as the Agents screen filters its list", async () => {
+    fetchMock.mockImplementation(async () => json({ data: [], meta: { total: 2 } }));
+    const area = (id: string) => ({ id, name: id });
+    useAuthStore.setState((s) => ({ profile: { ...(s.profile ?? {}), location: { country: null, region: area("ET01"), zone: area("ET0101"), woreda: area("ET010108"), kebele: null } } as typeof s.profile }));
+
+    const kpis = await fetchKpis(["agents"], { from: "2026-11-01", to: "2026-11-28" });
+
+    expect(kpis.agents).toEqual({ value: 2 });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("/v1/da-services/da-agents");
+    expect(JSON.parse(String(init!.body))).toMatchObject({ region: ["ET01"], zone: ["ET0101"], woreda: ["ET010108"], kebele: [], limit: 1, include_attendance: false });
+  });
+
+  it("sends no area for a user whose /me gives none (an Admin sees every Development Agent)", async () => {
+    fetchMock.mockImplementation(async () => json({ data: [], meta: { total: 7 } }));
+    useAuthStore.setState((s) => ({ profile: { ...(s.profile ?? {}), location: undefined } as typeof s.profile }));
+
+    await fetchKpis(["agents"], { from: "2026-11-01", to: "2026-11-28" });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]!.body))).toMatchObject({ region: [], zone: [], woreda: [], kebele: [] });
   });
 
   it("marks only the tile whose call failed", async () => {

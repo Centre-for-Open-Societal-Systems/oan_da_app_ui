@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { authRequest, downloadAuthFile, fetchAuthFile, openAuthFile } from "@/features/auth";
+import { authRequest, downloadAuthFile, fetchAuthFile } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 
 // Evidence: documents attached to a grievance after it is filed. DA Services passes them on to the Grievance Service,
@@ -93,19 +93,9 @@ export async function fetchGrievanceEvidenceFile(ticketId: string, attachmentId:
   return (await fetchAuthFile(evidenceFilePath(ticketId, attachmentId), attachmentId)).blob;
 }
 
-/**
- * Opens a Clean document in `tab` (a window the caller opened during the click, so the browser does not block it), or
- * saves it when there is no tab or `download` is set.
- */
-export async function openGrievanceEvidence(ticketId: string, attachment: GrievanceAttachment, { tab, download = false }: { tab?: Window | null; download?: boolean } = {}): Promise<void> {
-  const path = evidenceFilePath(ticketId, attachment.attachment_id);
-  const name = attachment.file_name || attachment.attachment_id;
-  if (download) {
-    tab?.close();
-    await downloadAuthFile(path, name, "*/*");
-    return;
-  }
-  await openAuthFile(path, name, tab ?? null);
+/** Saves a Clean document to the device, under its file name. */
+export async function downloadGrievanceEvidence(ticketId: string, attachment: GrievanceAttachment): Promise<void> {
+  await downloadAuthFile(evidenceFilePath(ticketId, attachment.attachment_id), attachment.file_name || attachment.attachment_id, "*/*");
 }
 
 /** What to show for a scan status, and the pill tone for it. */

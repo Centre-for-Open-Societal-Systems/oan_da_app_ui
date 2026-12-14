@@ -84,7 +84,7 @@ function Control({ id, section, field, row, onChange, catalogs, animals, locked 
   const value = row[field.name] ?? "";
   // Read-only as the form says it (widget-readonly), a worked-out age, or a field the screen fills itself.
   if (field.readOnly || locked || field.kind === "age") {
-    return <Input id={id} value={displayValue(field, value, catalogs)} readOnly placeholder="Filled by the form" className={READ_ONLY} />;
+    return <Input id={id} value={displayValue(field, value, catalogs, row)} readOnly placeholder="Filled by the form" className={READ_ONLY} />;
   }
   switch (field.kind) {
     case "select":
