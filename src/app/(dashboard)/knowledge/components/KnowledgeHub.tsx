@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
@@ -19,6 +19,7 @@ import {
   KB_STATUS_TONE,
   canManageKbCategories,
   canWriteKnowledge,
+  disabledKbCategoryIds,
   kbDate,
   listKbArticles,
   listKbCategories,
@@ -121,6 +122,8 @@ export function KnowledgeHub() {
   const [archiving, setArchiving] = useState<KbVideo | null>(null);
   /** Category tabs: GET /knowledge-base/categories only (no hardcoded list). */
   const [categories, setCategories] = useState<KbCategoryOption[]>([]);
+  /** Categories switched off: their articles and videos are hidden from those who do not manage categories (DA-558). */
+  const [disabledCategories, setDisabledCategories] = useState<ReadonlySet<string>>(new Set());
   // The category tab strip and its Previous / Next arrows (shown only while some tabs are out of view).
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabsScroll = useScrollOverflow(tabsRef, categories.length);
@@ -129,11 +132,15 @@ export function KnowledgeHub() {
   useEffect(() => {
     let live = true;
     listKbCategories().then((c) => live && setCategories(c));
+    disabledKbCategoryIds().then((ids) => live && setDisabledCategories(ids));
     return () => {
       live = false;
     };
   }, [categoriesVersion]);
   const categoryLabel = useKbCategoryLabels(categoriesVersion);
+  // What sits in a switched-off category is hidden from everyone but those who manage the categories (the Admin and
+  // the Communications Officer), who still see it so the items can be found and the category switched on again.
+  const inShownCategory = useCallback((categoryId: string) => canAddCategory || !disabledCategories.has(categoryId), [canAddCategory, disabledCategories]);
 
   const editVideo = (v: KbVideo) => {
     setActionError(null);
@@ -162,8 +169,8 @@ export function KnowledgeHub() {
   const loading = !current || current.key !== key;
   const error = !loading && "error" in current ? current.error : null;
 
-  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel]);
-  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel]);
+  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => inShownCategory(a.category) && matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel, inShownCategory]);
+  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => inShownCategory(v.category) && matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel, inShownCategory]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
   const { pageRows: paginatedArticles, paginationProps: articlePagination } = usePagination(visibleArticles, 10);

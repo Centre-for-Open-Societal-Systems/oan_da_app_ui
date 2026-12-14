@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
 import { EVIDENCE_ACCEPT, EVIDENCE_KINDS, EVIDENCE_MAX_MB, evidenceProblem, formatVisitTime, uploadVisitEvidence, type ApiVisitDetail, type EvidenceKind, type VisitAttachment } from "../api";
@@ -25,6 +26,8 @@ export function VisitEvidence({ visitId, existing = [] }: VisitEvidenceProps) {
   const [error, setError] = useState<string | null>(null);
   // Stored from this dialog, with the file picked (so it can be opened again); listed above what the visit already had.
   const [uploaded, setUploaded] = useState<(VisitAttachment & { local: File })[]>([]);
+  // A file picked here opens in a dialog on the page (the image whole, a PDF in the browser's viewer).
+  const { showFile, viewer } = useDocumentViewer();
   const earlier = existing.filter((a) => !uploaded.some((u) => u.file === a.file));
 
   // Position for the geo-tag, asked once when the section opens; uploads go without one if it never comes.
@@ -96,7 +99,7 @@ export function VisitEvidence({ visitId, existing = [] }: VisitEvidenceProps) {
               kind={a.kind}
               file={a.file}
               detail={`${a.gps.lat != null && a.gps.lng != null ? "Geo-tagged" : "No geo-tag"} · ${a.sync_state}`}
-              onView={() => openLocalFile(a.local)}
+              onView={() => showFile(a.local, a.local.name)}
             />
           ))}
           {earlier.map((a) => (
@@ -104,16 +107,9 @@ export function VisitEvidence({ visitId, existing = [] }: VisitEvidenceProps) {
           ))}
         </ul>
       )}
+      {viewer}
     </section>
   );
-}
-
-/** Opens a file picked on this device in a new tab (image or PDF viewer). */
-function openLocalFile(file: File) {
-  const url = URL.createObjectURL(file);
-  window.open(url, "_blank", "noopener");
-  // The tab has the bytes long before this; freeing the URL earlier would blank a slow PDF viewer.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // A saved file can be opened only once the backend serves visit evidence (it has no view route yet).

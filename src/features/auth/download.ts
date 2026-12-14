@@ -51,25 +51,3 @@ export async function downloadAuthFile(path: string, fallbackName: string, accep
   const { blob, name } = await fetchAuthFile(path, fallbackName, accept);
   downloadBlob(blob, name);
 }
-
-/**
- * Opens such a file in `tab`, a window the caller opened during the click (so the browser does not block it); saves it
- * when there is no tab. The tab is closed when the file cannot be read.
- */
-export async function openAuthFile(path: string, fallbackName: string, tab: Window | null): Promise<void> {
-  let file: { blob: Blob; name: string };
-  try {
-    file = await fetchAuthFile(path, fallbackName);
-  } catch (err) {
-    tab?.close();
-    throw err;
-  }
-  if (!tab) {
-    downloadBlob(file.blob, file.name);
-    return;
-  }
-  const url = URL.createObjectURL(file.blob);
-  tab.location.href = url;
-  // The tab has loaded the bytes long before this; freeing the URL earlier would blank a slow PDF viewer.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}

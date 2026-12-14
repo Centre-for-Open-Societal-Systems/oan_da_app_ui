@@ -257,6 +257,14 @@ export async function listKbCategories(): Promise<KbCategoryOption[]> {
   return (await allKbCategories()).filter(isKbCategoryEnabled).map(toOption);
 }
 
+/**
+ * The category_ids switched off by the Admin. The article and video lists do not leave their items out, so a reader's
+ * list drops them with this (DA-558); it is empty when the categories cannot be read.
+ */
+export async function disabledKbCategoryIds(): Promise<Set<string>> {
+  return new Set((await allKbCategories()).filter((c) => !isKbCategoryEnabled(c)).map((c) => c.category_id));
+}
+
 /** category_id → label for every category, disabled ones too (an item may sit in a category hidden since). */
 export async function kbCategoryLabels(): Promise<Record<string, string>> {
   return Object.fromEntries((await allKbCategories()).map((c) => [c.category_id, c.category_name || c.category_id]));
