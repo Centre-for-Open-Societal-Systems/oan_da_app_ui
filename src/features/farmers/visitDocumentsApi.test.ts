@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { authRequest, openAuthFile } = vi.hoisted(() => ({ authRequest: vi.fn(), openAuthFile: vi.fn() }));
-vi.mock("@/features/auth", () => ({ authRequest, openAuthFile }));
+const { authRequest, fetchAuthFile } = vi.hoisted(() => ({ authRequest: vi.fn(), fetchAuthFile: vi.fn() }));
+vi.mock("@/features/auth", () => ({ authRequest, fetchAuthFile }));
 
-import { listFarmerVisitDocuments, openFarmerVisitDocument } from "./visitDocumentsApi";
+import { fetchFarmerVisitDocument, listFarmerVisitDocuments } from "./visitDocumentsApi";
 
 beforeEach(() => {
   authRequest.mockReset();
-  openAuthFile.mockReset();
+  fetchAuthFile.mockReset();
 });
 
 describe("farmer visit documents", () => {
@@ -18,9 +18,8 @@ describe("farmer visit documents", () => {
     expect(authRequest).toHaveBeenCalledWith("/da-services/farmers/FR-1/attachments?limit=500&start=0");
   });
 
-  it("opens one inline through the view route", async () => {
-    const tab = {} as Window;
-    await openFarmerVisitDocument("FR-1", { id: "a1b2c3d4e5", name: "plot.png" }, tab);
-    expect(openAuthFile).toHaveBeenCalledWith("/da-services/farmers/FR-1/attachments/a1b2c3d4e5/view", "plot.png", tab);
+  it("reads one through the view route", async () => {
+    await fetchFarmerVisitDocument("FR-1", { id: "a1b2c3d4e5", name: "plot.png" });
+    expect(fetchAuthFile).toHaveBeenCalledWith("/da-services/farmers/FR-1/attachments/a1b2c3d4e5/view", "plot.png");
   });
 });

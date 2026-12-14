@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { CertificateDocuments, type Certificate } from "@/features/farmers";
@@ -63,6 +64,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
   const [isUploading, setIsUploading] = useState(false);
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
+  const { showLink, viewer } = useDocumentViewer();
 
   const listKey = `${daId ?? ""}:${refreshKey}`;
   useEffect(() => {
@@ -100,18 +102,11 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
 
   const viewCertificate = async (cert: Certificate) => {
     setViewError(null);
-    // Open the tab inside the click so the browser does not block it, then point it at the signed link.
-    const tab = window.open("", "_blank");
+    // The signed link is shown in a dialog on this page (the image whole, a PDF in the browser's viewer).
     try {
-      const { url } = await fetchProfileDocument(cert.id, otherDa ? daId : undefined);
-      if (tab) {
-        tab.opener = null;
-        tab.location.href = url;
-      } else {
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
+      const { url, name } = await fetchProfileDocument(cert.id, otherDa ? daId : undefined);
+      showLink(url, name || cert.title);
     } catch (err) {
-      tab?.close();
       setViewError(describeProfileError(err));
     }
   };
@@ -232,6 +227,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
         />
       </div>
 
+      {viewer}
       <EducationRecordModal isOpen={recordForm !== null} record={recordForm?.record} onClose={() => setRecordForm(null)} onSubmit={saveRecord} />
       <UploadCertificateModal isOpen={isUploading} records={qualifications} waitingByRecord={waitingByRecord} levelName={levelName} onClose={() => setIsUploading(false)} onSubmit={uploadCertificate} />
       <ConfirmRequestModal

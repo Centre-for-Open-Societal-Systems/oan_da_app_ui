@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { authRequest, openAuthFile } = vi.hoisted(() => ({ authRequest: vi.fn(), openAuthFile: vi.fn() }));
-vi.mock("@/features/auth", () => ({ authRequest, openAuthFile }));
+const { authRequest, fetchAuthFile } = vi.hoisted(() => ({ authRequest: vi.fn(), fetchAuthFile: vi.fn() }));
+vi.mock("@/features/auth", () => ({ authRequest, fetchAuthFile }));
 
-import { isGrievanceDocumentReady, listFarmerGrievanceDocuments, openFarmerGrievanceDocument } from "./grievanceDocumentsApi";
+import { fetchFarmerGrievanceDocument, isGrievanceDocumentReady, listFarmerGrievanceDocuments } from "./grievanceDocumentsApi";
 
 beforeEach(() => {
   authRequest.mockReset();
-  openAuthFile.mockReset();
+  fetchAuthFile.mockReset();
 });
 
 describe("farmer grievance documents", () => {
@@ -25,11 +25,10 @@ describe("farmer grievance documents", () => {
     await expect(listFarmerGrievanceDocuments("FR-1")).resolves.toMatchObject({ items: [], total: 0 });
   });
 
-  it("opens one with the page of its list", async () => {
-    const tab = {} as Window;
-    await openFarmerGrievanceDocument("FR-1", { attachment: "GAT-1", file_name: "receipt.pdf" }, { page: 1, pageSize: 100 }, tab);
+  it("reads one with the page of its list", async () => {
+    await fetchFarmerGrievanceDocument("FR-1", { attachment: "GAT-1", file_name: "receipt.pdf" }, { page: 1, pageSize: 100 });
 
-    expect(openAuthFile).toHaveBeenCalledWith("/da-services/farmers/FR-1/documents/GAT-1/view?page=1&page_size=100", "receipt.pdf", tab);
+    expect(fetchAuthFile).toHaveBeenCalledWith("/da-services/farmers/FR-1/documents/GAT-1/view?page=1&page_size=100", "receipt.pdf");
   });
 
   it("is ready only once the virus scan is Clean", () => {

@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { RowAction } from "@/components/ui/RowAction";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
+import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import {
+  fetchFarmerGrievanceDocument,
+  fetchFarmerVisitDocument,
   isGrievanceDocumentReady,
   listFarmerGrievanceDocuments,
   listFarmerVisitDocuments,
-  openFarmerGrievanceDocument,
-  openFarmerVisitDocument,
   type GrievanceDocumentsPage,
 } from "@/features/farmers";
 import { SectionCard } from "./SectionCard";
@@ -33,7 +34,8 @@ interface DocRow {
   at: string | null;
   /** Why View is off (a grievance file waiting for its virus scan); null when it can be opened. */
   blocked: string | null;
-  open: (tab: Window | null) => Promise<void>;
+  /** Reads the file for the viewer. */
+  load: () => Promise<{ blob: Blob; name: string }>;
 }
 
 /** One source's result: the rows, or the error that source gave. */
@@ -53,7 +55,7 @@ function grievanceRows(farmerCode: string, page: GrievanceDocumentsPage): DocRow
     reference: d.ticket_number || "—",
     at: d.uploaded_on ?? null,
     blocked: isGrievanceDocumentReady(d) ? null : scanNote(d.scan_status),
-    open: (tab) => openFarmerGrievanceDocument(farmerCode, d, page, tab),
+    load: () => fetchFarmerGrievanceDocument(farmerCode, d, page),
   }));
 }
 
@@ -71,6 +73,7 @@ export function DocumentsSection({ farmerCode, limit }: { farmerCode: string; li
   const [tab, setTab] = useState<DocTab>("all");
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  const { showFile, viewer } = useDocumentViewer();
 
   useEffect(() => {
     let live = true;
@@ -84,7 +87,7 @@ export function DocumentsSection({ farmerCode, limit }: { farmerCode: string; li
           reference: d.visit_id,
           at: d.captured_at,
           blocked: null,
-          open: (t: Window | null) => openFarmerVisitDocument(farmerCode, d, t),
+          load: () => fetchFarmerVisitDocument(farmerCode, d),
         })),
         error: null,
       }),
@@ -110,13 +113,13 @@ export function DocumentsSection({ farmerCode, limit }: { farmerCode: string; li
     return { rows: limit ? all.slice(0, limit) : all, errors: parts.flatMap((p) => (p.error ? [p.error] : [])) };
   }, [current, shownTab, limit]);
 
+  // The file is read and shown in a dialog on this page (the image whole, a PDF in the browser's viewer).
   const view = async (doc: DocRow) => {
     setOpenError(null);
     setOpening(doc.key);
-    // Opened during the click so the browser does not block it; filled in once the file arrives.
-    const win = window.open("", "_blank");
     try {
-      await doc.open(win);
+      const file = await doc.load();
+      showFile(file.blob, file.name);
     } catch (err) {
       setOpenError(errorText(err, "Could not open the document."));
     } finally {
@@ -190,6 +193,7 @@ export function DocumentsSection({ farmerCode, limit }: { farmerCode: string; li
           </table>
         </div>
       )}
+      {viewer}
     </SectionCard>
   );
 }

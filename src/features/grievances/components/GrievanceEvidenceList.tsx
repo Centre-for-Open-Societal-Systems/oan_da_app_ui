@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
 import { formatGrievanceTime } from "../api";
-import { evidenceScanLabel, isEvidenceViewable, isVoiceAttachment, listGrievanceEvidence, MAX_EVIDENCE_FILES, openGrievanceEvidence, type GrievanceAttachment } from "../evidence";
+import { useDocumentViewer } from "@/components/ui/DocumentViewer";
+import { downloadGrievanceEvidence, evidenceScanLabel, fetchGrievanceEvidenceFile, isEvidenceViewable, isVoiceAttachment, listGrievanceEvidence, MAX_EVIDENCE_FILES, type GrievanceAttachment } from "../evidence";
 
 const formatFileSize = (bytes: number | null) => (bytes == null ? "" : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
 
@@ -14,7 +15,7 @@ const withheld = (a: GrievanceAttachment) => (a.scan_status === "Infected" ? "Fa
 
 /**
  * The evidence documents on a grievance (GET /grievances/{id}/attachments), each with its virus-scan status. A Clean
- * document opens in a new tab or downloads; a Pending or Infected one is listed but cannot be opened.
+ * document opens in a dialog on the page or downloads; a Pending or Infected one is listed but cannot be opened.
  */
 export function GrievanceEvidenceList({ ticketId }: { ticketId: string }) {
   /** What the last read returned, and for which ticket; null until the first one finishes. */
@@ -23,6 +24,7 @@ export function GrievanceEvidenceList({ ticketId }: { ticketId: string }) {
   /** The document being opened or downloaded, and what went wrong with the last one. */
   const [busy, setBusy] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  const { showFile, viewer } = useDocumentViewer();
 
   const read = useCallback(
     () =>
@@ -47,13 +49,13 @@ export function GrievanceEvidenceList({ ticketId }: { ticketId: string }) {
     setRefreshing(false);
   };
 
+  // Open shows the file in a dialog on this page (the image whole, a PDF in the browser's viewer); Download saves it.
   const open = async (attachment: GrievanceAttachment, download: boolean) => {
-    // The tab is opened now, inside the click, and pointed at the file once it arrives; opened later it would be blocked.
-    const tab = download ? null : window.open("", "_blank");
     setBusy(attachment.attachment_id);
     setOpenError(null);
     try {
-      await openGrievanceEvidence(ticketId, attachment, { tab, download });
+      if (download) await downloadGrievanceEvidence(ticketId, attachment);
+      else showFile(await fetchGrievanceEvidenceFile(ticketId, attachment.attachment_id), attachment.file_name || attachment.attachment_id);
     } catch (err) {
       setOpenError(`${attachment.file_name}: ${err instanceof Error ? err.message : "could not be opened."}`);
     } finally {
@@ -116,6 +118,7 @@ export function GrievanceEvidenceList({ ticketId }: { ticketId: string }) {
         </ul>
       )}
       {openError && <p role="alert" className="text-[13px] text-danger">{openError}</p>}
+      {viewer}
     </section>
   );
 }
