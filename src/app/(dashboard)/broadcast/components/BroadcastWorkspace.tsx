@@ -14,9 +14,8 @@ import { MAX_BROADCAST_MESSAGE, SmsPreview, smsCounter } from "@/features/commun
 import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } from "@/features/communication";
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
 import { areaCodesOf, useGeoChildren, useUserAreaPreset } from "@/features/geo";
-import { broadcastToArea, broadcastToKebele } from "@/features/notifications";
+import { broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
 import { useAuthStore } from "@/store/useAuthStore";
-import { FileDropInput } from "@/components/ui/FileDropInput";
 import { ReceivedBroadcasts } from "./ReceivedBroadcasts";
 
 const SOURCES: SignalSource[] = ["Knowledge", "Emergency", "Weather", "Informational"];
@@ -38,8 +37,14 @@ function GeoSelect({ field, label, level, hint, allLabel, onSelect, onRetry }: {
 }
 
 // FR-10 / §4.4: Communications Officer crafts a message, picks audience + channels, dispatches.
-// In-app (POST /notifications/broadcast → the DAs' bell) is the only live channel; SMS/Telegram are
-// shown but disabled until a gateway is wired.
+// In-app (POST /notifications/broadcast → the DAs' bell) is for Development Agents only; SMS and
+// Telegram can be picked for Development Agents and for farmers.
+type OutsideChannel = Exclude<BroadcastChannel, "in_app">;
+const OUTSIDE_CHANNELS: { id: OutsideChannel; label: string; detail: string }[] = [
+  { id: "sms", label: "SMS", detail: "Direct phone text" },
+  { id: "telegram", label: "Telegram", detail: "Bot announcement" },
+];
+
 export function BroadcastWorkspace() {
   const role = useAuthStore((s) => s.role);
   const canDispatch = role === "CommsOfficer" || role === "Admin" || role === "DA" || role === "Supervisor";
@@ -50,14 +55,18 @@ export function BroadcastWorkspace() {
   const signal = SIGNALS.find((s) => s.id === params.get("signal"));
 
   const [title, setTitle] = useState(signal ? signal.title : "");
-  const [source, setSource] = useState<SignalSource>(signal?.source ?? "Informational");
+  // No source is chosen for the user: the field starts empty and Send waits for a pick. A broadcast written in
+  // answer to a signal carries that signal's own source.
+  const [source, setSource] = useState<SignalSource | "">(signal?.source ?? "");
   const [message, setMessage] = useState(signal ? signal.detail : "");
   // The audience is the narrowest level picked (or /me gives): a Kebele, a Woreda, a Zone, a Region, or every DA.
   const { geo, select, retry } = useGeoCascade({ region: preset.region?.code, zone: preset.zone?.code, woreda: preset.woreda?.code });
   // In-app, the only live channel, reaches Development Agents only, so that is the default for everyone until SMS / Telegram reach farmers.
   const [group, setGroup] = useState<RecipientGroup>("Development Agents");
-  // In-app = the real notification-bell broadcast. Checked by default; SMS/Telegram are disabled stubs.
+  // In-app = the real notification-bell broadcast. Checked by default.
   const [inApp, setInApp] = useState(true);
+  // SMS and Telegram can be picked for either recipient group.
+  const [outside, setOutside] = useState<Record<OutsideChannel, boolean>>({ sms: false, telegram: false });
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // After a send, bring its result into view: the Send button is far below the banner on a long form.
@@ -70,18 +79,19 @@ export function BroadcastWorkspace() {
     el.focus({ preventScroll: true });
   }, [notice, error]);
   const [sending, setSending] = useState(false);
-  const [evidence, setEvidence] = useState<File[]>([]);
+  // Counts the sends of this visit: the sender's own list is read again after each one.
+  const [sentCount, setSentCount] = useState(0);
 
-  // Clear puts every field back to its start (DA-564): Title, Message, evidence, the picked Region (Zone and Woreda
-  // under it are emptied with it), a DA's Kebele, and the defaults of Signal source, Recipients and In-app. A
+  // Clear puts every field back to its start (DA-564): Title, Message, the picked Region (Zone and Woreda
+  // under it are emptied with it), a DA's Kebele, Signal source (empty again) and the defaults of Recipients and In-app. A
   // Supervisor's own Woreda is fixed and stays.
   const clearForm = () => {
     setTitle("");
     setMessage("");
-    setEvidence([]);
-    setSource("Informational");
+    setSource("");
     setGroup("Development Agents");
     setInApp(true);
+    setOutside({ sms: false, telegram: false });
     setKebeleInput("");
     select("region", "");
     setNotice(null);
@@ -89,6 +99,13 @@ export function BroadcastWorkspace() {
   };
 
   const toDAs = group === "Development Agents";
+  // In-app is the Development Agents' notification bell, so it cannot be chosen for farmers: off and locked then.
+  const inAppOn = toDAs && inApp;
+  // The channels as they are sent: In-app for Development Agents only; SMS and Telegram for either group.
+  const channels: BroadcastChannel[] = [
+    ...(inAppOn ? (["in_app"] as const) : []),
+    ...OUTSIDE_CHANNELS.filter((c) => outside[c.id]).map((c) => c.id),
+  ];
   // Each level as it is sent: the /me level, else the pick, else the code of the level below it that /me gives.
   const effRegion = preset.region?.code ?? geo.region.selected?.code ?? areaCodesOf(preset.zone?.code ?? preset.woreda?.code ?? preset.kebele?.code).region ?? "";
   const effZone = preset.zone?.code ?? geo.zone.selected?.code ?? areaCodesOf(preset.woreda?.code ?? preset.kebele?.code).zone ?? "";
@@ -110,14 +127,11 @@ export function BroadcastWorkspace() {
   const dispatch = async () => {
     setError(null);
     setNotice(null);
-    // In-app bell reaches Development Agents only.
-    if (!toDAs) {
-      setError("In-app delivery reaches Development Agents only. Choose “All Development Agents”, or wait for SMS / Telegram.");
-      return;
-    }
+    if (!source || channels.length === 0) return;
     setSending(true);
     try {
-      const input = { title: title.trim(), body: message.trim(), href: "/notifications", source };
+      // The Recipients and Channels as the form holds them go with the send, so the record keeps both.
+      const input = { title: title.trim(), body: message.trim(), href: "/notifications", source, recipientGroup: group, channels };
       const res = effKebele
         ? await broadcastToKebele({ ...input, kebeleCode: effKebele })
         : await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
@@ -126,7 +140,8 @@ export function BroadcastWorkspace() {
           ? `Already sent to ${area} — no duplicate created.`
           : "The message has been broadcasted successfully.",
       );
-      setTitle(""); setMessage(""); setEvidence([]);
+      setTitle(""); setMessage("");
+      if (!res.duplicate) setSentCount((n) => n + 1);
     } catch (err) {
       // ApiError.message already carries the backend's reason (e.g. "Woreda X is not in your scope", or no DA is posted there).
       setError(err instanceof Error ? err.message : "Could not send the broadcast. Try again.");
@@ -138,7 +153,7 @@ export function BroadcastWorkspace() {
   // Message: 5 characters at least, MAX_BROADCAST_MESSAGE at most (three SMS segments; DA-532).
   const messageLength = [...message.trim()].length;
   const messageTooLong = [...message].length > MAX_BROADCAST_MESSAGE;
-  const canSend = canDispatch && Boolean(area) && !sending && inApp && title.trim().length >= 3 && messageLength >= 5 && !messageTooLong;
+  const canSend = canDispatch && Boolean(area) && !sending && channels.length > 0 && source !== "" && title.trim().length >= 3 && messageLength >= 5 && !messageTooLong;
 
   return (
     <>
@@ -174,6 +189,7 @@ export function BroadcastWorkspace() {
             <div className="flex flex-col gap-4">
               <FormField label="Signal source" htmlFor="bc-source" required hint="Weather appears only as a source feeding this engine.">
                 <Select id="bc-source" value={source} onChange={(e) => setSource(e.target.value as SignalSource)}>
+                  <option value="" disabled>Select signal source</option>
                   {SOURCES.map((s) => <option key={s}>{s}</option>)}
                 </Select>
               </FormField>
@@ -232,16 +248,21 @@ export function BroadcastWorkspace() {
                   Channels<span className="ml-1 text-danger">*</span>
                 </legend>
                 <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <label className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-all",
-                    inApp ? "border-brand-green/60 bg-emerald-50/40 shadow-xs" : "border-line bg-white hover:border-gray-300"
-                  )}>
+                  <label
+                    title={toDAs ? undefined : "In-app reaches Development Agents only"}
+                    className={cn(
+                      "flex items-start gap-3 rounded-xl border p-3 transition-all",
+                      !toDAs ? "cursor-not-allowed border-line/70 bg-slate-50/60 opacity-65"
+                        : inApp ? "cursor-pointer border-brand-green/60 bg-emerald-50/40 shadow-xs"
+                        : "cursor-pointer border-line bg-white hover:border-gray-300",
+                    )}
+                  >
                     <div className="pt-0.5">
-                      <Checkbox checked={inApp} onChange={() => setInApp((v) => !v)} />
+                      <Checkbox checked={inAppOn} disabled={!toDAs} onChange={() => setInApp((v) => !v)} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[13px] font-semibold text-ink">In-app</span>
+                        <span className={cn("text-[13px] font-semibold", toDAs ? "text-ink" : "text-slate-500")}>In-app</span>
                         <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-800">
                           Live
                         </span>
@@ -250,31 +271,34 @@ export function BroadcastWorkspace() {
                     </div>
                   </label>
 
-                  {(["SMS", "Telegram"] as const).map((c) => (
-                    <div key={c} className="flex cursor-not-allowed items-start gap-3 rounded-xl border border-line/70 bg-slate-50/60 p-3 opacity-65" title={`${c} gateway not wired yet`}>
-                      <div className="pt-0.5">
-                        <Checkbox checked={false} disabled onChange={() => {}} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-[13px] font-medium text-slate-500">{c}</span>
-                          <span className="inline-flex items-center rounded-full bg-slate-200/80 px-1.5 py-0.2 text-[9.5px] font-medium text-slate-500">
-                            Soon
-                          </span>
+                  {OUTSIDE_CHANNELS.map((c) => {
+                    const on = outside[c.id];
+                    return (
+                      <label
+                        key={c.id}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-all",
+                          on ? "border-brand-green/60 bg-emerald-50/40 shadow-xs" : "border-line bg-white hover:border-gray-300",
+                        )}
+                      >
+                        <div className="pt-0.5">
+                          <Checkbox checked={on} onChange={() => setOutside((v) => ({ ...v, [c.id]: !v[c.id] }))} />
                         </div>
-                        <p className="mt-0.5 text-[11px] leading-tight text-muted">
-                          {c === "SMS" ? "Direct phone text" : "Bot announcement"}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[13px] font-semibold text-ink">{c.label}</span>
+                          <p className="mt-0.5 text-[11px] leading-tight text-ink-soft">{c.detail}</p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
                 <p className="mt-1.5 text-[12px] text-muted">
-                  In-app delivers directly to the Development Agents&apos; notification bell (live). SMS & Telegram are coming soon.
+                  {toDAs
+                    ? "In-app delivers directly to the Development Agents' notification bell. SMS and Telegram can be added."
+                    : "Farmers are reached by SMS or Telegram. In-app reaches Development Agents only, so it is off."}
                 </p>
               </fieldset>
 
-              <FileDropInput label="Evidence" actionLabel="Upload evidence" hint="Field photos or documents · PDF, JPG or PNG up to 5 MB each" files={evidence} onChange={setEvidence} />
 
               {/* Actions Bar */}
               <div className="mt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-line-soft">
@@ -339,7 +363,7 @@ export function BroadcastWorkspace() {
         </Card>
       )}
 
-      <ReceivedBroadcasts />
+      <ReceivedBroadcasts withSent={canDispatch} refreshKey={sentCount} />
     </>
   );
 }

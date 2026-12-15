@@ -82,6 +82,86 @@ export async function listBroadcasts({ limit = 100 } = {}): Promise<BroadcastLis
   return { items: broadcasts, unreadCount: broadcasts.filter((n) => !n.read).length };
 }
 
+export type BroadcastScope = "all" | "region" | "zone" | "woreda" | "kebele";
+/** The channels of the Broadcast form, as the backend names them. */
+export type BroadcastChannel = "in_app" | "sms" | "telegram";
+/** Who a broadcast is for, as the Recipients field of the form offers and the backend records. */
+export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
+
+/** One broadcast the signed-in user sent: what it said, the area it went to and how many DAs received it. */
+export interface SentBroadcast {
+  id: string;
+  title: string;
+  body: string | null;
+  source: string | null;
+  scope: BroadcastScope;
+  /** The code of the Region, Zone, Woreda or Kebele it went to (show its name on screen); null when it went to every DA. */
+  scopeValue: string | null;
+  /** The area it went to, level by level: the level picked and the levels above it hold a code, the rest are null. */
+  area: Record<Exclude<BroadcastScope, "all">, string | null>;
+  /** Who it was for; null on a backend that does not record it yet. */
+  recipientGroup: BroadcastRecipientGroup | null;
+  /** The channels it went out on; empty on a backend that does not record them yet. */
+  channels: BroadcastChannel[];
+  recipients: number;
+  at: string;
+}
+
+export interface SentBroadcastList {
+  /** The user's own broadcasts, newest first. */
+  items: SentBroadcast[];
+  /** All of them, not just this page. */
+  total: number;
+  /** false while the backend does not have the sent list yet: there is nothing to show, not an empty list. */
+  supported: boolean;
+}
+
+/**
+ * GET /v1/da-services/notifications?sent=1: the broadcasts the signed-in user created, newest first. A sender is not a
+ * recipient of their own broadcast, so it is never in their bell; this is where they see it.
+ *
+ * A backend from before this list ignores `sent` and answers with the user's notifications. Those rows have no
+ * recipient count and the meta has no total, so that answer is told apart here and never shown as sent broadcasts.
+ */
+export async function listSentBroadcasts({ limit = 100, start = 0 } = {}): Promise<SentBroadcastList> {
+  interface Row {
+    id: string;
+    title: string;
+    body?: string | null;
+    source?: string | null;
+    scope?: string | null;
+    scope_value?: string | null;
+    region?: string | null;
+    zone?: string | null;
+    woreda?: string | null;
+    kebele?: string | null;
+    recipient_group?: BroadcastRecipientGroup | null;
+    channels?: BroadcastChannel[] | null;
+    recipients?: number | null;
+    at: string;
+  }
+  const query = new URLSearchParams({ sent: "1", limit: String(limit), start: String(start) });
+  const res = await authRequest<{ data: Row[]; meta: { total?: number } }>(`/da-services/notifications?${query}`);
+  if (typeof res.meta?.total !== "number") return { items: [], total: 0, supported: false };
+  return {
+    items: res.data.map((r) => ({
+      id: r.id,
+      title: r.title,
+      body: r.body ?? null,
+      source: r.source ?? null,
+      scope: (r.scope ?? "all") as BroadcastScope,
+      scopeValue: r.scope_value ?? null,
+      area: { region: r.region ?? null, zone: r.zone ?? null, woreda: r.woreda ?? null, kebele: r.kebele ?? null },
+      recipientGroup: r.recipient_group ?? null,
+      channels: r.channels ?? [],
+      recipients: r.recipients ?? 0,
+      at: r.at,
+    })),
+    total: res.meta.total,
+    supported: true,
+  };
+}
+
 export interface BroadcastResult {
   /** Echoes the client_op_id the send used. */
   broadcastId: string;
@@ -99,10 +179,11 @@ interface BroadcastInput {
   href?: string;
   /** The signal source chosen on the form; recipients see it as the notification's tag. */
   source?: string;
+  /** The Recipients and Channels picked on the form; the backend keeps them on the broadcast's record. */
+  recipientGroup?: BroadcastRecipientGroup;
+  channels?: BroadcastChannel[];
   clientOpId?: string;
 }
-
-export type BroadcastScope = "all" | "region" | "zone" | "woreda" | "kebele";
 
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
   interface Resp {
@@ -115,6 +196,8 @@ async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scope
       body: input.body ?? "",
       href: input.href ?? "/notifications",
       source: input.source,
+      ...(input.recipientGroup ? { recipient_group: input.recipientGroup } : {}),
+      ...(input.channels?.length ? { channels: input.channels } : {}),
       scope,
       ...(scopeValue ? { scope_value: scopeValue } : {}),
       client_op_id: input.clientOpId ?? crypto.randomUUID(),
