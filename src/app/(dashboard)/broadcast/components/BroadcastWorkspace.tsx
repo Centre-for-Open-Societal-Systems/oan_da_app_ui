@@ -124,7 +124,7 @@ export function BroadcastWorkspace() {
       setNotice(
         res.duplicate
           ? `Already sent to ${area} — no duplicate created.`
-          : `Broadcast delivered to ${res.recipients} Development Agent${res.recipients === 1 ? "" : "s"} in ${area} — it is now in their notification bell.`,
+          : "The message has been broadcasted successfully.",
       );
       setTitle(""); setMessage(""); setEvidence([]);
     } catch (err) {

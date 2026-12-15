@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { createKbCategory, isKbCategoryEnabled, listKbCategoryRows, updateKbCategory, type KbCategory } from "@/features/communication";
 import { newestFirst } from "@/lib/utils";
@@ -13,6 +14,18 @@ import { TablePagination, usePagination } from "@/components/ui/TablePagination"
 
 const FORM_ID = "kb-category-form";
 const EMPTY = { name: "", sortOrder: "", enabled: true };
+/** The longest category name: it is shown as a tab. */
+const NAME_MAX = 60;
+/** The most digits of a sort order: it only orders the tabs, so a small whole number is enough. */
+const SORT_ORDER_DIGITS = 4;
+
+const DUPLICATE_NAME = "A category with this name already exists.";
+const sameName = (a: string | null | undefined, b: string) => (a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * The server's refusal of a name already taken: a 409, or Frappe's duplicate-entry error, whose only text is the
+ * DocType's name ("KB Category").
+ */
+const isDuplicateName = (err: unknown) => err instanceof ApiError && (err.status === 409 || /^kb category$/i.test(err.message.trim()) || /duplicate|already exists/i.test(err.message));
 
 interface KbCategoriesModalProps {
   onClose: () => void;
@@ -72,6 +85,8 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
     if (!categoryName) return setError("Enter the category name.");
     const sortOrder = form.sortOrder.trim() === "" ? undefined : Number(form.sortOrder);
     if (sortOrder !== undefined && !Number.isInteger(sortOrder)) return setError("Sort order must be a whole number.");
+    // A category name is unique: said here, before the call, when the list already holds it (DA-553).
+    if ((list?.rows ?? []).some((c) => sameName(c.category_name, categoryName))) return setError(DUPLICATE_NAME);
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -86,7 +101,7 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : "Could not add the category.");
+      setError(isDuplicateName(err) ? DUPLICATE_NAME : err instanceof Error && err.message ? err.message : "Could not add the category.");
     } finally {
       setSaving(false);
     }
@@ -115,16 +130,26 @@ export function KbCategoriesModal({ onClose, onChanged }: KbCategoriesModalProps
         <form id={FORM_ID} onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
           {error && <Banner tone="error" onDismiss={() => setError(null)}>{error}</Banner>}
           {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
-          <div className="grid grid-cols-1 items-end gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-3.5 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <label htmlFor="kb-cat-name" className="text-[13.5px] font-medium text-ink">
                 Category name <span className="text-danger">*</span>
               </label>
-              <Input id="kb-cat-name" value={form.name} onChange={(e) => change({ name: e.target.value })} placeholder="e.g. Fertilizers and Pesticides" required maxLength={140} />
+              <Input id="kb-cat-name" value={form.name} onChange={(e) => change({ name: e.target.value })} placeholder="e.g. Fertilizers and Pesticides" required maxLength={NAME_MAX} />
+              <span className="text-[12px] text-muted">Up to {NAME_MAX} characters.</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="kb-cat-sort" className="text-[13.5px] font-medium text-ink">Sort order</label>
-              <Input id="kb-cat-sort" type="number" step={1} value={form.sortOrder} onChange={(e) => change({ sortOrder: e.target.value })} placeholder="0" />
+              {/* Digits only, as they are typed or pasted: a number box lets a decimal and any length in (DA-551). */}
+              <Input
+                id="kb-cat-sort"
+                inputMode="numeric"
+                maxLength={SORT_ORDER_DIGITS}
+                value={form.sortOrder}
+                onChange={(e) => change({ sortOrder: e.target.value.replace(/\D/g, "").slice(0, SORT_ORDER_DIGITS) })}
+                placeholder="0"
+              />
+              <span className="text-[12px] text-muted">A whole number from 0 to {"9".repeat(SORT_ORDER_DIGITS)}.</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-[13.5px] font-medium text-ink">Show as tab</span>

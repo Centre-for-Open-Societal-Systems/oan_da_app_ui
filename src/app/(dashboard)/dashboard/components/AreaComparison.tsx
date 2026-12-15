@@ -23,6 +23,12 @@ const COUNT_CONCURRENCY = 4;
 /** Grievance pages read at most for the per-area count (GRIEVANCE_PAGE_MAX each). */
 const GRIEVANCE_PAGES_MAX = 20;
 
+/**
+ * The Grievances column and the "Sort by" buttons are hidden for now: with this off the grievance list is not read
+ * either, and the rows stay in name order. Set it to true to bring the count and the sorting back.
+ */
+const SHOW_GRIEVANCES = false;
+
 type SortKey = "grievances" | "name";
 
 const STATUSES: KebeleStatus[] = ["On track", "Watch", "At risk"];
@@ -260,8 +266,9 @@ export function AreaComparison(props: AreaComparisonProps) {
     };
   }, [parent, rowsAreWoredas, woredaLabel, zoneName, unit]);
 
-  // Grievances per area, once.
+  // Grievances per area, once (not read while the column is hidden).
   useEffect(() => {
+    if (!SHOW_GRIEVANCES) return;
     let current = true;
     countGrievances((g) => (rowsAreWoredas ? g.woreda_code : g.kebele_code)).then(
       (byArea) => current && setGrievances(byArea),
@@ -334,7 +341,7 @@ export function AreaComparison(props: AreaComparisonProps) {
     numberColumn("farmers", "Farmers", (a) => counts[a.code]?.farmers),
     ...(rowsAreWoredas ? [numberColumn("kebeles", "Kebeles", (a) => counts[a.code]?.kebeles)] : []),
     numberColumn("agents", "Agents", (a) => (agentCounts ? (agentCounts[a.code] ?? 0) : undefined)),
-    numberColumn("grievances", "Grievances", (a) => grievancesOf(a.code)),
+    ...(SHOW_GRIEVANCES ? [numberColumn("grievances", "Grievances", (a) => grievancesOf(a.code))] : []),
     ...(extra ? [statusColumn(extra, statusFilter, (next) => { setStatusFilter(next); setPage(1); })] : []),
   ];
 
@@ -343,8 +350,8 @@ export function AreaComparison(props: AreaComparisonProps) {
       <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{unit} comparison</h2>
-          <span className="text-[12.5px] text-muted">Sort by</span>
-          {(["grievances", "name"] as const).map((key) => (
+          {SHOW_GRIEVANCES && <span className="text-[12.5px] text-muted">Sort by</span>}
+          {SHOW_GRIEVANCES && (["grievances", "name"] as const).map((key) => (
             <button
               key={key}
               type="button"

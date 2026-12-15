@@ -93,8 +93,11 @@ export function FarmersTable() {
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
   const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
 
-  // The Kebele column filters too when Kebele is one of the user's levels (it is not for a user posted to one Kebele).
-  const kebeleField = area.field("kebele");
+  // The Kebele column filters too for a user with a Woreda of their own (a Supervisor): its Kebeles are listed at once.
+  // For an Admin or an Executive the Kebeles follow a Woreda that is picked first, so they filter by Kebele in the
+  // Advanced filters, where the Woreda is chosen beside it; the column is then a plain header. A user posted to one
+  // Kebele has no Kebele filter at all.
+  const kebeleField = area.levels.includes("woreda") ? undefined : area.field("kebele");
   const filterFields: FilterFieldConfig[] = [
     ...area.fields,
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: STATUS_OPTIONS },
