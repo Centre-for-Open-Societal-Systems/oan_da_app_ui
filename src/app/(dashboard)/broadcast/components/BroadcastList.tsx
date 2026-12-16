@@ -26,7 +26,9 @@ const CHANNEL_LABEL = { in_app: "In-app", sms: "SMS", telegram: "Telegram" } as 
 /** One broadcast of the list, with the user's own notification of it when they received it. */
 type Row = BroadcastRecord & { notification: AppNotification | null };
 
-const statusOf = (r: Row) => (r.sentByMe ? "Sent" : !r.notification ? null : r.notification.read ? "Read" : "New");
+// The sender sees how far the delivery is: Queued, Sending or Failed, and Sent once it is completed.
+const sentStatus = (r: Row) => (!r.deliveryStatus || r.deliveryStatus === "Completed" ? "Sent" : r.deliveryStatus);
+const statusOf = (r: Row) => (r.sentByMe ? sentStatus(r) : !r.notification ? null : r.notification.read ? "Read" : "New");
 const unread = (r: Row) => statusOf(r) === "New";
 
 function dateLabel(at: string): string {
@@ -39,7 +41,7 @@ type Loaded = { key: string; rows: Row[]; error: string | null };
 
 /**
  * The broadcasts of the signed-in user's area in one list, newest first (GET /da-services/broadcasts), whoever sent
- * them. New / Read comes from the user's own notification of the broadcast; one they sent shows Sent, and one that
+ * them. New / Read comes from the user's own notification of the broadcast; one they sent shows how far its delivery is, and one that
  * did not reach their bell has no status. `refreshKey` changes after a send, so the new broadcast shows at once.
  */
 export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
@@ -82,8 +84,13 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
     if (b.scope === "all" || !b.scopeValue) return "Every Region";
     return `${nameOf(b.scopeValue)} ${LEVEL_LABEL[b.scope]}`;
   };
-  // What a broadcast reached: "Abushura Kebele · 3 Development Agents", or "Misha Woreda · 50 Farmers".
-  const reachOf = (b: BroadcastRecord) => `${areaOf(b)} · ${b.recipients} ${b.recipientGroup === "Farmers" ? "Farmer" : "Development Agent"}${b.recipients === 1 ? "" : "s"}`;
+  // What a broadcast reached: "Abushura Kebele · 3 Development Agents", or "Misha Woreda · 50 Farmers". Farmers are
+  // counted in the background, so until then there is no number: "Misha Woreda · Farmers".
+  const reachOf = (b: BroadcastRecord) => {
+    const farmers = b.recipientGroup === "Farmers";
+    if (farmers && !b.recipients && b.deliveryStatus !== "Completed") return `${areaOf(b)} · Farmers`;
+    return `${areaOf(b)} · ${b.recipients} ${farmers ? "Farmer" : "Development Agent"}${b.recipients === 1 ? "" : "s"}`;
+  };
 
   // Advanced Filters are the location only, the same as on every list (useAreaFilter): Region, Zone, Woreda and Kebele
   // from the geo Master Data, each under what is chosen above it; a user with an area of their own gets the levels
@@ -149,7 +156,7 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
       key: "status",
       header: "Status",
       className: "w-[12%] min-w-[90px]",
-      cell: (r) => (statusOf(r) ? <Pill tone={r.sentByMe ? "blue" : unread(r) ? "green" : "slate"}>{statusOf(r)}</Pill> : <span className="text-muted">—</span>),
+      cell: (r) => (statusOf(r) ? <Pill tone={statusOf(r) === "Failed" ? "red" : r.sentByMe ? "blue" : unread(r) ? "green" : "slate"}>{statusOf(r)}</Pill> : <span className="text-muted">—</span>),
     },
     {
       key: "at",

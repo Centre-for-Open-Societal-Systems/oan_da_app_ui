@@ -87,6 +87,8 @@ export type BroadcastScope = "all" | "region" | "zone" | "woreda" | "kebele";
 export type BroadcastChannel = "in_app" | "sms" | "telegram";
 /** Who a broadcast is for, as the Recipients field of the form offers and the backend records. */
 export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
+/** How far the backend's background jobs are with a broadcast. */
+export type BroadcastDeliveryStatus = "Queued" | "Sending" | "Completed" | "Failed";
 
 /** One broadcast as the backend recorded it: what it said, the area it went to and how many DAs received it. */
 export interface BroadcastRecord {
@@ -103,7 +105,10 @@ export interface BroadcastRecord {
   area: Record<Exclude<BroadcastScope, "all">, string | null>;
   recipientGroup: BroadcastRecipientGroup | null;
   channels: BroadcastChannel[];
+  /** For farmers it is 0 until the backend's job has listed them. */
   recipients: number;
+  /** null on a broadcast recorded before the backend kept a status. */
+  deliveryStatus: BroadcastDeliveryStatus | null;
   /** true when the signed-in user sent it. */
   sentByMe: boolean;
   at: string;
@@ -136,6 +141,7 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
     recipient_group: BroadcastRecipientGroup | null;
     channels: BroadcastChannel[];
     recipients: number;
+    delivery_status: BroadcastDeliveryStatus | null;
     sent_by_me: boolean;
     at: string;
   }
@@ -153,6 +159,7 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
       recipientGroup: r.recipient_group,
       channels: r.channels,
       recipients: r.recipients,
+      deliveryStatus: r.delivery_status || null,
       sentByMe: r.sent_by_me,
       at: r.at,
     })),
@@ -161,11 +168,8 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
 }
 
 export interface BroadcastResult {
-  /** Echoes the client_op_id the send used. */
   broadcastId: string;
-  /** true when this client_op_id was already sent — nothing new was created. */
-  duplicate: boolean;
-  /** How many DAs received it. */
+  /** How many DAs it is for; 0 for farmers, who are counted in the background. */
   recipients: number;
 }
 
@@ -178,12 +182,12 @@ interface BroadcastInput {
   /** The Recipients and Channels picked on the form; the backend keeps them on the broadcast's record. */
   recipientGroup?: BroadcastRecipientGroup;
   channels?: BroadcastChannel[];
-  clientOpId?: string;
 }
 
+/** Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it. */
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
   interface Resp {
-    data: { broadcast_id: string; duplicate: boolean; recipients: number };
+    data: { broadcast_id: string; recipients: number };
   }
   const res = await authRequest<Resp>("/da-services/notifications/broadcast", {
     method: "POST",
@@ -196,10 +200,9 @@ async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scope
       ...(input.channels?.length ? { channels: input.channels } : {}),
       // The area goes by its level's own name (region, zone, woreda or kebele); no level reaches every DA.
       ...(scope !== "all" && scopeValue ? { [scope]: scopeValue } : {}),
-      client_op_id: input.clientOpId ?? crypto.randomUUID(),
     },
   });
-  return { broadcastId: res.data.broadcast_id, duplicate: res.data.duplicate, recipients: res.data.recipients };
+  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients };
 }
 
 /**
@@ -221,8 +224,7 @@ export function broadcastToArea(input: BroadcastInput & { region?: string | null
  * (broadcastToKebele).
  *
  * woreda is the Woreda CODE from Master Data (e.g. "ET120205"), never its name: RBAC woreda_scope holds area
- * codes, and recipients are matched on them exactly. A Woreda with no active DA is a 400. client_op_id makes the
- * call idempotent — the same id returns the first result with duplicate=true instead of sending again.
+ * codes, and recipients are matched on them exactly. A Woreda with no active DA is a 400.
  */
 export function broadcastToWoreda(input: BroadcastInput & { woredaCode: string }): Promise<BroadcastResult> {
   return sendBroadcast(input, "woreda", input.woredaCode);

@@ -138,18 +138,16 @@ export function BroadcastWorkspace() {
     try {
       // The Recipients and Channels as the form holds them go with the send, so the record keeps both.
       const input = { title: title.trim(), body: message.trim(), href: "/notifications", source, recipientGroup: group, channels };
-      const res = effKebele
-        ? await broadcastToKebele({ ...input, kebeleCode: effKebele })
-        : await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
+      if (effKebele) await broadcastToKebele({ ...input, kebeleCode: effKebele });
+      else await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
+      // The backend has saved it; its background jobs deliver it.
       setNotice(
-        res.duplicate
-          ? `Already sent to ${area} — no duplicate created.`
-          : toDAs
-            ? "The message has been broadcasted successfully."
-            : `The message is queued. Farmers in ${area} will receive it by SMS.`,
+        toDAs
+          ? `The message is queued. Development Agents in ${area} will receive it shortly.`
+          : `The message is queued. Farmers in ${area} will receive it by SMS.`,
       );
       setTitle(""); setMessage("");
-      if (!res.duplicate) setSentCount((n) => n + 1);
+      setSentCount((n) => n + 1);
     } catch (err) {
       // ApiError.message already carries the backend's reason (e.g. "Woreda X is not in your scope", or no DA is posted there).
       setError(err instanceof Error ? err.message : "Could not send the broadcast. Try again.");
