@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/Card";
 import { Banner } from "@/components/ui/Banner";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -15,6 +17,7 @@ import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } fro
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
 import { areaCodesOf, useGeoChildren, useUserAreaPreset } from "@/features/geo";
 import { broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
+import { listFarmers } from "@/features/farmers";
 import { useAuthStore } from "@/store/useAuthStore";
 import { BroadcastList } from "./BroadcastList";
 
@@ -79,6 +82,9 @@ export function BroadcastWorkspace() {
     el.focus({ preventScroll: true });
   }, [notice, error]);
   const [sending, setSending] = useState(false);
+  // A send to farmers is confirmed first, with how many it reaches: each gets an SMS, which cannot be taken back.
+  // `total` is null while it is counted and "unknown" when the count could not be read.
+  const [confirm, setConfirm] = useState<{ total: number | "unknown" | null } | null>(null);
   // Counts the sends of this visit: the sender's own list is read again after each one.
   const [sentCount, setSentCount] = useState(0);
 
@@ -138,7 +144,9 @@ export function BroadcastWorkspace() {
       setNotice(
         res.duplicate
           ? `Already sent to ${area} — no duplicate created.`
-          : "The message has been broadcasted successfully.",
+          : toDAs
+            ? "The message has been broadcasted successfully."
+            : `The message is queued. Farmers in ${area} will receive it by SMS.`,
       );
       setTitle(""); setMessage("");
       if (!res.duplicate) setSentCount((n) => n + 1);
@@ -148,6 +156,15 @@ export function BroadcastWorkspace() {
     } finally {
       setSending(false);
     }
+  };
+
+  // The recipients are the farmers My Farmers lists for the area: the same call, asked for its total.
+  const confirmFarmers = async () => {
+    setConfirm({ total: null });
+    const codes = { region_code: effRegion, zone_code: effZone, woreda_code: effWoreda, kebele_code: effKebele };
+    const filterBy = Object.fromEntries(Object.entries(codes).filter(([, code]) => code).map(([key, code]) => [key, { eq: code }]));
+    const total = await listFarmers({ pageSize: 1, filterBy }).then((page) => page.total, () => "unknown" as const);
+    setConfirm((open) => open && { total });
   };
 
   // Message: 5 characters at least, MAX_BROADCAST_MESSAGE at most (three SMS segments; DA-532).
@@ -320,7 +337,7 @@ export function BroadcastWorkspace() {
                   <button
                     type="button"
                     disabled={!canSend}
-                    onClick={dispatch}
+                    onClick={toDAs ? dispatch : confirmFarmers}
                     className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-lg bg-brand-green px-5 text-[14px] font-semibold text-white shadow-sm hover:bg-brand-green-dark disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     {sending ? (
@@ -361,6 +378,27 @@ export function BroadcastWorkspace() {
             </div>
           </div>
         </Card>
+      )}
+
+      {confirm && (
+        <Modal
+          isOpen
+          onClose={() => setConfirm(null)}
+          title="Send SMS to farmers?"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+              <Button variant="brand" disabled={confirm.total === null || confirm.total === 0} onClick={() => { setConfirm(null); void dispatch(); }}>Send SMS</Button>
+            </>
+          }
+        >
+          <p className="text-[14px] leading-relaxed text-ink">
+            {confirm.total === null ? "Counting the farmers…"
+              : confirm.total === "unknown" ? `The farmers in ${area} could not be counted. Every one of them will get an SMS.`
+              : confirm.total === 0 ? `There are no farmers in ${area}.`
+              : `${confirm.total.toLocaleString("en-US")} farmer${confirm.total === 1 ? "" : "s"} in ${area} will get an SMS. It cannot be taken back.`}
+          </p>
+        </Modal>
       )}
 
       <BroadcastList refreshKey={sentCount} />

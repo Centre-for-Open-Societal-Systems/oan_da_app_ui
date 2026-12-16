@@ -82,8 +82,8 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
     if (b.scope === "all" || !b.scopeValue) return "Every Region";
     return `${nameOf(b.scopeValue)} ${LEVEL_LABEL[b.scope]}`;
   };
-  // What a broadcast reached: "Abushura Kebele · 3 Development Agents".
-  const reachOf = (b: BroadcastRecord) => `${areaOf(b)} · ${b.recipients} Development Agent${b.recipients === 1 ? "" : "s"}`;
+  // What a broadcast reached: "Abushura Kebele · 3 Development Agents", or "Misha Woreda · 50 Farmers".
+  const reachOf = (b: BroadcastRecord) => `${areaOf(b)} · ${b.recipients} ${b.recipientGroup === "Farmers" ? "Farmer" : "Development Agent"}${b.recipients === 1 ? "" : "s"}`;
 
   // Advanced Filters are the location only, the same as on every list (useAreaFilter): Region, Zone, Woreda and Kebele
   // from the geo Master Data, each under what is chosen above it; a user with an area of their own gets the levels

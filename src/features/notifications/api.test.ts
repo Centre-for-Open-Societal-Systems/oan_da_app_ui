@@ -54,28 +54,28 @@ describe("notifications api", () => {
   });
 
   it("broadcasts to a Woreda by its code", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "B-1", duplicate: false, recipients: 3, scope: "woreda", scope_value: "ET120205" } }));
+    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "B-1", duplicate: false, recipients: 3, woreda: "ET120205" } }));
 
     const result = await broadcastToWoreda({ title: "Title", body: "Message", woredaCode: "ET120205", clientOpId: "op-1" });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/da-services/notifications/broadcast");
-    expect(JSON.parse(String(init?.body))).toMatchObject({ scope: "woreda", scope_value: "ET120205", client_op_id: "op-1" });
-    expect(result).toEqual({ broadcastId: "B-1", duplicate: false, recipients: 3, scopeValue: "ET120205" });
+    expect(JSON.parse(String(init?.body))).toMatchObject({ woreda: "ET120205", client_op_id: "op-1" });
+    expect(result).toEqual({ broadcastId: "B-1", duplicate: false, recipients: 3 });
   });
 
   it("broadcasts to a Kebele by its code", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "B-2", duplicate: false, recipients: 2, scope: "kebele", scope_value: "ET04-W01-K03" } }));
+    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "B-2", duplicate: false, recipients: 2, kebele: "ET04-W01-K03" } }));
 
     const result = await broadcastToKebele({ title: "Title", body: "Message", kebeleCode: "ET04-W01-K03", clientOpId: "op-2" });
 
     const [, init] = fetchMock.mock.calls[0];
-    expect(JSON.parse(String(init?.body))).toMatchObject({ scope: "kebele", scope_value: "ET04-W01-K03", client_op_id: "op-2" });
-    expect(result).toEqual({ broadcastId: "B-2", duplicate: false, recipients: 2, scopeValue: "ET04-W01-K03" });
+    expect(JSON.parse(String(init?.body))).toMatchObject({ kebele: "ET04-W01-K03", client_op_id: "op-2" });
+    expect(result).toEqual({ broadcastId: "B-2", duplicate: false, recipients: 2 });
   });
 
   it("sends the recipient group and the channels picked on the form, and leaves them out when not given", async () => {
-    const sent = { data: { broadcast_id: "B-3", duplicate: false, recipients: 1, scope: "woreda", scope_value: "ET120205" } };
+    const sent = { data: { broadcast_id: "B-3", duplicate: false, recipients: 1, woreda: "ET120205" } };
     fetchMock.mockResolvedValueOnce(json(200, sent)).mockResolvedValueOnce(json(200, sent));
 
     await broadcastToWoreda({ title: "Title", woredaCode: "ET120205", recipientGroup: "Development Agents", channels: ["in_app"] });
@@ -84,12 +84,14 @@ describe("notifications api", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ recipient_group: "Development Agents", channels: ["in_app"] });
     const bare = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
     expect("recipient_group" in bare || "channels" in bare).toBe(false);
+    // The backend refuses the former scope / scope_value.
+    expect("scope" in bare || "scope_value" in bare).toBe(false);
   });
 });
 
 describe("broadcast records", () => {
   it("reads the broadcasts of the user's area, with who sent them and the recipient count", async () => {
-    const row = { id: "DA-BCT-2026-0000001", broadcast_id: "op-1", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", scope: "woreda", scope_value: "ET041006", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, sent_by_me: true, at: "2026-12-15T09:00:00" };
+    const row = { id: "DA-BCT-2026-0000001", broadcast_id: "op-1", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, sent_by_me: true, at: "2026-12-15T09:00:00" };
     fetchMock.mockResolvedValueOnce(json(200, { data: [row], meta: { total: 1, limit: 100, start: 0 } }));
     const out = await listBroadcastRecords();
     expect(String(fetchMock.mock.calls[0][0])).toContain("/da-services/broadcasts?limit=100&start=0");

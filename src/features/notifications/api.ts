@@ -112,6 +112,12 @@ export interface BroadcastRecord {
 /** The `event` of the notification a recipient got for this broadcast. */
 export const broadcastEvent = (b: BroadcastRecord): string => `broadcast:${b.broadcastId}`;
 
+/** The lowest level an area fills, and its code: where the broadcast went. "all" when no level is filled. */
+function narrowestLevel(area: BroadcastRecord["area"]): Pick<BroadcastRecord, "scope" | "scopeValue"> {
+  const scope = (["kebele", "woreda", "zone", "region"] as const).find((level) => area[level]);
+  return scope ? { scope, scopeValue: area[scope] } : { scope: "all", scopeValue: null };
+}
+
 /**
  * GET /v1/da-services/broadcasts: the broadcasts the signed-in user may read, newest first, whoever sent them. The
  * backend limits them to the user's own areas (an Admin reads all).
@@ -123,8 +129,6 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
     title: string;
     body: string | null;
     source: string | null;
-    scope: BroadcastScope;
-    scope_value: string | null;
     region: string | null;
     zone: string | null;
     woreda: string | null;
@@ -144,8 +148,7 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
       title: r.title,
       body: r.body,
       source: r.source,
-      scope: r.scope,
-      scopeValue: r.scope_value,
+      ...narrowestLevel(r),
       area: { region: r.region, zone: r.zone, woreda: r.woreda, kebele: r.kebele },
       recipientGroup: r.recipient_group,
       channels: r.channels,
@@ -164,8 +167,6 @@ export interface BroadcastResult {
   duplicate: boolean;
   /** How many DAs received it. */
   recipients: number;
-  /** The code of the Woreda or Kebele it went to; show the name on screen. */
-  scopeValue: string;
 }
 
 interface BroadcastInput {
@@ -182,7 +183,7 @@ interface BroadcastInput {
 
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
   interface Resp {
-    data: { broadcast_id: string; duplicate: boolean; recipients: number; scope: string; scope_value: string };
+    data: { broadcast_id: string; duplicate: boolean; recipients: number };
   }
   const res = await authRequest<Resp>("/da-services/notifications/broadcast", {
     method: "POST",
@@ -193,17 +194,17 @@ async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scope
       source: input.source,
       ...(input.recipientGroup ? { recipient_group: input.recipientGroup } : {}),
       ...(input.channels?.length ? { channels: input.channels } : {}),
-      scope,
-      ...(scopeValue ? { scope_value: scopeValue } : {}),
+      // The area goes by its level's own name (region, zone, woreda or kebele); no level reaches every DA.
+      ...(scope !== "all" && scopeValue ? { [scope]: scopeValue } : {}),
       client_op_id: input.clientOpId ?? crypto.randomUUID(),
     },
   });
-  return { broadcastId: res.data.broadcast_id, duplicate: res.data.duplicate, recipients: res.data.recipients, scopeValue: res.data.scope_value };
+  return { broadcastId: res.data.broadcast_id, duplicate: res.data.duplicate, recipients: res.data.recipients };
 }
 
 /**
  * POST /da-services/notifications/broadcast to the narrowest area picked: a Woreda, else a Zone, else a Region, else every
- * DA ("all"). For the Admin and the Communications Officer, whose Region / Zone / Woreda are optional on the form; the
+ * DA (no area sent). For the Admin and the Communications Officer, whose Region / Zone / Woreda are optional on the form; the
  * backend checks the area is inside the sender's grant.
  */
 export function broadcastToArea(input: BroadcastInput & { region?: string | null; zone?: string | null; woreda?: string | null }): Promise<BroadcastResult> {
@@ -219,7 +220,7 @@ export function broadcastToArea(input: BroadcastInput & { region?: string | null
  * Roles: Communications Officer / Admin, and the Woreda must be inside the caller's scope. A DA broadcasts to a Kebele instead
  * (broadcastToKebele).
  *
- * scope_value is the Woreda CODE from Master Data (e.g. "ET120205"), never its name: RBAC woreda_scope holds area
+ * woreda is the Woreda CODE from Master Data (e.g. "ET120205"), never its name: RBAC woreda_scope holds area
  * codes, and recipients are matched on them exactly. A Woreda with no active DA is a 400. client_op_id makes the
  * call idempotent — the same id returns the first result with duplicate=true instead of sending again.
  */
@@ -228,7 +229,7 @@ export function broadcastToWoreda(input: BroadcastInput & { woredaCode: string }
 }
 
 /**
- * POST /da-services/notifications/broadcast with scope "kebele": a DA's broadcast to the DAs posted to one of their own
+ * POST /da-services/notifications/broadcast with a kebele: a DA's broadcast to the DAs posted to one of their own
  * Kebeles (an Effective Kebele assignment, listed on /me as `kebeles`). Any other Kebele, or a wider scope, is a 403.
  */
 export function broadcastToKebele(input: BroadcastInput & { kebeleCode: string }): Promise<BroadcastResult> {
