@@ -12,7 +12,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaLabel } from "@/features/assignments";
 import { useAreaNames } from "@/features/geo";
-import { listRbacAssignments, toPortalRoleFromBackend, type RbacAssignmentRecord } from "@/features/users";
+import { listWholeTeam, type ApiAgent } from "@/features/agents";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/rbac";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -40,23 +40,23 @@ const SEARCH_PLACEHOLDER = searchPlaceholder(["User", "Role", "Scope", "Active",
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
 
-const formatIso = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
-
-/** A backend assignment as a table row. The record carries the user id only; the name is looked up (useUserNames). */
-function toRow(r: RbacAssignmentRecord): RbacAssignment | null {
-  const role = toPortalRoleFromBackend(r.role);
-  if (!role) return null;
+/**
+ * A Development Agent of the DA Hierarchy (the My Teams list) as a table row. Role is DA. The DA Hierarchy has no role
+ * assignment dates, so Effective reads "—".
+ */
+function toRow(a: ApiAgent): RbacAssignment {
   return {
-    assignmentId: r.name,
-    userId: r.user,
-    role,
-    daId: r.da_id ?? "",
-    active: !!r.active,
-    regionScope: r.region_scope ?? "",
-    zoneScope: r.zone_scope ?? "",
-    woredaScope: r.woreda_scope ?? "",
-    effectiveFrom: formatIso(r.effective_from),
-    effectiveTo: formatIso(r.effective_to),
+    assignmentId: a.da_id,
+    userId: a.user ?? "",
+    role: "DA",
+    daId: a.da_id,
+    // da-agents sends no status, so every row reads Active by default.
+    active: true,
+    regionScope: a.region ?? "",
+    zoneScope: a.zone ?? "",
+    woredaScope: a.woreda ?? "",
+    effectiveFrom: "—",
+    effectiveTo: "—",
   };
 }
 
@@ -70,7 +70,7 @@ interface UserFilters extends FilterSelection {
 }
 const EMPTY: UserFilters = { role: new Set(), active: new Set(), region: new Set(), scope: new Set() };
 
-// Users & Roles (Admin), read only: every role assignment from GET /rbac-assignments, each user by name.
+// Users & Roles (Admin), read only: the Development Agents of the DA Hierarchy, the same list as My Teams.
 export function UsersRoles() {
   const [users, setUsers] = useState<RbacAssignment[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -82,12 +82,11 @@ export function UsersRoles() {
   useEffect(() => {
     if (!hasBackendSession) return;
     let current = true;
-    listRbacAssignments()
-      .then(({ items }) => {
+    listWholeTeam()
+      .then((agents) => {
         if (!current) return;
-        const rows = items.map(toRow).filter((r): r is RbacAssignment => !!r);
-        setUsers(rows);
-        setLoadNote(rows.length < items.length ? { tone: "info", text: `${items.length - rows.length} assignment(s) with a role this portal does not use were left out.` } : null);
+        setUsers(agents.map(toRow));
+        setLoadNote(null);
       })
       .catch((err) => current && setLoadNote({ tone: "warning", text: err instanceof Error ? err.message : "Could not load users." }))
       .finally(() => current && setLoaded(true));
@@ -143,12 +142,12 @@ export function UsersRoles() {
     { key: "role", header: <FilterDropdown label="Role" allLabel="All roles" options={roleOptions} selected={filters.role} onApply={setFilter("role")} />, cell: (u) => <Pill tone={ROLE_TONE[u.role]}>{ROLE_LABELS[u.role]}</Pill> },
     { key: "scope", header: <FilterDropdown label="Scope" allLabel="All woreda scopes" options={scopeOptions} selected={filters.scope} onApply={setFilter("scope")} />, cell: (u) => <span className="text-[13px]">{scopeText(u.regionScope)}<span className="block text-[12px] text-muted">{scopeText(u.woredaScope)}</span></span> },
     { key: "active", header: <FilterDropdown label="Active" allLabel="All users" options={activeOptions} selected={filters.active} onApply={setFilter("active")} />, cell: (u) => <Pill tone={u.active ? "green" : "slate"} dot>{u.active ? "Active" : "Inactive"}</Pill> },
-    { key: "eff", header: "Effective", cell: (u) => <span className="text-[13px] text-muted">{u.effectiveFrom} → {u.effectiveTo}</span> },
+    { key: "eff", header: "Effective", cell: (u) => <span className="text-[13px] text-muted">{u.effectiveFrom === "—" ? "—" : `${u.effectiveFrom} → ${u.effectiveTo}`}</span> },
   ];
 
   return (
     <>
-      <PageHeader title="Users & Roles" description="Every user's role and Woreda/region scope, as assigned. Read only." />
+      <PageHeader title="Users & Roles" description="Development Agents of the DA Hierarchy with their role and scope, as on My Teams. Read only." />
       {loadNote && <Banner tone={loadNote.tone} onDismiss={() => setLoadNote(null)}>{loadNote.text}</Banner>}
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
