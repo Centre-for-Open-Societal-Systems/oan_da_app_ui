@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocumentOnce, type ChangeRequestInput, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
+import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocumentOnce, type ChangeRequestGroup, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -67,8 +67,6 @@ const CODED: Partial<Record<FieldKey, CodeAttribute>> = {
 };
 const CODED_ATTRIBUTES = Object.values(CODED);
 
-/** How the edit form names each section of a change request (the backend takes one section per request). */
-const SECTION_LABEL: Partial<Record<ProfileSection, string>> = { Contact: "contact details", Qualifications: "specialisation", Identity: "marital status", Photo: "profile photo" };
 const PHONE_CHANGES: ProfileEditField[] = ["mobile", "telegram"];
 const PHONE = /^(\+?251|0)\s?9\d(\s?\d){7}$/;
 
@@ -118,16 +116,17 @@ interface Props {
   profile: DaProfile;
   onEdit?: () => void;
   onCancel: () => void;
-  /** The changes of one section as a change request, plus their labels for the confirmation. Rejects with the backend's message. */
-  onSubmit: (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => Promise<void> | void;
+  /** Everything changed in the form as one change request: a group per section. Rejects with the backend's message. */
+  onSubmit: (groups: ChangeRequestGroup[]) => Promise<void> | void;
 }
 
 // Demographics & personal details as the DA Registry holds them: identity (Fayda, locked), contact, education,
 // posting and location. Edits open in a popup and are sent as a change request that waits for approval.
 // The editable fields are the fixed list in FIELDS (those with a `change`, see PROFILE_EDIT_FIELDS): phone, Telegram,
 // email, specialisation and marital status. POST /profile/change-requests refuses any other field with 400.
-// The photo is its own request (section Photo): a picked file is uploaded first (POST /profile/uploads) and the
-// request carries its document_id; removing the photo is the same section with action "delete".
+// The photo is its own section (Photo): a picked file is uploaded first (POST /profile/uploads) and the request
+// carries its document_id; removing the photo is the same section with action "delete". Everything changed in the
+// form is sent as one request, a group per section (contact details, specialisation, marital status, photo).
 export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSubmit }: Props) {
   // The photo picked in the open form (a File), null once the current photo is removed, undefined while untouched.
   const [photo, setPhoto] = useState<File | null | undefined>(undefined);
@@ -161,7 +160,6 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
     const data = new FormData(e.currentTarget);
     // Each changed field with the value it has now (old) and the value typed (new); a coded field carries its code.
     const changes: ProfileChange[] = [];
-    const labels: string[] = [];
     for (const f of FIELDS) {
       if (!canChange(f.change)) continue;
       const value = String(data.get(f.key) ?? "").trim();
@@ -171,14 +169,17 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
       if (PHONE_CHANGES.includes(f.change) && !PHONE.test(value)) return setError("Use an Ethiopian mobile number, e.g. +251 91 234 5678 or 0912345678.");
       if (f.change === "email" && !/^\S+@\S+\.\S+$/.test(value)) return setError("Enter a valid email address.");
       changes.push({ property: f.change, old: p[f.key] || null, new: value });
-      labels.push(f.label);
     }
     // A new photo is set; a removed one is deleted only when the profile has a photo to remove.
     const photoAction = photo instanceof File ? "set" : photo === null && profile.photo ? "delete" : null;
     if (changes.length === 0 && !photoAction) return setError("Change at least one field or the photo before submitting.");
-    const sections: ProfileSection[] = [...new Set(changes.map((c) => PROFILE_EDIT_FIELDS[c.property as ProfileEditField])), ...(photoAction ? (["Photo"] as const) : [])];
-    if (sections.length > 1) {
-      return setError(`Send ${sections.map((s) => SECTION_LABEL[s] ?? s).join(" and ")} as separate requests: change one group, save, then the next.`);
+    // One group per section, in the order the fields were changed: the fields of a section go together.
+    const groups: ChangeRequestGroup[] = [];
+    for (const change of changes) {
+      const section: ProfileSection = PROFILE_EDIT_FIELDS[change.property as ProfileEditField];
+      const group = groups.find((g) => g.section === section);
+      if (group) group.changes.push(change);
+      else groups.push({ section, action: "update", changes: [change] });
     }
 
     // The photo the record holds now, as the request's `old`. The profile gives only a short-lived link to it (never
@@ -192,12 +193,12 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
         // The file goes to the registry's document store first; the request then names it by its document_id.
         // Sent again after a failed request, the photo already stored is used (no second upload).
         const uploaded = await uploadProfileDocumentOnce(photo);
-        await onSubmit({ section: "Photo", action: "set", changes: [{ property: "photo", old: currentPhoto, new: { document_id: uploaded.document_id, name: uploaded.file_name } }] }, ["Profile photo"]);
+        groups.push({ section: "Photo", action: "set", changes: [{ property: "photo", old: currentPhoto, new: { document_id: uploaded.document_id, name: uploaded.file_name, file_name: uploaded.file_name } }] });
       } else if (photoAction === "delete") {
-        await onSubmit({ section: "Photo", action: "delete", changes: [{ property: "photo", old: currentPhoto, new: null }] }, ["Profile photo"]);
-      } else {
-        await onSubmit({ section: sections[0], action: "update", changes }, labels);
+        groups.push({ section: "Photo", action: "delete", changes: [{ property: "photo", old: currentPhoto, new: null }] });
       }
+      // Everything changed in the form is one request, whatever sections it touches.
+      await onSubmit(groups);
       setPhoto(undefined);
     } catch (err) {
       setError(describeChangeRequestError(err));
@@ -357,7 +358,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
               <line x1="12" y1="8" x2="12.01" y2="8" />
             </svg>
             <span>
-              You can edit your profile photo, your contact details (phone, Telegram, email), your specialisation and your marital status. Send each of these four groups as its own request: change one, save, then the next. The other details are verified by Fayda or managed by the DA Registry.
+              You can edit your profile photo, your contact details (phone, Telegram, email), your specialisation and your marital status. Change as many of them as you need and save once: they are sent together for approval. The other details are verified by Fayda or managed by the DA Registry.
             </span>
           </div>
 

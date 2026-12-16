@@ -1,5 +1,5 @@
 import { fetchAuthFile } from "@/features/auth";
-import { fetchAgentProfile, fetchProfileDocument } from "@/features/profile";
+import { fetchAgentProfile, fetchProfileDocument, fetchRegistryDocument } from "@/features/profile";
 import { ApiError } from "@/lib/api";
 import type { ChangeFile } from "./approvals";
 
@@ -14,7 +14,8 @@ const notFound = (err: unknown) => err instanceof ApiError && err.status === 404
 /**
  * The file of a photo or certificate change, for the reviewer to look at before deciding.
  * - The photo the record holds now: the DA's profile (GET /profile/agents/{da_id}) gives its link.
- * - A file named by its document_id: GET /profile/documents/{document_id}?da_id= gives a link once the file is on
+ * - A file named by its document_id: GET /documents/{document_id}?registry=da gives its link (also for a file only
+ *   uploaded for the request). Failing that, GET /profile/documents/{document_id}?da_id= gives a link once the file is on
  *   the DA's record (the old side of a change, or a change already applied). A file only uploaded for the request is
  *   not on the record yet (404); an older request keeps its own copy, read from GET /profile/change-requests/{id}/file.
  * Rejects with what to tell the reviewer when neither has the file.
@@ -27,9 +28,18 @@ export async function openChangeFile(file: ChangeFile, { daId, requestId }: { da
     return { url: photo, name: file.name, type: PHOTO_TYPE };
   }
   if (!file.documentId) throw new Error("This change does not name a file.");
+  const type = file.photo ? PHOTO_TYPE : undefined;
+  // The document store's own link first: it also has a file that is only uploaded for the request. When that route
+  // cannot give it (not found, or failing), the record's route is asked.
+  try {
+    const doc = await fetchRegistryDocument(file.documentId);
+    if (doc.url) return { url: doc.url, name: file.name, type };
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw err;
+  }
   try {
     const doc = await fetchProfileDocument(file.documentId, daId);
-    return { url: doc.url, name: doc.name || file.name, type: file.photo ? PHOTO_TYPE : undefined };
+    return { url: doc.url, name: doc.name || file.name, type };
   } catch (err) {
     if (!notFound(err)) throw err;
   }

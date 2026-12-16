@@ -6,7 +6,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
-import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
+import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, requestSection, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS: { value: "" | ChangeRequestStatus; label: string }[] = [
@@ -138,12 +138,12 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
                       "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-ink-soft shadow-2xs transition-colors group-hover:border-brand-border group-hover:text-brand-green",
                       open && "border-brand-border bg-white text-brand-green"
                     )}>
-                      {sectionIcon(r.section)}
+                      {sectionIcon(requestSection(r) ?? undefined)}
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <span className="block text-[14px] font-semibold text-ink group-hover:text-brand-dark truncate">
-                        {r.section ?? "Profile"} · {changedFields(r).map(label).join(", ") || "Requested change"}
+                        {requestSection(r) ?? "Profile"} · {changedFields(r).map(label).join(", ") || "Requested change"}
                       </span>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-muted">
                         <span className="font-mono text-xs bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-md text-slate-700 font-medium">{r.name}</span>

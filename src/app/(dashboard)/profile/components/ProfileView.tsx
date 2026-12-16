@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
 import { usePortalUser } from "@/features/auth";
-import { clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
+import { clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, submitChangeRequestGroups, type ChangeRequestGroup, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -84,9 +84,9 @@ export function ProfileView() {
   };
   const startEditing = () => setEditing(true);
 
-  // One request per section, idempotent on client_op_id: the same request sent again (a retry after a timeout or a
+  // One request of one section, idempotent on client_op_id: the same request sent again (a retry after a timeout or a
   // network error) carries the id of its first try, so it does not create a second one.
-  // Used by the edit form and by the family, education and certificate sections; rejects with the backend's refusal.
+  // Used by the family, education and certificate sections; rejects with the backend's refusal.
   const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => {
     // Own record: the request names the signed-in user's portal User (user_id); the backend never takes it from the session.
     if (!userId) throw new Error("Your account could not be confirmed with the server, so the request was not sent. Reload the page or sign in again.");
@@ -96,8 +96,15 @@ export function ProfileView() {
     setSubmitted(true);
     reload();
   };
-  const submitChanges = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => {
-    await sendRequest(request);
+  // The edit form: everything changed in it goes as one request, one group per section (contact details, specialisation,
+  // marital status, photo). Idempotent on client_op_id like sendRequest.
+  const submitChanges = async (groups: ChangeRequestGroup[]) => {
+    if (!userId) throw new Error("Your account could not be confirmed with the server, so the request was not sent. Reload the page or sign in again.");
+    const payload = { userId, changes: groups };
+    await submitChangeRequestGroups({ userId, groups, reason: "Updated from My profile", clientOpId: ops.idFor(payload) });
+    ops.done(payload);
+    setSubmitted(true);
+    reload();
     setEditing(false);
   };
   /** An Executive only reads their profile: no edit form and no list changes. */

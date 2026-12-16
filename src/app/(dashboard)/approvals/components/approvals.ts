@@ -1,7 +1,7 @@
 import type { PillTone } from "@/components/ui/Pill";
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
 import { formatAssignmentDate } from "@/features/assignments";
-import { changeRows, isPendingChange, type ChangeRequest } from "@/features/profile";
+import { changeRows, isPendingChange, requestAction, requestSection, type ChangeRequest } from "@/features/profile";
 import { PROFILE_CHANGE_DOCTYPE, type WorkflowAction, type WorkflowDocumentDetail } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 
@@ -58,16 +58,19 @@ export interface ProfileApprovalContext {
  */
 export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentNames = {}, nameOf }: ProfileApprovalContext = {}): ApprovalRequest {
   const rows = changeRows(r, nameOf);
+  // The section and the action: on the request itself, or (a request of several sections) on its groups.
+  const section = requestSection(r);
+  const action = requestAction(r);
   // A request without a DA-ID (its user has no registry id yet) is named by who sent it, else by its portal User.
   const name = (r.da_id && agentNames[r.da_id]) || r.da_id || r.owner_name || r.user || "—";
   const status = statusChip(r, actionable);
   // One change reads as what happens: a row added or removed by its details, anything else as its new value.
   const one = rows.length === 1 ? rows[0] : null;
   const title = !one
-    ? `${r.section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`
-    : r.action === "add"
+    ? `${section ?? "Profile"} change — ${rows.map((c) => c.label).join(", ") || "no fields"}`
+    : action === "add"
       ? `${one.label} added: ${one.to}`
-      : r.action === "delete"
+      : action === "delete"
         ? `${one.label} removed${one.from === "—" ? "" : `: ${one.from}`}`
         : `${one.label} → ${one.to}`;
 
@@ -83,8 +86,8 @@ export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentN
           { label: `${c.label} (requested)`, value: c.to },
         ]);
   // The action is told only when it is not a plain update: an added or removed family member, record or certificate.
-  if (r.action && r.action !== "update") data.push({ label: "Change", value: String(r.action) });
-  data.push({ label: "Section", value: r.section ?? "—" }, { label: "DA-ID", value: r.da_id ?? "—" }, { label: "Reason", value: r.reason ?? "—" });
+  if (action && action !== "update") data.push({ label: "Change", value: action });
+  data.push({ label: "Section", value: section ?? "—" }, { label: "DA-ID", value: r.da_id ?? "—" }, { label: "Reason", value: r.reason ?? "—" });
 
   // Sent by the DA, or by a Supervisor asking for them (owner_name).
   const trail: ApprovalTrailStep[] = [{ label: "Submitted", detail: `by ${r.owner_name || name}`, at: formatDateTime(r.creation) }];
@@ -106,7 +109,7 @@ export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentN
     kind: "Profile change",
     title,
     // A change request row does not carry the DA's area: the queue row shows its section.
-    place: r.section ?? "Profile",
+    place: section ?? "Profile",
     kebele: "",
     woreda: "",
     daId: r.da_id ?? undefined,
@@ -135,9 +138,13 @@ const itemValue = (value: unknown): unknown => {
  */
 export function profileChangeFromDocument(name: string, doc: Record<string, unknown>): ChangeRequest {
   const items = Array.isArray(doc.change_items) ? (doc.change_items as Record<string, unknown>[]) : [];
+  // A request of several sections names the section and the action on each item, not on the document.
+  const named = (key: string) => [...new Set(items.map((i) => i[key]).filter((v): v is string => typeof v === "string" && !!v))];
   return {
     ...doc,
     name,
+    section: typeof doc.section === "string" && doc.section ? doc.section : named("section").join(", ") || undefined,
+    action: typeof doc.action === "string" && doc.action ? doc.action : named("action")[0],
     status: typeof doc.status === "string" ? doc.status : "Pending",
     changes: items.map((i) => ({ property: String(i.property ?? ""), old: itemValue(i.original_value), new: itemValue(i.new_value) })),
   } as ChangeRequest;
@@ -238,7 +245,7 @@ function changeFile(property: string, value: unknown, side: "old" | "new"): Chan
   if (!FILE_PROPERTIES.has(list) || !value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
   const text = (key: string) => (typeof row[key] === "string" && row[key].trim() ? row[key].trim() : "");
-  const name = text("name") || text("title") || (list === "photo" ? "Profile photo" : "Certificate");
+  const name = text("name") || text("file_name") || text("title") || (list === "photo" ? "Profile photo" : "Certificate");
   const photo = list === "photo" ? { photo: true } : {};
   if (text("document_id")) return { name, documentId: text("document_id"), ...photo };
   return list === "photo" && side === "old" ? { name, currentPhoto: true, ...photo } : undefined;
