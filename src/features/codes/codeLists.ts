@@ -8,7 +8,7 @@ import { getMasterData } from "@/features/masterData";
 export const CODE_ATTRIBUTES = {
   salutation: "PREFIX",
   gender: "GENDER",
-  maritalStatus: "MARITAL_STATUS",
+  maritalStatus: "DA_MARITAL_STATUS",
   educationLevel: "DA_EDUCATION_LEVEL",
   specialisation: "DA_SPECIALISATION",
   position: "DA_POSITION",

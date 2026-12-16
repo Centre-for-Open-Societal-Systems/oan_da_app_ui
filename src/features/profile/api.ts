@@ -28,7 +28,7 @@ export const PROFILE_EDIT_FIELDS = {
   email: "Contact",
   /** A DA_SPECIALISATION code, e.g. "CROP_PRODUCTION". */
   specialisation: "Qualifications",
-  /** A MARITAL_STATUS code. */
+  /** A DA_MARITAL_STATUS code. */
   marital_status: "Identity",
 } as const satisfies Record<string, ProfileSection>;
 export type ProfileEditField = keyof typeof PROFILE_EDIT_FIELDS;
