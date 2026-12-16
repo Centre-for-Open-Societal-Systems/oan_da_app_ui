@@ -147,6 +147,8 @@ describe("grievances api", () => {
       submitter_type: "Individual Farmer",
       submitter_name: "Abebe Bikila",
       contact_mobile: "0911000000",
+      // Optional: sent as it is when the submitter gave one (backend PR #202).
+      contact_email: "farmer@example.com",
       administrative_area: "kebele-ET140108101008",
       administrative_unit: "Kebele 01 Center",
       service_category: "Water & Resources",

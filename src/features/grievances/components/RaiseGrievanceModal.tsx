@@ -52,7 +52,9 @@ const minLengthNote = (value: string, min: number, prefix = "") => {
 type Result = { kind: "draft" } | { kind: "sent"; result: SubmitGrievanceResult };
 
 const DA_SUBMITTER_TYPE = "Development Agent";
-const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
+/** An email address as the form accepts it: something@domain.tld, no spaces. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SUBMITTER_TYPES_FALLBACK =["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
 /** A typed Farmer ID is looked up once it has this many characters, after typing pauses for the delay. */
@@ -145,6 +147,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const [submitterType, setSubmitterType] = useState(SUBMITTER_TYPES_FALLBACK[0]);
   const [submitterName, setSubmitterName] = useState("");
   const [contactMobile, setContactMobile] = useState("");
+  // Optional: sent as contact_email when filled.
+  const [contactEmail, setContactEmail] = useState("");
 
   // Classification
   const [serviceCategory, setServiceCategory] = useState("");
@@ -229,6 +233,10 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const mobileNote = mobileLocked || onBehalfMobile
     ? { hint: "From your DA record." }
     : { hint: "Ethiopian mobile, e.g. 0911234567.", hintTone: contactMobile.trim() && !mobileToSend ? ("error" as const) : ("muted" as const) };
+  /** The email is optional; a filled one must read as an address. */
+  const emailToSend = contactEmail.trim();
+  const emailValid = !emailToSend || EMAIL.test(emailToSend);
+  const emailNote = emailValid ? { hint: "Optional." } : { hint: "Enter a valid email address, e.g. name@example.org.", hintTone: "error" as const };
 
   const chooseFor = (whom: "farmer" | "me") => {
     setForWhom(whom);
@@ -237,7 +245,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
   const reset = () => {
     setDescription(""); setDesiredOutcome("");
-    setSubmitterName(""); setContactMobile(""); setFarmerRef(farmerId ?? ""); setPickedFarmer(null); setLookup(null);
+    setSubmitterName(""); setContactMobile(""); setContactEmail(""); setFarmerRef(farmerId ?? ""); setPickedFarmer(null); setLookup(null);
     setGrievanceType(""); clearArea();
     setConsent(true); setAnonymous(false); setAttachments([]); setVoiceNote(null);
     setError(null); setResult(null);
@@ -259,6 +267,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
         submitter_type: effectiveType,
         submitter_name: effectiveName.trim(),
         contact_mobile: mobileToSend ?? "",
+        ...(emailToSend ? { contact_email: emailToSend } : {}),
         administrative_area: kebeleCode.trim(),
         administrative_unit: kebeleName.trim(),
         service_category: serviceCategory,
@@ -290,6 +299,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     !!grievanceType &&
     effectiveName.trim().length >= 2 &&
     !!mobileToSend &&
+    emailValid &&
     !!kebeleCode &&
     !!kebeleName &&
     !submitting;
@@ -450,6 +460,9 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
               <FormField label="Contact mobile" htmlFor="grv-mobile" required {...mobileNote}>
                 <Input id="grv-mobile" value={effectiveMobile} disabled={onBehalfMobile} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
               </FormField>
+              <FormField label="Email" htmlFor="grv-email" {...emailNote}>
+                <Input id="grv-email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="name@example.org" inputMode="email" autoComplete="email" />
+              </FormField>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -461,7 +474,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                   <span>Raising grievance as logged-in Development Agent. Submitter details are sourced from your DA record.</span>
                 </div>
               )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField label="Submitter type" htmlFor="grv-subtype" required>
                   <Select id="grv-subtype" value={effectiveType} disabled={selfAsDa} onChange={(e) => setSubmitterType(e.target.value)}>
                     {(selfAsDa ? [daType] : submitterTypes).map((t) => <option key={t}>{t}</option>)}
@@ -472,6 +485,9 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
                 </FormField>
                 <FormField label="Contact mobile" htmlFor="grv-mobile" required {...mobileNote}>
                   <Input id="grv-mobile" value={effectiveMobile} disabled={mobileLocked} onChange={(e) => setContactMobile(e.target.value)} placeholder="09xxxxxxxx" inputMode="tel" />
+                </FormField>
+                <FormField label="Email" htmlFor="grv-email" {...emailNote}>
+                  <Input id="grv-email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="name@example.org" inputMode="email" autoComplete="email" />
                 </FormField>
               </div>
             </div>
