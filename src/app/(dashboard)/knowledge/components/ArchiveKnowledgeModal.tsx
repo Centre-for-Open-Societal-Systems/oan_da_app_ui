@@ -59,7 +59,7 @@ export function ArchiveKnowledgeModal({ kind, name, title, restore = false, onCl
         <p className="text-[14px] leading-relaxed text-ink-soft">
           {restore
             ? `The ${noun} is published again and Development Agents can see it.`
-            : `Development Agents will no longer see this ${noun}. It is not deleted: Supervisors and Admins can still find it under the Archived status and restore it.`}
+            : `This ${noun} will no longer be shown in the Knowledge Base. It is not deleted: an Admin can still find it under the Archived status and restore it.`}
         </p>
       </div>
     </Modal>
