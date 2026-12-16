@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { historyTrail, isOpen, outcomeFor, toApprovalRequest, toAssignmentApproval } from "./approvals";
+import { historyTrail, isOpen, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, valueChanges } from "./approvals";
 
 // A row of GET /profile/change-requests.
 const pending: ChangeRequest = {
@@ -37,6 +37,65 @@ describe("toApprovalRequest", () => {
     ]);
     expect(r.trail.map((s) => s.label)).toEqual(["Submitted", "Waiting for your decision"]);
     expect(r.trail[1].current).toBe(true);
+  });
+
+  it("reads a request from its workflow document: the change items become the changes", () => {
+    // The `document` of GET /approvals/DA Profile Change Request/{name}.
+    const doc = {
+      name: "DA-PCR-2026-0000183",
+      da_id: "DA-8742537582",
+      section: "Contact",
+      action: "update",
+      status: "Pending",
+      workflow_state: "Approved by Supervisor",
+      reason: "Updated from My profile",
+      creation: "2026-12-15 13:20:29.607095",
+      change_items: [{ property: "email", original_value: "pushkar@gmail.com", new_value: "pushkar123@gmail.com", section: "Contact" }],
+    };
+    const request = profileChangeFromDocument("DA-PCR-2026-0000183", doc);
+    expect(request.changes).toEqual([{ property: "email", old: "pushkar@gmail.com", new: "pushkar123@gmail.com" }]);
+    const r = toApprovalRequest(request, { actionable: true });
+    expect(r.id).toBe("DA-PCR-2026-0000183");
+    expect(r.title).toBe("Email → pushkar123@gmail.com");
+    expect(r.status).toBe("Awaiting verification");
+    // A list row is stored as JSON text; a document without items has no changes.
+    expect(profileChangeFromDocument("X", { change_items: [{ property: "family:new", original_value: null, new_value: '{"name":"Abebe"}' }] }).changes).toEqual([
+      { property: "family:new", old: null, new: { name: "Abebe" } },
+    ]);
+    expect(profileChangeFromDocument("X", {}).changes).toEqual([]);
+  });
+
+  it("gives a photo or certificate change the file of each side, for its View button", () => {
+    const detail = (change_items: Record<string, unknown>[]) => ({ reference_doctype: "DA Profile Change Request", reference_name: "DA-PCR-1", workflow_state: "Pending", actions: [], history: [], document: { status: "Pending", change_items } });
+    const [photo] = valueChanges(detail([{ property: "photo", original_value: '{"name":"Current photo"}', new_value: '{"document_id":"doc-1","name":"me.jpeg"}' }]));
+    expect(photo.fromFile).toEqual({ name: "Current photo", currentPhoto: true, photo: true });
+    expect(photo.toFile).toEqual({ name: "me.jpeg", documentId: "doc-1", photo: true });
+    const [added] = valueChanges(detail([{ property: "certificates:rec-1", original_value: "null", new_value: '{"document_id":"doc-2","name":"scan.png","title":"Diploma","issued_on":"2020-01-01","record_id":"rec-1"}' }]));
+    expect(added.fromFile).toBeUndefined();
+    expect(added.toFile).toEqual({ name: "scan.png", documentId: "doc-2" });
+    // A list row is opened into its details, one per line; its ids are not shown, and the file line has the View file.
+    expect(added.action).toBe("added");
+    expect(added.rows).toEqual([
+      { property: "Title", from: "—", to: "Diploma" },
+      { property: "Issued on", from: "—", to: "1 Jan 2020" },
+      { property: "File", from: "—", to: "scan.png", fromFile: undefined, toFile: { name: "scan.png", documentId: "doc-2" } },
+    ]);
+    const nameOf = (property: string, value: unknown) => (property === "relationship" && value === "SPOUSE" ? "Spouse" : undefined);
+    const [family] = valueChanges(
+      detail([{ property: "family:rec-9", original_value: '{"record_id":"rec-9","name":"Almaz","relationship":"SPOUSE","date_of_birth":"1990-03-12"}', new_value: '{"record_id":"rec-9","name":"Almaz T","relationship":"SPOUSE","date_of_birth":"1990-03-12"}' }]),
+      nameOf,
+    );
+    expect(family.action).toBe("updated");
+    expect(family.rows).toEqual([
+      { property: "Name", from: "Almaz", to: "Almaz T" },
+      { property: "Relationship", from: "Spouse", to: "Spouse" },
+      { property: "Date of birth", from: "12 Mar 1990", to: "12 Mar 1990" },
+    ]);
+    expect(valueChanges(detail([{ property: "family:rec-9", original_value: '{"record_id":"rec-9","name":"Almaz"}', new_value: "null" }]))[0].action).toBe("removed");
+    // Any other property has no file.
+    const [email] = valueChanges(detail([{ property: "email", original_value: "a@x.et", new_value: "b@x.et" }]));
+    expect(email).toEqual({ property: "Email", from: "a@x.et", to: "b@x.et", fromFile: undefined, toFile: undefined });
+    expect(email.rows).toBeUndefined();
   });
 
   it("reads Pending, not open, when the request is not in the caller's inbox", () => {

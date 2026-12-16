@@ -1,3 +1,4 @@
+import type { PillTone } from "@/components/ui/Pill";
 import type { ApprovalRequest, ApprovalRequestStatus, ApprovalTrailStep } from "@/features/agents";
 import { formatAssignmentDate } from "@/features/assignments";
 import { changeRows, isPendingChange, type ChangeRequest } from "@/features/profile";
@@ -117,6 +118,162 @@ export function toApprovalRequest(r: ChangeRequest, { actionable = false, agentN
     doctype: PROFILE_CHANGE_DOCTYPE,
   };
 }
+
+/** A change item's value as the document stores it: a list row (family member, record) is kept as JSON text. */
+const itemValue = (value: unknown): unknown => {
+  if (typeof value !== "string" || !/^\s*[[{]/.test(value)) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * The profile change request of a workflow document (GET /approvals/DA Profile Change Request/{name} `document`), in
+ * the shape of a GET /profile/change-requests row: its `change_items` rows become the `changes`.
+ */
+export function profileChangeFromDocument(name: string, doc: Record<string, unknown>): ChangeRequest {
+  const items = Array.isArray(doc.change_items) ? (doc.change_items as Record<string, unknown>[]) : [];
+  return {
+    ...doc,
+    name,
+    status: typeof doc.status === "string" ? doc.status : "Pending",
+    changes: items.map((i) => ({ property: String(i.property ?? ""), old: itemValue(i.original_value), new: itemValue(i.new_value) })),
+  } as ChangeRequest;
+}
+
+/** The chip of a Workflow Action's status: Open waits for a decision, Completed has one. */
+export const ACTION_STATUS_TONE: Record<string, PillTone> = { Open: "amber", Completed: "green" };
+
+/** The file a photo or certificate change carries on one side, for its View button. */
+export interface ChangeFile {
+  name: string;
+  /** The file in the DA Registry's document store. */
+  documentId?: string;
+  /** The photo the record holds now: a request names it without an id ("Current photo"). */
+  currentPhoto?: boolean;
+  /** A profile photo: an image, whatever its name or link says. */
+  photo?: boolean;
+}
+
+/** One line of the "Values changed" table: a value before and after, and the file of each side. */
+export interface ValueLine {
+  property: string;
+  from: string;
+  to: string;
+  fromFile?: ChangeFile;
+  toFile?: ChangeFile;
+}
+
+/**
+ * One change of the "Values changed" table. A list row (a family member, an education record, a certificate) also has
+ * `rows`: its details one per line, shown under the property as a group, with what happened to it (`action`).
+ */
+export interface ValueChange extends ValueLine {
+  rows?: ValueLine[];
+  action?: "added" | "removed" | "updated";
+}
+
+/** The details of a list row shown one per line, in this order; the ids the backend finds the row by are left out. */
+const LIST_FIELDS: Record<string, { key: string; label: string; kind?: "code" | "date" | "file" }[]> = {
+  family: [
+    { key: "name", label: "Name" },
+    { key: "relationship", label: "Relationship", kind: "code" },
+    { key: "date_of_birth", label: "Date of birth", kind: "date" },
+  ],
+  record: [
+    { key: "education_level", label: "Education level", kind: "code" },
+    { key: "passout_year", label: "Passout year" },
+  ],
+  certificates: [
+    { key: "title", label: "Title" },
+    { key: "issuer", label: "Issuer" },
+    { key: "issued_on", label: "Issued on", kind: "date" },
+    { key: "expires_on", label: "Expires on", kind: "date" },
+    { key: "name", label: "File", kind: "file" },
+  ],
+};
+
+const asRow = (value: unknown): Record<string, unknown> | null => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** "1990-03-12" as "12 Mar 1990"; anything else as sent. */
+const dateOnly = (iso: string) => {
+  const d = /^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(`${iso.slice(0, 10)}T00:00:00`) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : iso;
+};
+
+/** The details of a list row as lines, old beside new; null for a property that is no list row. */
+function listLines(property: string, old: unknown, next: unknown, nameOf: NonNullable<ProfileApprovalContext["nameOf"]>): ValueLine[] | null {
+  const fields = LIST_FIELDS[property.split(":")[0]];
+  const before = asRow(old);
+  const after = asRow(next);
+  if (!fields || (!before && !after)) return null;
+  const lines: ValueLine[] = [];
+  for (const f of fields) {
+    const shown = (row: Record<string, unknown> | null) => {
+      const raw = row?.[f.key];
+      const text = typeof raw === "string" ? raw.trim() : typeof raw === "number" ? String(raw) : "";
+      if (!text) return "—";
+      return f.kind === "code" ? nameOf(f.key, text) || text : f.kind === "date" ? dateOnly(text) : text;
+    };
+    const from = shown(before);
+    const to = shown(after);
+    if (from === "—" && to === "—") continue;
+    lines.push({
+      property: f.label,
+      from,
+      to,
+      ...(f.kind === "file" ? { fromFile: changeFile(property, old, "old"), toFile: changeFile(property, next, "new") } : {}),
+    });
+  }
+  return lines.length ? lines : null;
+}
+
+/** The properties whose value is a file: the profile photo and a certificate ("certificates:<record id>"). */
+const FILE_PROPERTIES = new Set(["photo", "certificates"]);
+
+function changeFile(property: string, value: unknown, side: "old" | "new"): ChangeFile | undefined {
+  const list = property.split(":")[0];
+  if (!FILE_PROPERTIES.has(list) || !value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const text = (key: string) => (typeof row[key] === "string" && row[key].trim() ? row[key].trim() : "");
+  const name = text("name") || text("title") || (list === "photo" ? "Profile photo" : "Certificate");
+  const photo = list === "photo" ? { photo: true } : {};
+  if (text("document_id")) return { name, documentId: text("document_id"), ...photo };
+  return list === "photo" && side === "old" ? { name, currentPhoto: true, ...photo } : undefined;
+}
+
+/** The values a profile change request asks to change, named as the portal names them; none for any other document. */
+export function valueChanges(detail: WorkflowDocumentDetail, nameOf?: ProfileApprovalContext["nameOf"]): ValueChange[] {
+  if (detail.reference_doctype !== PROFILE_CHANGE_DOCTYPE) return [];
+  const request = profileChangeFromDocument(detail.reference_name, detail.document);
+  const raw = request.changes ?? [];
+  return changeRows(request, nameOf).map((c, i) => {
+    const change = raw[i];
+    const line: ValueChange = {
+      property: c.label,
+      from: c.from,
+      to: c.to,
+      fromFile: change ? changeFile(change.property, change.old, "old") : undefined,
+      toFile: change ? changeFile(change.property, change.new, "new") : undefined,
+    };
+    const rows = change ? listLines(change.property, change.old, change.new, nameOf ?? (() => undefined)) : null;
+    if (!rows || !change) return line;
+    // A list row is opened into its details: added when it had no value before, removed when it has none after.
+    return { ...line, rows, action: !asRow(change.old) ? "added" : !asRow(change.new) ? "removed" : "updated" };
+  });
+}
+
+/** The rows of a profile change's submitted data that are not its changes (those are the "Values changed" table). */
+const PROFILE_DETAIL_LABELS = new Set(["Change", "Section", "DA-ID", "Reason"]);
+
+/**
+ * The "Submitted data" of the detail panel: what a reviewer needs beside the changed values. A profile change shows
+ * its section, DA-ID and reason (and the action when it adds or removes a row); a Kebele assignment all its rows.
+ */
+export const submittedData = (request: ApprovalRequest): ApprovalRequest["data"] =>
+  request.doctype === PROFILE_CHANGE_DOCTYPE ? request.data.filter((row) => PROFILE_DETAIL_LABELS.has(row.label)) : request.data;
 
 /** A text field of a workflow document (GET /approvals/{doctype}/{name} `document`), or null. */
 const docText = (doc: Record<string, unknown> | undefined, field: string): string | null => {
