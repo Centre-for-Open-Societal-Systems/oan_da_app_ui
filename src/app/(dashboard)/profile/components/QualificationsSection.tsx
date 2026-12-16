@@ -17,11 +17,8 @@ import {
   hasRegistryDocument,
   listProfileCertificates,
   profileCertificates,
-  recordAddRequest,
   recordDeleteRequest,
-  recordUpdateRequest,
   uploadProfileDocumentOnce,
-  type EducationRecordInput,
   type ProfileCertificate,
   type ProfileCertificateRow,
   type ProfileListRequest,
@@ -29,7 +26,6 @@ import {
 } from "@/features/profile";
 import { logFailedRequest } from "@/lib/devLog";
 import { ConfirmRequestModal } from "./ConfirmRequestModal";
-import { EducationRecordModal } from "./EducationRecordModal";
 import { UploadCertificateModal, type CertificateUpload } from "./UploadCertificateModal";
 
 interface Props {
@@ -50,8 +46,9 @@ interface Props {
 /** What is being removed: an education record, or one certificate of a record. */
 type Removal = { kind: "record"; record: ProfileQualification } | { kind: "certificate"; recordId: string; certificate: ProfileCertificate };
 
-// The education records and their certificates as the registry holds them. Adding, editing or removing a record, and
-// uploading or removing a certificate, each send a change request (sections "Education records" and "Certificates").
+// The education records and their certificates as the registry holds them. "Add Education Details" (and a record's
+// Edit, on that record) opens the form that adds a certificate to a record; removing a record or a certificate asks to
+// confirm. Each sends a change request (sections "Education records" and "Certificates").
 // The certificates come from GET /profile/certificates: the verified ones, then those waiting for verification and the
 // rejected ones; when that cannot be read, the verified ones of the records are shown. A certificate's file link is
 // asked for on every View (GET /profile/documents/{document_id}) because it lives only about an hour.
@@ -59,9 +56,8 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
   // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
   const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
   const [listed, setListed] = useState<{ key: string; rows: ProfileCertificateRow[] } | null>(null);
-  // The record form: closed, open for a new record, or open on the record being edited.
-  const [recordForm, setRecordForm] = useState<{ record: ProfileQualification | null } | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
+  // The "Add Education Details" form: closed, open with no record chosen (the button), or open on a record (its Edit).
+  const [detailsForm, setDetailsForm] = useState<{ recordId: string | null } | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const { showLink, viewer } = useDocumentViewer();
@@ -111,11 +107,6 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
     }
   };
 
-  const saveRecord = async (input: EducationRecordInput) => {
-    if (!onRequest) return;
-    await onRequest(recordForm?.record ? recordUpdateRequest(recordForm.record, input) : recordAddRequest(input), "education record");
-  };
-
   // The file goes to the registry's document store first; the request then names it by its document_id.
   const uploadCertificate = async ({ recordId, file, title, issueYear }: CertificateUpload) => {
     if (!onRequest) return;
@@ -146,22 +137,19 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
         </div>
         {onRequest && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="brandOutline" size="md" onClick={() => setRecordForm({ record: null })} className="w-fit shrink-0">
-              + Add education record
-            </Button>
             <Button
               type="button"
               variant="brand"
               size="md"
-              onClick={() => setIsUploading(true)}
+              onClick={() => setDetailsForm({ recordId: null })}
               disabled={qualifications.length === 0}
-              title={qualifications.length === 0 ? "Add an education record first: a certificate belongs to one." : undefined}
+              title={qualifications.length === 0 ? "There is no education record on the profile yet: education details are added to one." : undefined}
               className="w-fit shrink-0 gap-2"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
               </svg>
-              Upload certificate
+              Add Education Details
             </Button>
           </div>
         )}
@@ -190,7 +178,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
                         openOnHover
                         label={`Actions for ${levelName(q.education_level) || "education record"}`}
                         items={[
-                          { label: "Edit", onSelect: () => setRecordForm({ record: q }) },
+                          { label: "Edit", onSelect: () => setDetailsForm({ recordId: q.id }) },
                           { label: "Remove", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setRemoving({ kind: "record", record: q }) },
                         ]}
                       />
@@ -228,8 +216,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
       </div>
 
       {viewer}
-      <EducationRecordModal isOpen={recordForm !== null} record={recordForm?.record} onClose={() => setRecordForm(null)} onSubmit={saveRecord} />
-      <UploadCertificateModal isOpen={isUploading} records={qualifications} waitingByRecord={waitingByRecord} levelName={levelName} onClose={() => setIsUploading(false)} onSubmit={uploadCertificate} />
+      <UploadCertificateModal isOpen={detailsForm !== null} recordId={detailsForm?.recordId} records={qualifications} waitingByRecord={waitingByRecord} levelName={levelName} onClose={() => setDetailsForm(null)} onSubmit={uploadCertificate} />
       <ConfirmRequestModal
         subject={
           removing

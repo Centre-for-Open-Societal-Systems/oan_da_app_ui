@@ -23,6 +23,8 @@ export interface CertificateUpload {
 
 interface UploadCertificateModalProps {
   isOpen: boolean;
+  /** The education record the form opens on (a record's Edit); left out, the user picks one. */
+  recordId?: string | null;
   /** The education records of the profile shown: a certificate belongs to one of them. */
   records: ProfileQualification[];
   /** Per education record id, its certificates still waiting for verification (GET /profile/certificates): they count towards the limit. */
@@ -41,9 +43,9 @@ const MAX_MB = PROFILE_UPLOAD_MAX_BYTES / (1024 * 1024);
 /** The earliest issue year the form takes. */
 const FIRST_ISSUE_YEAR = 1950;
 
-// Upload a certificate to one of the user's education records. The file is stored first (POST /profile/uploads), then
+// "Add Education Details": upload a certificate to one of the user's education records. The file is stored first (POST /profile/uploads), then
 // a change request (section "Certificates") names it; it is on the profile only after it is approved.
-export function UploadCertificateModal({ isOpen, records, waitingByRecord = {}, levelName, onClose, onSubmit }: UploadCertificateModalProps) {
+export function UploadCertificateModal({ isOpen, recordId: openOn = null, records, waitingByRecord = {}, levelName, onClose, onSubmit }: UploadCertificateModalProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   /** The certificates a record holds plus those waiting for verification: each takes one of its places. */
   const heldBy = (record: ProfileQualification) => (record.certificates ?? []).length + (waitingByRecord[record.id] ?? 0);
@@ -56,11 +58,11 @@ export function UploadCertificateModal({ isOpen, records, waitingByRecord = {}, 
   const [isDragging, setIsDragging] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Each opening starts empty, on the only record when there is just one.
+  // Each opening starts empty: on the record it was opened for, else on the only record when there is just one.
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
     if (isOpen) {
-      setRecordId(records.length === 1 ? records[0].id : "");
+      setRecordId(openOn && records.some((r) => r.id === openOn) ? openOn : records.length === 1 ? records[0].id : "");
       setFile(null);
       setTitle("");
       setIssueYear("");
@@ -128,7 +130,7 @@ export function UploadCertificateModal({ isOpen, records, waitingByRecord = {}, 
     <Modal
       isOpen={isOpen}
       onClose={close}
-      title="Upload Certificate"
+      title="Add Education Details"
       subtitle="Add a certificate to an education record"
       size="lg"
       bodyClassName="px-4 py-4 sm:px-6"
