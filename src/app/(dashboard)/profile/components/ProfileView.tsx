@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { BackLink } from "@/components/ui/BackLink";
-import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Modal } from "@/components/ui/Modal";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
 import { usePortalUser } from "@/features/auth";
-import { changedFields, clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, profileFieldLabel, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
+import { clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -60,7 +61,8 @@ export function ProfileView() {
   const [editing, setEditing] = useState(false);
   const [loaded, setLoaded] = useState<{ data: MyProfile | null; error: string | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  /** An edit was just sent for approval: the "Application submitted" dialog is open. */
+  const [submitted, setSubmitted] = useState(false);
   // The portal User the requests and "My change requests" name: from /me only, never the Keycloak subject or an email.
   const { userId, resolving: resolvingUser } = usePortalUser();
   const [ops] = useState(createRequestOps);
@@ -85,22 +87,22 @@ export function ProfileView() {
   // One request per section, idempotent on client_op_id: the same request sent again (a retry after a timeout or a
   // network error) carries the id of its first try, so it does not create a second one.
   // Used by the edit form and by the family, education and certificate sections; rejects with the backend's refusal.
-  const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
+  const sendRequest = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => {
     // Own record: the request names the signed-in user's portal User (user_id); the backend never takes it from the session.
     if (!userId) throw new Error("Your account could not be confirmed with the server, so the request was not sent. Reload the page or sign in again.");
     const payload = { ...request, userId };
-    const created = await submitChangeRequest({ ...payload, reason: "Updated from My profile", clientOpId: ops.idFor(payload) });
+    await submitChangeRequest({ ...payload, reason: "Updated from My profile", clientOpId: ops.idFor(payload) });
     ops.done(payload);
-    setNotice(`Your update to ${labels.join(", ").toLowerCase()} was sent for approval (request ${created.name}). Your profile shows the current values until it is approved.`);
+    setSubmitted(true);
     reload();
   };
-  const submitChanges = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, labels: string[]) => {
-    await sendRequest(request, labels);
+  const submitChanges = async (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => {
+    await sendRequest(request);
     setEditing(false);
   };
   /** An Executive only reads their profile: no edit form and no list changes. */
   const canEdit = role !== "Executive";
-  const requestListChange = canEdit ? (request: Pick<ChangeRequestInput, "section" | "action" | "changes">, label: string) => sendRequest(request, [label]) : undefined;
+  const requestListChange = canEdit ? (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => sendRequest(request) : undefined;
 
   const raw = loaded?.data ?? null;
   // The registry sometimes sends an area code without its name (e.g. kebele_name null): the name is read from geo
@@ -145,20 +147,22 @@ export function ProfileView() {
         <EmptyState tone="error" title="Your profile could not be loaded" hint={loaded.error} actionLabel="Try again" onAction={reload} className="rounded-xl border border-line bg-white shadow-card" />
       )}
 
-      {notice && (
-        <Banner tone="success" onDismiss={() => setNotice(null)}>
-          {notice}
-        </Banner>
-      )}
-
-      {/* The requests still open: a Pending one waits for a decision in the Approvals inbox (it cannot be withdrawn
-          here); an Approved one stays open until the DA Registry applies it, and blocks a new request for its fields. */}
-      {openRequests.map((r) => (
-        <Banner key={r.name} tone={isPendingChange(r.status) ? "warning" : "info"} title={`${r.section ?? "Profile"} change · ${r.status_label || r.status}`}>
-          {changedFields(r).map(profileFieldLabel).join(", ") || "Requested change"} · request {r.name}
-          {!isPendingChange(r.status) && " · waiting to be applied in the DA Registry"}
-        </Banner>
-      ))}
+      {/* Said in a dialog once an edit is sent, so it is not missed. The open requests are not listed on the page. */}
+      <Modal
+        isOpen={submitted}
+        onClose={() => setSubmitted(false)}
+        title="Application submitted"
+        icon={
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-brand-green">
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+          </div>
+        }
+        footer={<Button variant="brand" onClick={() => setSubmitted(false)}>OK</Button>}
+      >
+        <p className="text-[14px] leading-relaxed text-ink">Your application has been submitted. Please wait for approval.</p>
+      </Modal>
 
       {my && (
         <>
