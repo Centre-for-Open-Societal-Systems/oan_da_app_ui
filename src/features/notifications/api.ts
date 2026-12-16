@@ -88,9 +88,11 @@ export type BroadcastChannel = "in_app" | "sms" | "telegram";
 /** Who a broadcast is for, as the Recipients field of the form offers and the backend records. */
 export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
 
-/** One broadcast the signed-in user sent: what it said, the area it went to and how many DAs received it. */
-export interface SentBroadcast {
+/** One broadcast as the backend recorded it: what it said, the area it went to and how many DAs received it. */
+export interface BroadcastRecord {
   id: string;
+  /** The id the send returned. A recipient's notification names it in its `event` (see broadcastEvent). */
+  broadcastId: string;
   title: string;
   body: string | null;
   source: string | null;
@@ -99,66 +101,59 @@ export interface SentBroadcast {
   scopeValue: string | null;
   /** The area it went to, level by level: the level picked and the levels above it hold a code, the rest are null. */
   area: Record<Exclude<BroadcastScope, "all">, string | null>;
-  /** Who it was for; null on a backend that does not record it yet. */
   recipientGroup: BroadcastRecipientGroup | null;
-  /** The channels it went out on; empty on a backend that does not record them yet. */
   channels: BroadcastChannel[];
   recipients: number;
+  /** true when the signed-in user sent it. */
+  sentByMe: boolean;
   at: string;
 }
 
-export interface SentBroadcastList {
-  /** The user's own broadcasts, newest first. */
-  items: SentBroadcast[];
-  /** All of them, not just this page. */
-  total: number;
-  /** false while the backend does not have the sent list yet: there is nothing to show, not an empty list. */
-  supported: boolean;
-}
+/** The `event` of the notification a recipient got for this broadcast. */
+export const broadcastEvent = (b: BroadcastRecord): string => `broadcast:${b.broadcastId}`;
 
 /**
- * GET /v1/da-services/notifications?sent=1: the broadcasts the signed-in user created, newest first. A sender is not a
- * recipient of their own broadcast, so it is never in their bell; this is where they see it.
- *
- * A backend from before this list ignores `sent` and answers with the user's notifications. Those rows have no
- * recipient count and the meta has no total, so that answer is told apart here and never shown as sent broadcasts.
+ * GET /v1/da-services/broadcasts: the broadcasts the signed-in user may read, newest first, whoever sent them. The
+ * backend limits them to the user's own areas (an Admin reads all).
  */
-export async function listSentBroadcasts({ limit = 100, start = 0 } = {}): Promise<SentBroadcastList> {
+export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Promise<{ items: BroadcastRecord[]; total: number }> {
   interface Row {
     id: string;
+    broadcast_id: string;
     title: string;
-    body?: string | null;
-    source?: string | null;
-    scope?: string | null;
-    scope_value?: string | null;
-    region?: string | null;
-    zone?: string | null;
-    woreda?: string | null;
-    kebele?: string | null;
-    recipient_group?: BroadcastRecipientGroup | null;
-    channels?: BroadcastChannel[] | null;
-    recipients?: number | null;
+    body: string | null;
+    source: string | null;
+    scope: BroadcastScope;
+    scope_value: string | null;
+    region: string | null;
+    zone: string | null;
+    woreda: string | null;
+    kebele: string | null;
+    recipient_group: BroadcastRecipientGroup | null;
+    channels: BroadcastChannel[];
+    recipients: number;
+    sent_by_me: boolean;
     at: string;
   }
-  const query = new URLSearchParams({ sent: "1", limit: String(limit), start: String(start) });
-  const res = await authRequest<{ data: Row[]; meta: { total?: number } }>(`/da-services/notifications?${query}`);
-  if (typeof res.meta?.total !== "number") return { items: [], total: 0, supported: false };
+  const query = new URLSearchParams({ limit: String(limit), start: String(start) });
+  const res = await authRequest<{ data: Row[]; meta: { total: number } }>(`/da-services/broadcasts?${query}`);
   return {
     items: res.data.map((r) => ({
       id: r.id,
+      broadcastId: r.broadcast_id,
       title: r.title,
-      body: r.body ?? null,
-      source: r.source ?? null,
-      scope: (r.scope ?? "all") as BroadcastScope,
-      scopeValue: r.scope_value ?? null,
-      area: { region: r.region ?? null, zone: r.zone ?? null, woreda: r.woreda ?? null, kebele: r.kebele ?? null },
-      recipientGroup: r.recipient_group ?? null,
-      channels: r.channels ?? [],
-      recipients: r.recipients ?? 0,
+      body: r.body,
+      source: r.source,
+      scope: r.scope,
+      scopeValue: r.scope_value,
+      area: { region: r.region, zone: r.zone, woreda: r.woreda, kebele: r.kebele },
+      recipientGroup: r.recipient_group,
+      channels: r.channels,
+      recipients: r.recipients,
+      sentByMe: r.sent_by_me,
       at: r.at,
     })),
     total: res.meta.total,
-    supported: true,
   };
 }
 

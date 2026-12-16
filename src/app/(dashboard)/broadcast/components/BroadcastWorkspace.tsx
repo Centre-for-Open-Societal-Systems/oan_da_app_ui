@@ -16,7 +16,7 @@ import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignme
 import { areaCodesOf, useGeoChildren, useUserAreaPreset } from "@/features/geo";
 import { broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
 import { useAuthStore } from "@/store/useAuthStore";
-import { ReceivedBroadcasts } from "./ReceivedBroadcasts";
+import { BroadcastList } from "./BroadcastList";
 
 const SOURCES: SignalSource[] = ["Knowledge", "Emergency", "Weather", "Informational"];
 
@@ -166,7 +166,7 @@ export function BroadcastWorkspace() {
       )}
       {signal && <Banner tone="info" title={`Crafting a response to signal ${signal.id}`}>{signal.title} — received {signal.receivedAt}.</Banner>}
 
-      {/* Compose is for the roles that send; a reader (the Executive) sees the received broadcasts only. */}
+      {/* Compose is for the roles that send; a reader (the Executive) sees the list only. */}
       {canDispatch && (
         <Card className="p-4 sm:p-6 shadow-card">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-line-soft pb-4">
@@ -363,7 +363,7 @@ export function BroadcastWorkspace() {
         </Card>
       )}
 
-      <ReceivedBroadcasts withSent={canDispatch} refreshKey={sentCount} />
+      <BroadcastList refreshKey={sentCount} />
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { broadcastToKebele, broadcastToWoreda, listNotifications, listSentBroadcasts, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
+import { broadcastEvent, broadcastToKebele, broadcastToWoreda, listBroadcastRecords, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -87,24 +87,17 @@ describe("notifications api", () => {
   });
 });
 
-describe("sent broadcasts", () => {
-  it("reads the broadcasts the user sent, with the area and the recipient count", async () => {
-    const row = { id: "DA-BCT-2026-0000001", kind: "Broadcast", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", scope: "woreda", scope_value: "ET041006", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, at: "2026-12-15T09:00:00" };
+describe("broadcast records", () => {
+  it("reads the broadcasts of the user's area, with who sent them and the recipient count", async () => {
+    const row = { id: "DA-BCT-2026-0000001", broadcast_id: "op-1", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", scope: "woreda", scope_value: "ET041006", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, sent_by_me: true, at: "2026-12-15T09:00:00" };
     fetchMock.mockResolvedValueOnce(json(200, { data: [row], meta: { total: 1, limit: 100, start: 0 } }));
-    const out = await listSentBroadcasts();
-    expect(String(fetchMock.mock.calls[0][0])).toContain("/da-services/notifications?sent=1&limit=100&start=0");
+    const out = await listBroadcastRecords();
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/da-services/broadcasts?limit=100&start=0");
     expect(out).toEqual({
-      supported: true,
       total: 1,
-      items: [{ id: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, at: "2026-12-15T09:00:00" }],
+      items: [{ id: "DA-BCT-2026-0000001", broadcastId: "op-1", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, sentByMe: true, at: "2026-12-15T09:00:00" }],
     });
-  });
-
-  it("does not show notifications as sent broadcasts when the backend has no sent list yet", async () => {
-    // An older backend ignores `sent` and answers with the user's own notifications.
-    const received = { id: "N-1", kind: "Broadcast", title: "To me", body: null, href: "/notifications", read: false, at: "2026-12-15T09:00:00" };
-    fetchMock.mockResolvedValueOnce(json(200, { data: [received], meta: { unread_count: 1, limit: 100, start: 0 } }));
-    expect(await listSentBroadcasts()).toEqual({ items: [], total: 0, supported: false });
+    expect(broadcastEvent(out.items[0])).toBe("broadcast:op-1");
   });
 });
 

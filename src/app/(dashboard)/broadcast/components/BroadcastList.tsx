@@ -13,24 +13,21 @@ import { Pill } from "@/components/ui/Pill";
 import { useAuthStore } from "@/store/useAuthStore";
 import { matchesQuery } from "@/lib/search";
 import { useAreaFilter, useAreaNames, useGeoChildren } from "@/features/geo";
-import { listBroadcasts, listSentBroadcasts, markNotificationRead, type SentBroadcast } from "@/features/notifications";
+import { broadcastEvent, listBroadcastRecords, listBroadcasts, markNotificationRead, type BroadcastRecord } from "@/features/notifications";
 import type { AppNotification } from "@/components/layout/NotificationsPanel";
 
-// One page of each at the API's maximum; the table searches and pages them client-side (see listBroadcasts).
+// One page at the API's maximum; the table searches and pages it client-side.
 const PAGE_MAX = 100;
 
 const LEVEL_LABEL = { region: "Region", zone: "Zone", woreda: "Woreda", kebele: "Kebele" } as const;
 const AREA_LEVELS = ["region", "zone", "woreda", "kebele"] as const;
 const CHANNEL_LABEL = { in_app: "In-app", sms: "SMS", telegram: "Telegram" } as const;
 
-/** One row of the list: a broadcast sent to the user, or one the user sent. */
-type Row = { key: string; at: string; title: string; body: string | null; source: string | null } & (
-  | { kind: "received"; item: AppNotification }
-  | { kind: "sent"; item: SentBroadcast }
-);
+/** One broadcast of the list, with the user's own notification of it when they received it. */
+type Row = BroadcastRecord & { notification: AppNotification | null };
 
-const statusOf = (r: Row) => (r.kind === "sent" ? "Sent" : r.item.read ? "Read" : "New");
-const unread = (r: Row) => r.kind === "received" && !r.item.read;
+const statusOf = (r: Row) => (r.sentByMe ? "Sent" : !r.notification ? null : r.notification.read ? "Read" : "New");
+const unread = (r: Row) => statusOf(r) === "New";
 
 function dateLabel(at: string): string {
   const d = new Date(at);
@@ -38,61 +35,59 @@ function dateLabel(at: string): string {
   return d.toLocaleString("en-US", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-type Loaded = { key: string; received: AppNotification[]; sent: SentBroadcast[]; error: string | null };
+type Loaded = { key: string; rows: Row[]; error: string | null };
 
 /**
- * The broadcasts of the signed-in user in one list, newest first: those sent to them (GET /da-services/notifications,
- * kind "Broadcast") and, with `withSent`, those they sent (GET /da-services/notifications?sent=1). A sender is not a
- * recipient of their own broadcast, so the sent ones are read separately and shown here beside the received ones.
- * `refreshKey` changes after a send, so the new broadcast shows at once. A backend without the sent list gives none.
+ * The broadcasts of the signed-in user's area in one list, newest first (GET /da-services/broadcasts), whoever sent
+ * them. New / Read comes from the user's own notification of the broadcast; one they sent shows Sent, and one that
+ * did not reach their bell has no status. `refreshKey` changes after a send, so the new broadcast shows at once.
  */
-export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withSent?: boolean; refreshKey?: number }) {
+export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
   const hasSession = useAuthStore((s) => !!s.tokens);
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The broadcast opened from the list, shown in full in a modal (DA-570).
   const [opened, setOpened] = useState<Row | null>(null);
-  const key = `${withSent}:${refreshKey}:${reload}`;
+  const key = `${refreshKey}:${reload}`;
 
   useEffect(() => {
     if (!hasSession) return;
     let current = true;
     Promise.all([
-      listBroadcasts({ limit: PAGE_MAX }),
-      // The sent list is an addition: when it cannot be read, the received broadcasts still show.
-      withSent ? listSentBroadcasts({ limit: PAGE_MAX }).catch(() => ({ items: [], supported: false })) : { items: [], supported: false },
+      listBroadcastRecords({ limit: PAGE_MAX }),
+      // Only the New / Read status: when it cannot be read, the broadcasts still show.
+      listBroadcasts({ limit: PAGE_MAX }).then((b) => b.items, () => []),
     ])
-      .then(([received, sent]) => current && setLoaded({ key, received: received.items, sent: sent.supported ? sent.items : [], error: null }))
-      .catch((err: unknown) => current && setLoaded({ key, received: [], sent: [], error: err instanceof Error ? err.message : "Could not load broadcasts." }));
+      .then(([{ items }, received]) => {
+        if (!current) return;
+        const byEvent = new Map(received.map((n) => [n.event, n]));
+        setLoaded({ key, rows: items.map((b) => ({ ...b, notification: byEvent.get(broadcastEvent(b)) ?? null })), error: null });
+      })
+      .catch((err: unknown) => current && setLoaded({ key, rows: [], error: err instanceof Error ? err.message : "Could not load broadcasts." }));
     return () => {
       current = false;
     };
-  }, [key, withSent, hasSession]);
+  }, [key, hasSession]);
 
   const loading = loaded?.key !== key;
   const error = loaded?.error ?? null;
-  const sent = loaded?.sent ?? [];
-  const rows: Row[] = [
-    ...(loaded?.received ?? []).map((n): Row => ({ kind: "received", item: n, key: `r:${n.id}`, at: n.at, title: n.title, body: n.body ?? null, source: n.source ?? null })),
-    ...sent.map((b): Row => ({ kind: "sent", item: b, key: `s:${b.id}`, at: b.at, title: b.title, body: b.body ?? null, source: b.source ?? null })),
-  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  const rows = loaded?.rows ?? [];
 
-  const areaNames = useAreaNames(sent.flatMap((b) => [b.scopeValue, ...AREA_LEVELS.map((level) => b.area[level])]));
+  const areaNames = useAreaNames(rows.flatMap((b) => [b.scopeValue, ...AREA_LEVELS.map((level) => b.area[level])]));
   // A Kebele code that does not carry its Woreda's code is named from the Kebeles of the broadcast's own Woreda.
-  const kebeles = useGeoChildren("kebele", sent.flatMap((b) => (b.area.kebele && b.area.woreda ? [b.area.woreda] : [])));
+  const kebeles = useGeoChildren("kebele", rows.flatMap((b) => (b.area.kebele && b.area.woreda ? [b.area.woreda] : [])));
   const nameOf = (code: string) => areaNames[code] ?? kebeles?.find((k) => k.code === code)?.name ?? code;
-  // The area a sent broadcast went to, by name: "Haremaya Woreda", or every Region when it had no area.
-  const areaOf = (b: SentBroadcast) => {
+  // The area a broadcast went to, by name: "Haremaya Woreda", or every Region when it had no area.
+  const areaOf = (b: BroadcastRecord) => {
     if (b.scope === "all" || !b.scopeValue) return "Every Region";
     return `${nameOf(b.scopeValue)} ${LEVEL_LABEL[b.scope]}`;
   };
-  // What a sent broadcast reached: "Abushura Kebele · 3 Development Agents".
-  const reachOf = (b: SentBroadcast) => `${areaOf(b)} · ${b.recipients} Development Agent${b.recipients === 1 ? "" : "s"}`;
+  // What a broadcast reached: "Abushura Kebele · 3 Development Agents".
+  const reachOf = (b: BroadcastRecord) => `${areaOf(b)} · ${b.recipients} Development Agent${b.recipients === 1 ? "" : "s"}`;
 
   // Advanced Filters are the location only, the same as on every list (useAreaFilter): Region, Zone, Woreda and Kebele
   // from the geo Master Data, each under what is chosen above it; a user with an area of their own gets the levels
-  // below it. A broadcast is kept when the area it went to is among what is chosen at every level. A received
-  // broadcast carries no area, so it shows only while no location is chosen.
+  // below it. A broadcast is kept when the area it went to is among what is chosen at every level.
   const area = useAreaFilter();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -100,20 +95,19 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
     AREA_LEVELS.every((level) => {
       const chosen = area.applied[level];
       if (chosen.size === 0) return true;
-      const code = r.kind === "sent" ? r.item.area[level] : null;
+      const code = r.area[level];
       return !!code && chosen.has(code);
     });
-  const shown = rows.filter((r) => inArea(r) && matchesQuery(query, r.title, r.body, r.source, r.kind === "sent" ? areaOf(r.item) : null));
+  const shown = rows.filter((r) => inArea(r) && matchesQuery(query, r.title, r.body, r.source, areaOf(r)));
   const list = { shown, narrowed: shown.length !== rows.length };
 
-  // Open the broadcast itself, in full; a received one is marked read (DA-570). Its href is the general Notifications
-  // page, so it is not followed: that page does not show this broadcast. The badge/count self-corrects if the read call fails.
+  // Open the broadcast itself, in full; a new one is marked read (DA-570). The badge/count self-corrects if the read call fails.
   const open = (r: Row) => {
-    if (r.kind === "sent" || r.item.read) return setOpened(r);
-    const id = r.item.id;
-    setLoaded((prev) => (prev ? { ...prev, received: prev.received.map((n) => (n.id === id ? { ...n, read: true } : n)) } : prev));
-    markNotificationRead(id).catch(() => { });
-    setOpened({ ...r, item: { ...r.item, read: true } });
+    setOpened(r);
+    const notification = r.notification;
+    if (!notification || notification.read) return;
+    setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((b) => (b.id === r.id ? { ...b, notification: { ...notification, read: true } } : b)) } : prev));
+    markNotificationRead(notification.id).catch(() => { });
   };
 
   const columns: Column<Row>[] = [
@@ -140,7 +134,7 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
           )}
           <div className="min-w-0">
             <span className={cn("block text-[14px] leading-snug", unread(r) ? "font-semibold text-ink" : "font-normal text-slate-700")}>{r.title}</span>
-            {r.kind === "sent" && <span className="mt-0.5 block text-[12px] text-muted">To {reachOf(r.item)}</span>}
+            <span className="mt-0.5 block text-[12px] text-muted">To {reachOf(r)}</span>
           </div>
         </div>
       ),
@@ -155,7 +149,7 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
       key: "status",
       header: "Status",
       className: "w-[12%] min-w-[90px]",
-      cell: (r) => <Pill tone={r.kind === "sent" ? "blue" : unread(r) ? "green" : "slate"}>{statusOf(r)}</Pill>,
+      cell: (r) => (statusOf(r) ? <Pill tone={r.sentByMe ? "blue" : unread(r) ? "green" : "slate"}>{statusOf(r)}</Pill> : <span className="text-muted">—</span>),
     },
     {
       key: "at",
@@ -175,12 +169,10 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z" />
               </svg>
             </div>
-            <h2 className="text-[16px] font-bold text-ink">{withSent ? "Broadcasts" : "Received broadcasts"}</h2>
+            <h2 className="text-[16px] font-bold text-ink">Broadcasts</h2>
           </div>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
-            {withSent
-              ? "Broadcasts you sent and broadcasts sent to you, newest first. Select one to read it in full."
-              : "Broadcasts sent to you, newest first. Select one to open it and mark it read."}
+            Broadcasts of your area, newest first. Select one to read it in full.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
@@ -201,14 +193,14 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
         itemLabel="broadcasts"
         columns={columns}
         rows={list.shown}
-        rowKey={(r) => r.key}
+        rowKey={(r) => r.id}
         state={loading ? "loading" : error ? "error" : "ready"}
         onRetry={() => setReload((n) => n + 1)}
         onRowClick={open}
         rowClassName={(r) => cn("cursor-pointer transition-colors", unread(r) ? "bg-emerald-50/25 hover:bg-emerald-50/45" : "hover:bg-slate-50/80")}
         minWidth="760px"
         emptyTitle={rows.length === 0 ? "No broadcasts yet" : "No broadcasts match the search or filters"}
-        emptyHint={rows.length === 0 ? (withSent ? "Broadcasts you send or receive will appear here." : "Broadcasts sent to you will appear here.") : "Clear a filter or try a different search."}
+        emptyHint={rows.length === 0 ? "Broadcasts of your area will appear here." : "Clear a filter or try a different search."}
       />
       <AdvancedFiltersDrawer
         isOpen={filtersOpen}
@@ -227,16 +219,13 @@ export function ReceivedBroadcasts({ withSent = false, refreshKey = 0 }: { withS
           isOpen
           onClose={() => setOpened(null)}
           title={opened.title}
-          subtitle={(opened.kind === "sent"
-            ? [
-                `Sent ${dateLabel(opened.at)}`,
-                reachOf(opened.item),
-                opened.item.recipientGroup,
-                opened.item.channels.map((c) => CHANNEL_LABEL[c]).join(", "),
-                opened.source,
-              ]
-            : [`Received ${dateLabel(opened.at)}`, opened.source]
-          ).filter(Boolean).join(" · ")}
+          subtitle={[
+            `${opened.sentByMe ? "Sent" : "Received"} ${dateLabel(opened.at)}`,
+            reachOf(opened),
+            opened.recipientGroup,
+            opened.channels.map((c) => CHANNEL_LABEL[c]).join(", "),
+            opened.source,
+          ].filter(Boolean).join(" · ")}
           footer={<Button variant="brand" onClick={() => setOpened(null)}>Close</Button>}
         >
           <p className="whitespace-pre-line text-[14px] leading-relaxed text-ink [overflow-wrap:anywhere]">{opened.body || "No message."}</p>
