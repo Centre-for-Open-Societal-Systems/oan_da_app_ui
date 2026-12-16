@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { Dropdown } from "@/components/ui/Dropdown";
@@ -8,26 +8,10 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { Pill } from "@/components/ui/Pill";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
-import { listWholeTeam } from "@/features/agents";
-import { STATUS_TONE, type KebeleStatus } from "@/features/dashboard";
+import { STATUS_TONE, listGeographyBreakdown, type GeographyQuery, type GeographyRow, type KebeleStatus } from "@/features/dashboard";
 import { listKbGeo, type KbGeo } from "@/features/communication";
 import { useAreaNames } from "@/features/geo";
-import { countKebeleFarmers, listFarmers } from "@/features/farmers";
-import { GRIEVANCE_PAGE_MAX, listGrievances, type ApiGrievance } from "@/features/grievances";
-import { mapWithLimit } from "@/lib/async";
-import { sharedRead } from "@/lib/sharedRead";
 import { cn } from "@/lib/utils";
-
-/** Counts read at once for the areas on the page. */
-const COUNT_CONCURRENCY = 4;
-/** Grievance pages read at most for the per-area count (GRIEVANCE_PAGE_MAX each). */
-const GRIEVANCE_PAGES_MAX = 20;
-
-/**
- * The Grievances column and the "Sort by" buttons are hidden for now: with this off the grievance list is not read
- * either, and the rows stay in name order. Set it to true to bring the count and the sorting back.
- */
-const SHOW_GRIEVANCES = false;
 
 type SortKey = "grievances" | "name";
 
@@ -46,85 +30,11 @@ interface AreaRow {
   sub: string;
 }
 
-/** An area's counts: a number, null when its read failed, missing while it is read. Kebeles only for a Woreda. */
-interface AreaCounts {
-  farmers: number | null;
-  kebeles?: number | null;
+/** The geography breakdown of one table, by area code. `rows` is null when the read failed. */
+interface GeoCounts {
+  key: string;
+  rows: Record<string, GeographyRow> | null;
 }
-
-const settled = async (read: Promise<number | null>): Promise<number | null> => read.catch(() => null);
-
-// An area's farmer count is kept for a few minutes: a revisit of the page (or a remount) does not count it again.
-const AREA_COUNT_MS = 5 * 60_000;
-
-/** Farmers and Kebeles of one Woreda: GET /farmers by woreda_code, the geo Master Data. Agents come from one read (see below). */
-async function countWoreda(code: string): Promise<AreaCounts> {
-  const [farmers, kebeles] = await Promise.all([
-    settled(sharedRead(`area-farmers:woreda:${code}`, AREA_COUNT_MS, () => listFarmers({ pageSize: 1, filterBy: { woreda_code: { in: [code] } } }).then((p) => p.total))),
-    settled(listKbGeo("kebele", code).then((rows) => rows.length)),
-  ]);
-  return { farmers, kebeles };
-}
-
-/** Farmers of one Kebele: GET /farmers by kebele_code (as My Farmers counts them). Agents come from one read (see below). */
-async function countKebele(code: string): Promise<AreaCounts> {
-  return { farmers: await settled(sharedRead(`area-farmers:kebele:${code}`, AREA_COUNT_MS, () => countKebeleFarmers(code))) };
-}
-
-/**
- * The DAs of every area under `parent` (a Region's Woredas, or a Woreda's Kebeles), counted per area from one list read
- * of the DA Hierarchy (POST /da-services/da-agents, filtered by the parent, paged). Null while loading or when it failed.
- */
-function useAgentCountsUnder(parent: string, rowsAreWoredas: boolean, region: string): Record<string, number> | null {
-  const [counts, setCounts] = useState<{ parent: string; counts: Record<string, number> } | null>(null);
-  useEffect(() => {
-    // A Zone's Woredas are counted from the DAs of that Zone (the DA list filters by Region and Zone); a Woreda's Kebeles
-    // from the DAs of that Woreda.
-    if (!parent || (rowsAreWoredas && !region)) return;
-    let current = true;
-    const key = rowsAreWoredas ? `region:${region}:zone:${parent}` : `woreda:${parent}`;
-    sharedRead(`area-agents:${key}`, AREA_COUNT_MS, () => listWholeTeam({ filters: rowsAreWoredas ? { region: [region], zone: [parent] } : { woreda: [parent] } }))
-      .then((agents) => {
-        if (!current) return;
-        const byArea: Record<string, number> = {};
-        for (const a of agents) {
-          const area = rowsAreWoredas ? a.woreda : a.kebele;
-          if (area) byArea[area] = (byArea[area] ?? 0) + 1;
-        }
-        setCounts({ parent, counts: byArea });
-      })
-      .catch(() => current && setCounts({ parent, counts: {} }));
-    return () => {
-      current = false;
-    };
-  }, [parent, rowsAreWoredas, region]);
-  return counts && counts.parent === parent ? counts.counts : null;
-}
-
-/** Grievances per area code (`codeOf` picks the Woreda or the Kebele), from the grievance list, newest first. */
-// The grievance list is read once for both counts (Woreda and Kebele) and kept for a minute, so a remount of the
-// dashboard does not read it again.
-const readAllGrievances = (): Promise<ApiGrievance[]> =>
-  sharedRead("dashboard-grievances", 60_000, async () => {
-    const all: ApiGrievance[] = [];
-    for (let page = 1; page <= GRIEVANCE_PAGES_MAX; page++) {
-      const { items, total } = await listGrievances({ page, pageSize: GRIEVANCE_PAGE_MAX });
-      all.push(...items);
-      if (items.length < GRIEVANCE_PAGE_MAX || page * GRIEVANCE_PAGE_MAX >= total) break;
-    }
-    return all;
-  });
-
-/** Grievances per area code (`codeOf` picks the Woreda or the Kebele), from the grievance list, newest first. */
-async function countGrievances(codeOf: (g: ApiGrievance) => string | null | undefined): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const g of await readAllGrievances()) {
-    const code = codeOf(g);
-    if (code) counts[code] = (counts[code] ?? 0) + 1;
-  }
-  return counts;
-}
-
 
 /** The Supervisor's extra column: each Kebele's Status, filterable. */
 function statusColumn(extra: Record<string, KebeleExtra>, statusFilter: Set<string>, onStatus: (next: Set<string>) => void): Column<AreaRow> {
@@ -158,9 +68,9 @@ type AreaComparisonProps =
 
 /**
  * Areas side by side, all from the APIs (no sample data): a Region's Woredas for the Admin, a Woreda's Kebeles for the
- * Supervisor. The areas come from the geo Master Data; each area on the page gets its Farmers (GET /farmers),
- * Agents (GET /agents/my-team) and, for a Woreda, its Kebeles; Grievances are counted from the grievance list, so
- * the table can be sorted by them. Searchable by name, sorted by Grievances or Name, paged.
+ * Supervisor. The areas and their names come from the geo Master Data. Farmers, Agents and (for a Woreda) Kebeles
+ * come from one call of GET /dashboard/geography-breakdown per table, for the role's own areas. Grievances are counted
+ * from the grievance list, so the table can be sorted by them. Searchable by name, sorted by Grievances or Name, paged.
  */
 export function AreaComparison(props: AreaComparisonProps) {
   const isWoreda = props.level === "woreda";
@@ -193,10 +103,8 @@ export function AreaComparison(props: AreaComparisonProps) {
   const woredaLabel = isWoreda ? woredaName : fixedWoredaName;
   /** The parent the rows were read for: the Zone (its Woredas), or a Woreda (its Kebeles). */
   const parent = isWoreda ? (drilled ? pickedWoreda : zone) : fixedWoreda;
-  const agentCounts = useAgentCountsUnder(parent, rowsAreWoredas, region);
   const [areas, setAreas] = useState<{ parent: string; rows: AreaRow[]; error: string | null } | null>(null);
-  const [counts, setCounts] = useState<Record<string, AreaCounts>>({});
-  const [grievances, setGrievances] = useState<Record<string, number> | null | "error">(null);
+  const [geo, setGeo] = useState<GeoCounts | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
   const [page, setPage] = useState(1);
@@ -266,22 +174,32 @@ export function AreaComparison(props: AreaComparisonProps) {
     };
   }, [parent, rowsAreWoredas, woredaLabel, zoneName, unit]);
 
-  // Grievances per area, once (not read while the column is hidden).
+  // Farmers, Agents, Kebeles and Grievances per area: one geography breakdown for this table. Woreda rows for the Zone (or the
+  // Region, when no Zone is picked yet); Kebele rows for the Woreda.
+  const geoKey = `${rowsAreWoredas}|${region}|${zone}|${parent}`;
   useEffect(() => {
-    if (!SHOW_GRIEVANCES) return;
+    if (!parent || (rowsAreWoredas && !region && !zone)) return;
     let current = true;
-    countGrievances((g) => (rowsAreWoredas ? g.woreda_code : g.kebele_code)).then(
-      (byArea) => current && setGrievances(byArea),
-      () => current && setGrievances("error"),
+    const query: GeographyQuery = rowsAreWoredas ? { level: "woreda", ...(zone ? { zone } : { region }) } : { level: "kebele", woreda: parent };
+    listGeographyBreakdown(query).then(
+      ({ rows }) => current && setGeo({ key: geoKey, rows: Object.fromEntries(rows.map((r) => [r.code, r])) }),
+      () => current && setGeo({ key: geoKey, rows: null }),
     );
     return () => {
       current = false;
     };
-  }, [rowsAreWoredas]);
+  }, [geoKey, parent, rowsAreWoredas, region, zone]);
+  const geoReady = geo && geo.key === geoKey ? geo : null;
+  /** One area's count from the breakdown: undefined while it is read, null when the read failed, 0 for an area it does not list. */
+  const countOf = (code: string, pick: (r: GeographyRow) => number | null): number | null | undefined => {
+    if (!geoReady) return undefined;
+    if (geoReady.rows === null) return null;
+    const row = geoReady.rows[code];
+    return row ? pick(row) : 0;
+  };
 
   const noParent = !parent;
-  const loading = !regionsError && !noParent && (!areas || areas.parent !== parent);
-  const grievancesOf = (code: string): number | null | undefined => (grievances === "error" ? null : grievances === null ? undefined : (grievances[code] ?? 0));
+  const loading = !regionsError && !noParent && (!areas || areas.parent !== parent || !geoReady);
 
   const filtered = useMemo(() => {
     const read = areas && areas.parent === parent ? areas.rows : [];
@@ -298,25 +216,12 @@ export function AreaComparison(props: AreaComparisonProps) {
         (statusFilter.size === 0 || (!!extra?.[a.code]?.status && statusFilter.has(extra[a.code].status!))),
     );
     if (sort === "name") return rows;
-    const g = grievances && grievances !== "error" ? grievances : {};
+    const g: Record<string, number> = {};
+    for (const [code, row] of Object.entries(geoReady?.rows ?? {})) g[code] = row.grievances;
     return [...rows].sort((a, b) => (g[b.code] ?? 0) - (g[a.code] ?? 0) || a.name.localeCompare(b.name));
-  }, [areas, parent, query, sort, grievances, extra, fixedWoredaName, statusFilter]);
+  }, [areas, parent, query, sort, geoReady, extra, fixedWoredaName, statusFilter]);
 
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  // Counts for the areas on this page, each read once for the life of the table. The codes asked for are remembered
-  // here, not cancelled when the page changes: a cancelled read used to be asked again on every page change.
-  const todoKey = pageRows.map((a) => a.code).filter((code) => !counts[code]).join("|");
-  const asked = useRef(new Set<string>());
-  useEffect(() => {
-    const todo = todoKey ? todoKey.split("|").filter((code) => !asked.current.has(code)) : [];
-    if (todo.length === 0) return;
-    todo.forEach((code) => asked.current.add(code));
-    const count = rowsAreWoredas ? countWoreda : countKebele;
-    mapWithLimit(todo, COUNT_CONCURRENCY, async (code) => [code, await count(code)] as const).then((pairs) =>
-      setCounts((prev) => ({ ...prev, ...Object.fromEntries(pairs) })),
-    );
-  }, [todoKey, rowsAreWoredas]);
 
   const parentName = isWoreda ? (drilled ? woredaName : zoneName) : fixedWoredaName;
   const numberColumn = (key: string, header: string, value: (a: AreaRow) => number | null | undefined): Column<AreaRow> => ({
@@ -338,10 +243,10 @@ export function AreaComparison(props: AreaComparisonProps) {
         </span>
       ),
     },
-    numberColumn("farmers", "Farmers", (a) => counts[a.code]?.farmers),
-    ...(rowsAreWoredas ? [numberColumn("kebeles", "Kebeles", (a) => counts[a.code]?.kebeles)] : []),
-    numberColumn("agents", "Agents", (a) => (agentCounts ? (agentCounts[a.code] ?? 0) : undefined)),
-    ...(SHOW_GRIEVANCES ? [numberColumn("grievances", "Grievances", (a) => grievancesOf(a.code))] : []),
+    numberColumn("farmers", "Farmers", (a) => countOf(a.code, (r) => r.farmers)),
+    ...(rowsAreWoredas ? [numberColumn("kebeles", "Kebeles", (a) => countOf(a.code, (r) => r.kebeles ?? 0))] : []),
+    numberColumn("agents", "Agents", (a) => countOf(a.code, (r) => r.agents)),
+    numberColumn("grievances", "Grievances", (a) => countOf(a.code, (r) => r.grievances)),
     ...(extra ? [statusColumn(extra, statusFilter, (next) => { setStatusFilter(next); setPage(1); })] : []),
   ];
 
@@ -350,8 +255,8 @@ export function AreaComparison(props: AreaComparisonProps) {
       <div className="flex flex-col gap-3 px-3.5 py-3 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="whitespace-nowrap text-[15px] sm:text-[17px] font-semibold text-ink">{unit} comparison</h2>
-          {SHOW_GRIEVANCES && <span className="text-[12.5px] text-muted">Sort by</span>}
-          {SHOW_GRIEVANCES && (["grievances", "name"] as const).map((key) => (
+          <span className="text-[12.5px] text-muted">Sort by</span>
+          {(["grievances", "name"] as const).map((key) => (
             <button
               key={key}
               type="button"

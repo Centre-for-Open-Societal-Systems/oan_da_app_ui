@@ -12,11 +12,12 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaLabel } from "@/features/assignments";
 import { useAreaNames } from "@/features/geo";
-import { listRbacAssignments, toPortalRoleFromBackend, type RbacAssignmentRecord } from "@/features/users";
+import { listWholeTeam, type ApiAgent } from "@/features/agents";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/rbac";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useUserNames } from "@/features/users";
+import { listRbacAssignments, useUserNames, type RbacAssignmentRecord } from "@/features/users";
+import { logFailedRequest } from "@/lib/devLog";
 
 // §5 RBAC assignment: user_id, role, active, region_scope, woreda_scope, effective_from/to. Read only. Who assigned the role is not shown (the API gives only an internal user id for it).
 interface RbacAssignment {
@@ -29,8 +30,12 @@ interface RbacAssignment {
   regionScope: string;
   zoneScope?: string;
   woredaScope: string;
+  /** The role assignment's dates as shown ("16 Dec 2026"); "—" when there is none. */
   effectiveFrom: string;
   effectiveTo: string;
+  /** The same dates as sent (yyyy-mm-dd), for the Date Range filter; "" when there is none. */
+  fromIso: string;
+  toIso: string;
 }
 
 const ROLE_TONE: Record<Role, PillTone> = { DA: "green", Supervisor: "blue", Executive: "purple", Admin: "red", CommsOfficer: "amber", SuperAdmin: "red" };
@@ -40,23 +45,27 @@ const SEARCH_PLACEHOLDER = searchPlaceholder(["User", "Role", "Scope", "Active",
 const optionsOf = (values: string[], order?: readonly string[], label?: (v: string) => string): FilterOption[] =>
   (order ?? [...new Set(values)]).map((value) => ({ value, label: label ? label(value) : value, count: values.filter((v) => v === value).length }));
 
-const formatIso = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const formatIso = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
-/** A backend assignment as a table row. The record carries the user id only; the name is looked up (useUserNames). */
-function toRow(r: RbacAssignmentRecord): RbacAssignment | null {
-  const role = toPortalRoleFromBackend(r.role);
-  if (!role) return null;
+/**
+ * A Development Agent of the DA Hierarchy (the My Teams list) as a table row. Role is DA. The DA Hierarchy has no
+ * dates: Effective comes from the agent's role assignment (GET /rbac-assignments), "—" when none is found.
+ */
+function toRow(a: ApiAgent, assignment?: RbacAssignmentRecord): RbacAssignment {
   return {
-    assignmentId: r.name,
-    userId: r.user,
-    role,
-    daId: r.da_id ?? "",
-    active: !!r.active,
-    regionScope: r.region_scope ?? "",
-    zoneScope: r.zone_scope ?? "",
-    woredaScope: r.woreda_scope ?? "",
-    effectiveFrom: formatIso(r.effective_from),
-    effectiveTo: formatIso(r.effective_to),
+    assignmentId: a.da_id,
+    userId: a.user ?? "",
+    role: "DA",
+    daId: a.da_id,
+    // da-agents sends no status, so every row reads Active by default.
+    active: true,
+    regionScope: a.region ?? "",
+    zoneScope: a.zone ?? "",
+    woredaScope: a.woreda ?? "",
+    effectiveFrom: formatIso(assignment?.effective_from),
+    effectiveTo: formatIso(assignment?.effective_to),
+    fromIso: assignment?.effective_from?.slice(0, 10) ?? "",
+    toIso: assignment?.effective_to?.slice(0, 10) ?? "",
   };
 }
 
@@ -70,7 +79,21 @@ interface UserFilters extends FilterSelection {
 }
 const EMPTY: UserFilters = { role: new Set(), active: new Set(), region: new Set(), scope: new Set() };
 
-// Users & Roles (Admin), read only: every role assignment from GET /rbac-assignments, each user by name.
+/** Role assignments read at once for the Effective dates. */
+const ASSIGNMENTS_LIMIT = 500;
+
+/**
+ * Whether a row's Effective period falls in the Date Range picked (either end may be open). A period with no end date
+ * runs on; a row with no dates at all is left out once a range is picked.
+ */
+const inRange = (u: { fromIso: string; toIso: string }, range: { from: string; to: string }) => {
+  if (!range.from && !range.to) return true;
+  if (!u.fromIso) return false;
+  return (!range.to || u.fromIso <= range.to) && (!range.from || !u.toIso || u.toIso >= range.from);
+};
+
+// Users & Roles (Admin), read only: the Development Agents of the DA Hierarchy, the same list as My Teams, each with the
+// Effective dates of their role assignment. The Date Range of the Advanced Filters keeps the rows effective in it.
 export function UsersRoles() {
   const [users, setUsers] = useState<RbacAssignment[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -82,12 +105,23 @@ export function UsersRoles() {
   useEffect(() => {
     if (!hasBackendSession) return;
     let current = true;
-    listRbacAssignments()
-      .then(({ items }) => {
+    // The role assignments give each agent's Effective dates. Without them (the read failed) the list is shown all the
+    // same, with "—".
+    const assignments = listRbacAssignments({ limit: ASSIGNMENTS_LIMIT }).then(
+      ({ items }) => items,
+      (err: unknown) => {
+        logFailedRequest("GET /rbac-assignments", err);
+        return [] as RbacAssignmentRecord[];
+      },
+    );
+    Promise.all([listWholeTeam(), assignments])
+      .then(([agents, items]) => {
         if (!current) return;
-        const rows = items.map(toRow).filter((r): r is RbacAssignment => !!r);
-        setUsers(rows);
-        setLoadNote(rows.length < items.length ? { tone: "info", text: `${items.length - rows.length} assignment(s) with a role this portal does not use were left out.` } : null);
+        // An agent's assignment: by the portal User, else by DA-ID; an active one first.
+        const sorted = [...items].sort((x, y) => Number(y.active) - Number(x.active));
+        const find = (a: ApiAgent) => sorted.find((r) => (!!a.user && r.user === a.user) || (!!r.da_id && r.da_id === a.da_id));
+        setUsers(agents.map((a) => toRow(a, find(a))));
+        setLoadNote(null);
       })
       .catch((err) => current && setLoadNote({ tone: "warning", text: err instanceof Error ? err.message : "Could not load users." }))
       .finally(() => current && setLoaded(true));
@@ -104,8 +138,10 @@ export function UsersRoles() {
   const scopeText = (code: string) => areaLabel(areaNames, code);
   const [filters, setFilters] = useState<UserFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // The Date Range of the Advanced Filters: kept on the Effective period.
+  const [range, setRange] = useState({ from: "", to: "" });
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (range.from || range.to ? 1 : 0);
   const setFilter = (key: keyof UserFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
   const roleOptions = optionsOf(users.map((u) => u.role), ROLES, (r) => ROLE_LABELS[r as Role]);
@@ -126,6 +162,7 @@ export function UsersRoles() {
       (filters.active.size === 0 || filters.active.has(activeLabel(u))) &&
       (filters.region.size === 0 || filters.region.has(u.regionScope)) &&
       (filters.scope.size === 0 || filters.scope.has(u.woredaScope)) &&
+      inRange(u, range) &&
       matchesQuery(query, userName(u), u.daId, scopeText(u.regionScope), scopeText(u.woredaScope), u.effectiveFrom, u.effectiveTo, ROLE_LABELS[u.role], activeLabel(u)),
   );
 
@@ -143,12 +180,12 @@ export function UsersRoles() {
     { key: "role", header: <FilterDropdown label="Role" allLabel="All roles" options={roleOptions} selected={filters.role} onApply={setFilter("role")} />, cell: (u) => <Pill tone={ROLE_TONE[u.role]}>{ROLE_LABELS[u.role]}</Pill> },
     { key: "scope", header: <FilterDropdown label="Scope" allLabel="All woreda scopes" options={scopeOptions} selected={filters.scope} onApply={setFilter("scope")} />, cell: (u) => <span className="text-[13px]">{scopeText(u.regionScope)}<span className="block text-[12px] text-muted">{scopeText(u.woredaScope)}</span></span> },
     { key: "active", header: <FilterDropdown label="Active" allLabel="All users" options={activeOptions} selected={filters.active} onApply={setFilter("active")} />, cell: (u) => <Pill tone={u.active ? "green" : "slate"} dot>{u.active ? "Active" : "Inactive"}</Pill> },
-    { key: "eff", header: "Effective", cell: (u) => <span className="text-[13px] text-muted">{u.effectiveFrom} → {u.effectiveTo}</span> },
+    { key: "eff", header: "Effective", cell: (u) => <span className="text-[13px] text-muted">{u.effectiveFrom === "—" ? "—" : u.effectiveTo === "—" ? `From ${u.effectiveFrom}` : `${u.effectiveFrom} → ${u.effectiveTo}`}</span> },
   ];
 
   return (
     <>
-      <PageHeader title="Users & Roles" description="Every user's role and Woreda/region scope, as assigned. Read only." />
+      <PageHeader title="Users & Roles" description="Development Agents of the DA Hierarchy with their role and scope, as on My Teams. Read only." />
       {loadNote && <Banner tone={loadNote.tone} onDismiss={() => setLoadNote(null)}>{loadNote.text}</Banner>}
       <Card className="overflow-hidden p-0 shadow-card">
         <div className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
@@ -178,14 +215,15 @@ export function UsersRoles() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
-          onApply={(next) =>
+          onApply={(next, nextRange) => {
             setFilters({
               role: next.role ?? new Set(),
               active: next.active ?? new Set(),
               region: next.region ?? new Set(),
               scope: next.scope ?? new Set(),
-            })
-          }
+            });
+            setRange(nextRange);
+          }}
         />
       </Card>
     </>

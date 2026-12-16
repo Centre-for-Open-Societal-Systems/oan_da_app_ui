@@ -1,6 +1,13 @@
-import { uploadProfileDocument, type ChangeRequestInput } from "./api";
+import { uploadProfileDocument } from "./api";
 
-type RequestPayload = Pick<ChangeRequestInput, "userId" | "section" | "action" | "changes">;
+/** What tells one request from another: a request of one section, or (no section of its own) one of several groups. */
+interface RequestPayload {
+  userId: string;
+  section?: string;
+  action?: string;
+  /** The changes of one section, or the groups of a request of several sections. */
+  changes: unknown;
+}
 
 const keyOf = ({ userId, section, action, changes }: RequestPayload) => JSON.stringify([userId, section, action, changes]);
 

@@ -103,11 +103,13 @@ export function CategoryTag({ label: category, className }: { label: string; cla
 }
 
 // Appendix C.5 Knowledge Base: articles and YouTube videos from the DA Services API. Supervisor and Admin add content
-// (and see drafts / archived items); a DA sees only Published items for their area.
+// (and see their drafts); a DA sees only Published items for their area. Archived items are listed for the Admin only.
 export function KnowledgeHub() {
   const role = useAuthStore((s) => s.role);
   const canCreate = canWriteKnowledge(role);
   const canAddCategory = canManageKbCategories(role);
+  /** Archived articles and videos are kept for the Admin only (to find and restore them). */
+  const seesArchived = role === "Admin";
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<KbStatus | "">("");
@@ -169,8 +171,10 @@ export function KnowledgeHub() {
   const loading = !current || current.key !== key;
   const error = !loading && "error" in current ? current.error : null;
 
-  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => inShownCategory(a.category) && matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel, inShownCategory]);
-  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => inShownCategory(v.category) && matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel, inShownCategory]);
+  // An archived article or video is listed for the Admin only, who can restore it; for every other role the lists
+  // hold what is Published (and, for those who publish, their Drafts).
+  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => (seesArchived || a.status !== "Archived") && inShownCategory(a.category) && matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel, inShownCategory, seesArchived]);
+  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => (seesArchived || v.status !== "Archived") && inShownCategory(v.category) && matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel, inShownCategory, seesArchived]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
   const { pageRows: paginatedArticles, paginationProps: articlePagination } = usePagination(visibleArticles, 10);
@@ -313,7 +317,8 @@ export function KnowledgeHub() {
                   className="h-9 w-auto min-w-[110px] sm:min-w-[120px] text-[12.5px] sm:text-[13px]"
                 >
                   <option value="">All statuses</option>
-                  {KB_STATUSES.filter((s) => !(isYoutube && s === "Draft")).map((s) => (
+                  {/* Archived is a choice for the Admin only: no other role is shown archived items. */}
+                  {KB_STATUSES.filter((s) => (seesArchived || s !== "Archived") && !(isYoutube && s === "Draft")).map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </Select>
