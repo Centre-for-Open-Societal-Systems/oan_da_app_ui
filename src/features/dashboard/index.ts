@@ -6,3 +6,4 @@ export * from "./woredaHealth";
 export * from "./kpis";
 export * from "./teamKebeles";
 export * from "./useTeamKebeles";
+export * from "./geography";
