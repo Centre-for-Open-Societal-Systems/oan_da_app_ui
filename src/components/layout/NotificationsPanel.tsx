@@ -17,6 +17,8 @@ export interface AppNotification {
   href: string | null;
   /** The signal source the sender of a Broadcast chose (Knowledge, Emergency, Weather or Informational). */
   source?: string | null;
+  /** What raised it, e.g. "broadcast:<broadcast id>". */
+  event?: string | null;
   read: boolean;
   /** ISO timestamp the notification was created. */
   at: string;
