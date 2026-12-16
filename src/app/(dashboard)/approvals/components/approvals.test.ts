@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { historyTrail, isOpen, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, valueChanges } from "./approvals";
+import { decisionFailureReason, decisionOutcome, historyTrail, isOpen, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, valueChanges } from "./approvals";
 
 // A row of GET /profile/change-requests.
 const pending: ChangeRequest = {
@@ -96,6 +96,17 @@ describe("toApprovalRequest", () => {
     const [email] = valueChanges(detail([{ property: "email", original_value: "a@x.et", new_value: "b@x.et" }]));
     expect(email).toEqual({ property: "Email", from: "a@x.et", to: "b@x.et", fromFile: undefined, toFile: undefined });
     expect(email.rows).toBeUndefined();
+  });
+
+  it("tells a part-failed bulk decision in one dialog, with a reason a reader understands", () => {
+    expect(decisionFailureReason("PermissionError")).toBe("You are not allowed to decide this request.");
+    expect(decisionFailureReason("[DA Profile Change Request, DA-PCR-2026-0000290]: action")).toBe("This request cannot be decided by you at its current stage.");
+    expect(decisionFailureReason("Registry is unavailable")).toBe("Registry is unavailable");
+    const failed = [{ name: "DA-PCR-2026-0000290", reason: "You are not allowed to decide this request." }];
+    expect(decisionOutcome("approve", 1, failed)).toEqual({ tone: "success", title: "1 approved, 1 not approved", text: "1 request approved. 1 request could not be approved:", failed });
+    expect(decisionOutcome("reject", 0, failed)).toEqual({ tone: "error", title: "Request not rejected", text: "1 request could not be rejected.", failed });
+    // Nothing failed: the plain dialog.
+    expect(decisionOutcome("approve", 2, [])).toEqual(outcomeFor("approve", 2));
   });
 
   it("reads Pending, not open, when the request is not in the caller's inbox", () => {

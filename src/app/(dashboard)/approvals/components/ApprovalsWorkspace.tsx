@@ -31,7 +31,6 @@ export function ApprovalsWorkspace() {
 
   return (
     <>
-      {a.error && <Banner tone="error" onDismiss={a.dismissError}>{a.error}</Banner>}
       {a.linkMissing && (
         <Banner tone="warning" onDismiss={a.dismissLinkMissing}>
           Request {a.linkMissing} could not be opened. It may be outside your area, or no longer exist.
@@ -117,6 +116,17 @@ export function ApprovalsWorkspace() {
         footer={<Button variant="brand" onClick={a.dismissOutcome}>OK</Button>}
       >
         <p className="text-[14px] leading-relaxed text-ink">{a.outcome?.text}</p>
+        {/* The requests the decision could not be taken on, each with why. */}
+        {!!a.outcome?.failed?.length && (
+          <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-danger-border bg-danger-wash">
+            {a.outcome.failed.map((f) => (
+              <li key={f.name} className="px-3.5 py-2.5 text-[13px]">
+                <span className="block font-semibold text-ink">{f.name}</span>
+                <span className="block text-red-800">{f.reason}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Modal>
     </>
   );

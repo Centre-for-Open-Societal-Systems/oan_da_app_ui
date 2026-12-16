@@ -17,7 +17,7 @@ import {
 } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { describeDecisionError, historyTrail, MIN_NOTE, submittedData, valueChanges, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, type Decision, type Outcome } from "./approvals";
+import { decisionFailureReason, decisionOutcome, describeDecisionError, historyTrail, MIN_NOTE, submittedData, valueChanges, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, type Decision, type FailedDecision, type Outcome } from "./approvals";
 
 /** Why the approvals list could not be read. */
 const describeListError = (err: unknown) =>
@@ -90,7 +90,6 @@ export function useApprovals() {
   const [reasonError, setReasonError] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [deciding, setDeciding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const setTab = (next: ApprovalTab) => {
     setTabState(next);
@@ -212,8 +211,7 @@ export function useApprovals() {
     });
     if (!canDecide || deciding || !documents.length) return;
     setDeciding(true);
-    setError(null);
-    const failures: string[] = [];
+    const failures: FailedDecision[] = [];
     const done: string[] = [];
     try {
       if (documents.length === 1) {
@@ -222,21 +220,23 @@ export function useApprovals() {
       } else {
         const out = await applyWorkflowBulk(documents, decision, note || undefined);
         done.push(...out.succeeded.map((s) => s.reference_name));
-        failures.push(...out.failed.map((x) => `${x.reference_name}: ${x.error}`));
+        failures.push(...out.failed.map((x) => ({ name: x.reference_name, reason: decisionFailureReason(x.error) })));
       }
     } catch (err) {
-      failures.push(`${documents.map((d) => d.reference_name).join(", ")}: ${describeDecisionError(err)}`);
+      // The call itself failed: none of its requests was decided.
+      const reason = describeDecisionError(err);
+      failures.push(...documents.map((d) => ({ name: d.reference_name, reason })));
     }
     setChecked((prev) => new Set([...prev].filter((id) => !done.includes(id))));
     setDeciding(false);
-    if (failures.length) setError(failures.join(" · "));
     if (done.length) {
       // The list and the decided documents are read again: a decided request leaves the Open list.
       setDetails((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !done.includes(id))));
       setAttempt((n) => n + 1);
-      // Said plainly, approved or rejected: the dialog does not tell the workflow's further levels.
-      setOutcome(outcomeFor(decision, done.length));
     }
+    // One dialog for the whole decision: how many requests it was taken on, and those it failed on with why. It says
+    // approved or rejected plainly, not the workflow's further levels.
+    setOutcome(decisionOutcome(decision, done.length, failures));
   };
 
   const openReview = (ids: string[], prefill = "") => {
@@ -274,8 +274,6 @@ export function useApprovals() {
     },
     canDecide,
     deciding,
-    error,
-    dismissError: () => setError(null),
     tab,
     setTab,
     statusFilter,

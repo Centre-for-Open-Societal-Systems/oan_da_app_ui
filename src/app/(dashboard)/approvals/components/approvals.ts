@@ -8,8 +8,17 @@ import { ApiError } from "@/lib/api";
 /** What the queue can do with a request: the workflow's Approve and Reject. */
 export type Decision = "approve" | "reject";
 
-/** What a decision did, told in a dialog: its heading and the line under it. */
-export type Outcome = { tone: "success" | "info"; title: string; text: string };
+/** A request a decision could not be taken on, with why. */
+export interface FailedDecision {
+  name: string;
+  reason: string;
+}
+
+/**
+ * What a decision did, told in a dialog: its heading, the line under it and the requests it could not be taken on.
+ * `tone` "error" when it was taken on none.
+ */
+export type Outcome = { tone: "success" | "info" | "error"; title: string; text: string; failed?: FailedDecision[] };
 
 /** Minimum length of the reason for a Reject. */
 export const MIN_NOTE = 5;
@@ -372,6 +381,32 @@ export function outcomeFor(decision: Decision, count: number): Outcome {
   return decision === "approve"
     ? { tone: "success", title: `${noun} approved`, text: `${requests} approved.` }
     : { tone: "info", title: `${noun} rejected`, text: `${requests} rejected. The reason is kept on ${count === 1 ? "it" : "each"} as a remark.` };
+}
+
+/**
+ * Why a request of a bulk decision failed, as a reader's line. The backend sends the exception as it is
+ * ("PermissionError", or "[DA Profile Change Request, DA-PCR-…]: action" when the workflow offers the caller no such
+ * action on the request).
+ */
+export function decisionFailureReason(raw: string | null | undefined): string {
+  const text = (raw ?? "").replace(/^\[[^\]]*\]:\s*/, "").trim();
+  if (/permission/i.test(text)) return "You are not allowed to decide this request.";
+  if (!text || /^action$/i.test(text)) return "This request cannot be decided by you at its current stage.";
+  return text;
+}
+
+/**
+ * The dialog after a decision: how many requests it was taken on, and those it could not be taken on with their
+ * reasons, so a part-failed bulk decision is told in one place.
+ */
+export function decisionOutcome(decision: Decision, done: number, failed: FailedDecision[]): Outcome {
+  if (failed.length === 0) return outcomeFor(decision, done);
+  const verb = decision === "approve" ? "approved" : "rejected";
+  const count = (n: number) => (n === 1 ? "1 request" : `${n} requests`);
+  if (done === 0) {
+    return { tone: "error", title: `${failed.length === 1 ? "Request" : "Requests"} not ${verb}`, text: `${count(failed.length)} could not be ${verb}.`, failed };
+  }
+  return { ...outcomeFor(decision, done), title: `${done} ${verb}, ${failed.length} not ${verb}`, text: `${count(done)} ${verb}. ${count(failed.length)} could not be ${verb}:`, failed };
 }
 
 /** What the queue says when a decision is refused: the backend names the rule (outside your Woreda, own request, already decided). */
