@@ -43,7 +43,8 @@ const FIELDS: { key: FieldKey; label: string; hint: string; group: Group; change
   { key: "mobile", label: "Phone number", hint: "", group: "Contact details and home address", change: "mobile" },
   { key: "telegram", label: "Telegram number", hint: "", group: "Contact details and home address", change: "telegram" },
   { key: "alternate", label: "Other phone number", hint: REGISTRY, group: "Contact details and home address" },
-  { key: "email", label: "Email", hint: "", group: "Contact details and home address", change: "email" },
+  // The email is shown, not edited from the portal (locked like the other registry-managed fields).
+  { key: "email", label: "Email", hint: REGISTRY, group: "Contact details and home address" },
   { key: "homeAddress", label: "Home address", hint: ASSIGNED, group: "Contact details and home address" },
   { key: "position", label: "Position", hint: ASSIGNED, group: "Position and reporting" },
   { key: "specialisation", label: "Specialisation", hint: "", group: "Position and reporting", change: "specialisation" },
@@ -123,7 +124,7 @@ interface Props {
 // Demographics & personal details as the DA Registry holds them: identity (Fayda, locked), contact, education,
 // posting and location. Edits open in a popup and are sent as a change request that waits for approval.
 // The editable fields are the fixed list in FIELDS (those with a `change`, see PROFILE_EDIT_FIELDS): phone, Telegram,
-// email, specialisation and marital status. POST /profile/change-requests refuses any other field with 400.
+// specialisation and marital status (the email is locked). POST /profile/change-requests refuses any other field with 400.
 // The photo is its own section (Photo): a picked file is uploaded first (POST /profile/uploads) and the request
 // carries its document_id; removing the photo is the same section with action "delete". Everything changed in the
 // form is sent as one request, a group per section (contact details, specialisation, marital status, photo).
@@ -167,7 +168,6 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
       // The backend refuses an empty value: a field can be changed here, not cleared.
       if (!value) return setError(`${f.label} cannot be empty.`);
       if (PHONE_CHANGES.includes(f.change) && !PHONE.test(value)) return setError("Use an Ethiopian mobile number, e.g. +251 91 234 5678 or 0912345678.");
-      if (f.change === "email" && !/^\S+@\S+\.\S+$/.test(value)) return setError("Enter a valid email address.");
       changes.push({ property: f.change, old: p[f.key] || null, new: value });
     }
     // A new photo is set; a removed one is deleted only when the profile has a photo to remove.
@@ -358,7 +358,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
               <line x1="12" y1="8" x2="12.01" y2="8" />
             </svg>
             <span>
-              You can edit your profile photo, your contact details (phone, Telegram, email), your specialisation and your marital status. Change as many of them as you need and save once: they are sent together for approval. The other details are verified by Fayda or managed by the DA Registry.
+              You can edit your profile photo, your contact details (phone, Telegram), your specialisation and your marital status. Change as many of them as you need and save once: they are sent together for approval. The other details are verified by Fayda or managed by the DA Registry.
             </span>
           </div>
 
