@@ -1,26 +1,30 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
+import { CERTIFICATE_BADGE } from "@/features/farmers";
 import {
   certificateAddRequest,
   certificateDeleteRequest,
+  describeChangeRequestError,
   describeProfileError,
   fetchProfileDocument,
   listProfileCertificates,
   recordAddRequest,
   recordDeleteRequest,
   recordUpdateRequest,
+  unverifiedCertificates,
   uploadProfileDocumentOnce,
   type ProfileCertificate,
   type ProfileCertificateRow,
   type ProfileListRequest,
   type ProfileQualification,
+  type UnverifiedCertificate,
 } from "@/features/profile";
 import { logFailedRequest } from "@/lib/devLog";
 import { ConfirmRequestModal } from "./ConfirmRequestModal";
@@ -48,8 +52,8 @@ type Removal = { kind: "record"; record: ProfileQualification } | { kind: "certi
 // a record's level, passout year and documents; a record's Edit opens the same form on that record, where its documents
 // are viewed, added and removed. Every change is sent as a change request (sections "Education records" and
 // "Certificates"). A document's file link is asked for on every View (GET /profile/documents/{document_id}) because it
-// lives only about an hour. GET /profile/certificates is read for the documents still waiting for verification: they
-// count towards a record's limit.
+// lives only about an hour. GET /profile/certificates is read for the documents that are not on the record: those
+// waiting for verification (they count towards a record's limit) and the rejected ones, listed under their record.
 export function QualificationsSection({ qualifications = [], daId, refreshKey = 0, onRequest, otherDa = false, whose = "your" }: Props) {
   // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
   const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
@@ -76,14 +80,25 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
 
   // Only the list read for this DA and this refresh: an older one is not used while the new one loads.
   const listedRows = listed?.key === listKey ? listed.rows : null;
+  /** The documents waiting for verification and the rejected ones: they are not on the record, so not in `qualifications`. */
+  const unverified = useMemo(() => unverifiedCertificates(listedRows ?? []), [listedRows]);
   /** The documents of each education record still waiting for verification: they count towards its limit. */
   const waitingByRecord = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const row of listedRows ?? []) {
-      if (row.record_id && !row.document_id && row.status !== "Verified" && row.status !== "Rejected") counts[row.record_id] = (counts[row.record_id] ?? 0) + 1;
+    for (const u of unverified) {
+      if (u.recordId && u.status === "pending") counts[u.recordId] = (counts[u.recordId] ?? 0) + 1;
     }
     return counts;
-  }, [listedRows]);
+  }, [unverified]);
+  /** Those that name no education record of this profile (none, or one that is gone): listed below the records. */
+  const unplaced = useMemo(() => unverified.filter((u) => !u.recordId || !qualifications.some((q) => q.id === u.recordId)), [unverified, qualifications]);
+  // The record change the open form has already sent (its request, as text). When the document after it fails and
+  // Save is pressed again, only the document is sent: the same change sent twice would make a second request.
+  const sentRecord = useRef<string | null>(null);
+  const openForm = (recordId: string | null) => {
+    sentRecord.current = null;
+    setDetailsForm({ recordId });
+  };
 
   /** The record the form is open on; null for a new record (or once the record is gone from the profile). */
   const editing = detailsForm?.recordId ? (qualifications.find((q) => q.id === detailsForm.recordId) ?? null) : null;
@@ -100,14 +115,30 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
   };
 
   // A new record is one request (its level and year). An edit sends the changed level / year, then the document added:
-  // two requests, as the backend takes one section's change of a record at a time. The file goes to the registry's
-  // document store first (once: a retry uses the file already stored), and the request names it by its document_id.
+  // two requests. The file goes to the registry's document store before either (once: a retry uses the file already
+  // stored), so a file that is refused leaves nothing sent; the document's request names it by its document_id.
+  // When the record's request went through and the document's did not, the form stays open and says so, and Save then
+  // sends the document alone (sentRecord).
   const saveDetails = async ({ record, document }: EducationDetails) => {
     if (!onRequest) return;
-    if (record) await onRequest(editing ? recordUpdateRequest(editing, record) : recordAddRequest(record), "education record");
-    if (document && editing) {
-      const uploaded = await uploadProfileDocumentOnce(document.file);
+    const uploaded = document && editing ? await uploadProfileDocumentOnce(document.file) : null;
+    let recordSent = false;
+    if (record) {
+      const request = editing ? recordUpdateRequest(editing, record) : recordAddRequest(record);
+      const key = JSON.stringify(request);
+      recordSent = sentRecord.current === key;
+      if (!recordSent) {
+        await onRequest(request, "education record");
+        sentRecord.current = key;
+        recordSent = true;
+      }
+    }
+    if (!uploaded || !document || !editing) return;
+    try {
       await onRequest(certificateAddRequest(editing.id, { document_id: uploaded.document_id, file_name: uploaded.file_name, title: document.title }), "certificate");
+    } catch (err) {
+      if (!recordSent) throw err;
+      throw new Error(`The education level and passout year were sent for approval. The document was not sent: ${describeChangeRequestError(err).replace(/\.$/, "")}. Press Save to send it again.`);
     }
   };
 
@@ -130,7 +161,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
           <p className="mt-0.5 text-[12.5px] text-ink-soft">Education records and their documents</p>
         </div>
         {onRequest && (
-          <Button type="button" variant="brand" size="md" onClick={() => setDetailsForm({ recordId: null })} className="w-fit shrink-0 gap-2">
+          <Button type="button" variant="brand" size="md" onClick={() => openForm(null)} className="w-fit shrink-0 gap-2">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
@@ -169,7 +200,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
                           openOnHover
                           label={`Actions for ${levelName(q.education_level) || "education record"}`}
                           items={[
-                            { label: "Edit", onSelect: () => setDetailsForm({ recordId: q.id }) },
+                            { label: "Edit", onSelect: () => openForm(q.id) },
                             { label: "Remove", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setRemoving({ kind: "record", record: q }) },
                           ]}
                         />
@@ -186,10 +217,17 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
                       ))}
                     </div>
                   )}
+                  <UnverifiedDocuments documents={unverified.filter((u) => u.recordId === q.id)} className="mt-2" />
                 </li>
               );
             })}
           </ul>
+        )}
+        {unplaced.length > 0 && (
+          <div className="rounded-xl border border-line bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[13px] font-semibold text-ink">Other documents sent</p>
+            <UnverifiedDocuments documents={unplaced} className="mt-1.5" />
+          </div>
         )}
       </div>
 
@@ -223,5 +261,23 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
         onConfirm={confirmRemoval}
       />
     </Card>
+  );
+}
+
+/** The documents sent for a record that are not on it: each by name with "Pending verification" or "Rejected". They have no file to open. */
+function UnverifiedDocuments({ documents, className }: { documents: UnverifiedCertificate[]; className?: string }) {
+  if (documents.length === 0) return null;
+  return (
+    <ul className={`flex flex-col gap-1.5 ${className ?? ""}`}>
+      {documents.map((d) => {
+        const badge = CERTIFICATE_BADGE[d.status];
+        return (
+          <li key={d.key} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-soft">
+            <span className="min-w-0 break-words">{d.title}</span>
+            <span className={`inline-flex items-center rounded-[12px] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${badge.className}`}>{badge.label}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
