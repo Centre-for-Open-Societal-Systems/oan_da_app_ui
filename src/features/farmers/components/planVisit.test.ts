@@ -3,6 +3,15 @@ import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
 import { applyLocked, EMPTY_PLAN_AREA, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer } from "./planVisit";
 import { visitAreaScope } from "./planVisitArea";
+import { addAreaRows, resetAreaNames } from "@/features/masterData";
+
+// The area tree places each code under its parent, as the geo Master Data lists do.
+beforeEach(() => {
+  resetAreaNames();
+  addAreaRows("region", "ET", [{ code: "ET04", name: "Oromia" }]);
+  addAreaRows("zone", "ET04", [{ code: "ET0401", name: "West Shewa" }]);
+  addAreaRows("woreda", "ET0401", [{ code: "ET040101", name: "Bako Tibe" }]);
+});
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {

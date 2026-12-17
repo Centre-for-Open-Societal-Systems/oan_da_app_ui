@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { levelsDownTo, userAreaPreset } from "./areaPreset";
+import { seedAreaTree } from "./areaTree.fixture";
+
+// The area tree places each code under its parent (as the geo Master Data lists do).
+beforeEach(() => seedAreaTree(["ET04010105"]));
 
 const at = (id: string, name: string) => ({ id, name });
 const full = {
