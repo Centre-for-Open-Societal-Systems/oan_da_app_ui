@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Select";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
+import { usePortalUser } from "@/features/auth";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useScrollOverflow } from "@/components/ui/useScrollOverflow";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
@@ -115,8 +116,9 @@ export function KnowledgeHub() {
   const role = useAuthStore((s) => s.role);
   const canCreate = canWriteKnowledge(role);
   const canAddCategory = canManageKbCategories(role);
-  /** The signed-in user's portal User: an archived item is shown to the user who archived it (and to the Admin). */
-  const myUserId = useAuthStore((s) => s.user?.id ?? null);
+  // The signed-in user's portal User, from /me only: an archived item is shown to the user who archived it (and to
+  // the Admin). Right after a Keycloak sign-in the session's id is still the token's subject, which names no one here.
+  const { userId: myUserId } = usePortalUser();
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [category, setCategory] = useState("");
   // The lists open on what is Published, articles and videos alike; Draft, Archived or all are picked in the filter.
