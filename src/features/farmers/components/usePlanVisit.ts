@@ -9,6 +9,8 @@ import {
   ADVISORY_VISIT,
   durationMinutes,
   EMPTY_LOCATION,
+  farmerMobile,
+  farmersWithoutMobile,
   formatWhen,
   parseLocation,
   type PlotLocation,
@@ -229,6 +231,12 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
           return;
         }
       }
+      // The SMS goes to the farmer's phone number (farmer_mobile), as on a gathering: without one it cannot be sent.
+      const noMobile = farmersWithoutMobile(selected, notifySms);
+      if (noMobile.length > 0) {
+        setError(`${joinNames(noMobile.map((f) => f.name))} ${noMobile.length > 1 ? "have" : "has"} no phone number for the SMS. Untick "Notify the farmer by SMS"${selected.length > 1 ? " or remove them" : ""}.`);
+        return;
+      }
       const details = readVisitDetails();
       if (isPastTimeToday(details.date, details.time)) {
         setError("For today, pick the current time or later.");
@@ -239,6 +247,7 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
         const loc = locations[f.id] ?? EMPTY_LOCATION;
         const { location } = parseLocation(loc);
         const code = registryCode(f);
+        const mobile = farmerMobile(f);
         // A farmer's own details (set with "Edit details" on their card) win over the common form below.
         const own = selected.length > 1 ? overrides[f.id] : undefined;
         const request: BatchVisitItem = {
@@ -255,6 +264,7 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
           ...(loc.plotRef && { plot_ref: loc.plotRef }),
           ...(location && { location }),
           notify_farmer_sms: notifySms,
+          ...(mobile && { farmer_mobile: mobile }),
           ...(isAdvisory && { advisory_qa: items }),
           client_op_id: selected.length === 1 ? clientOpId : `${clientOpId}-${code}`,
           ...own,

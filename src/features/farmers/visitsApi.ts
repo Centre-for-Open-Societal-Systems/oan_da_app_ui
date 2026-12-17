@@ -22,6 +22,8 @@ export interface PlanVisitRequest {
   plot_ref?: string;
   location?: { lat: number; lng: number };
   notify_farmer_sms: boolean;
+  /** The farmer's phone number as the farmers list shows it; the backend requires it when `notify_farmer_sms` is true. */
+  farmer_mobile?: string;
   /** Advisory visits only: the farmer's questions and the advice to give. */
   advisory_qa?: { question: string; answer: string }[];
   da_id?: string;

@@ -123,6 +123,12 @@ export async function planFarmers(
   return outcome;
 }
 
+/** The farmer's phone number as the visit's `farmer_mobile`: "" when the farmer has none. */
+export const farmerMobile = (farmer: Farmer) => farmer.phone?.trim() ?? "";
+
+/** The farmers the visit's SMS cannot reach (no phone number); none when the SMS is not asked for. */
+export const farmersWithoutMobile = (farmers: Farmer[], notifySms: boolean) => (notifySms ? farmers.filter((f) => !farmerMobile(f)) : []);
+
 /** A farmer's visit location as typed: the plot (plot_ref) and the plot's latitude / longitude. */
 export interface PlotLocation {
   plotRef: string;
