@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetAreaNames } from "@/features/geo";
+import { preloadAreaTree, resetAreaNames } from "@/features/geo";
 import { resetMasterData } from "@/features/masterData";
 import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
@@ -18,10 +18,20 @@ class MemoryStorage implements Storage {
   setItem(k: string, v: string) { this.map.set(k, String(v)); }
 }
 
+const DA = {
+  region: { id: "ET01", name: "Tigray" },
+  zone: { id: "ET0107", name: "Mekele" },
+  woreda: { id: "ET010701", name: "Quiha" },
+  kebele: { id: "10607101003", name: "Asmelash" },
+};
+
 beforeEach(() => {
   globalThis.sessionStorage = new MemoryStorage();
   globalThis.localStorage = new MemoryStorage();
   fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url) =>
+    String(url).includes("field_name=kebele&parent=ET010701") ? json({ data: [{ code: "10607101003", name: "Asmelash", parent: "ET010701" }] }) : json({ data: [] }),
+  );
   resetAreaNames();
   resetMasterData();
   vi.stubGlobal("fetch", fetchMock);
@@ -29,27 +39,16 @@ beforeEach(() => {
 });
 
 describe("kebeleName", () => {
-  it("shows a Kebele's name once its Woreda's Kebeles are read", async () => {
-    fetchMock.mockResolvedValueOnce(json({ data: [{ code: "ET140108101008", name: "Gedo 08", parent: "ET140108" }] }));
-    expect(kebeleName("ET140108101008")).toBe("ET140108101008");
-    await loadKebeleNames(["ET140108101008", "ET140108101008", null]);
-    expect(kebeleName("ET140108101008")).toBe("Gedo 08");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toContain("/v1/da-services/get_master_data?data_type=geo&field_name=kebele&parent=ET140108");
+  it("names the DA's Kebeles from their area tree, Data Not Found for one outside it", async () => {
+    void preloadAreaTree(DA);
+    await loadKebeleNames(["10607101003", "10607101099", null]);
+    expect(kebeleName("10607101003")).toBe("Asmelash");
+    expect(kebeleName("10607101099")).toBe("Data Not Found");
   });
 
-  it("keeps a name or unknown value as given and never throws", async () => {
-    fetchMock.mockResolvedValueOnce(json({ message: "down" }, 500));
-    await expect(loadKebeleNames(["ET990101000001", "Bako Tibe"])).resolves.toBeUndefined();
-    expect(kebeleName("ET990101000001")).toBe("ET990101000001");
+  it("keeps a name as given, null as null, and never throws", async () => {
+    await expect(loadKebeleNames(["Bako Tibe"])).resolves.toBeUndefined();
     expect(kebeleName("Bako Tibe")).toBe("Bako Tibe");
     expect(kebeleName(null)).toBeNull();
-  });
-
-  it("reads Data Not Found for a code its Woreda's list does not hold", async () => {
-    fetchMock.mockResolvedValueOnce(json({ data: [{ code: "ET140108101008", name: "Gedo 08", parent: "ET140108" }] }));
-    await loadKebeleNames(["ET140108101099"]);
-    expect(kebeleName("ET140108101099")).toBe("Data Not Found");
-    expect(kebeleName("ET140108101008")).toBe("Gedo 08");
   });
 });

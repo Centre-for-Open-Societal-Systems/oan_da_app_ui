@@ -286,13 +286,32 @@ export interface ChangeRequestGroup {
 }
 
 /**
+ * What a backend from before the grouped body (PR #193) answers to it: it looks for a top-level `section`, finds none
+ * and refuses with "Unknown section: . Use one of …".
+ */
+const refusesGroups = (err: unknown) => err instanceof ApiError && err.status === 400 && /^Unknown section: \./.test(err.message);
+
+/**
  * POST /profile/change-requests with several sections in one request (backend PR #193): `changes` is a list of groups,
  * `[{ section, action, changes: [{ property, old, new }] }]`, and one request is created for all of them. Each group is
  * checked like a request of that section alone.
+ *
+ * One section goes as the one-section body, which every backend takes. A backend that does not know the grouped body
+ * yet (refusesGroups) gets one request per section instead, in the order given; each has its own id made from
+ * `clientOpId`, so sending the same edit again does not create them twice. The last request made is answered.
  */
 export async function submitChangeRequestGroups({ userId, groups, reason, clientOpId }: { userId: string; groups: ChangeRequestGroup[]; reason?: string; clientOpId: string }): Promise<ChangeRequest> {
-  const body = { user_id: userId, changes: groups, ...(reason ? { reason } : {}), client_op_id: clientOpId };
-  return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
+  if (groups.length === 1) return submitChangeRequest({ userId, ...groups[0], reason, clientOpId });
+  try {
+    const body = { user_id: userId, changes: groups, ...(reason ? { reason } : {}), client_op_id: clientOpId };
+    return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
+  } catch (err) {
+    if (!refusesGroups(err)) throw err;
+    let last: ChangeRequest | null = null;
+    for (const [index, group] of groups.entries()) last = await submitChangeRequest({ userId, ...group, reason, clientOpId: `${clientOpId}:${index}` });
+    if (!last) throw err;
+    return last;
+  }
 }
 
 /**

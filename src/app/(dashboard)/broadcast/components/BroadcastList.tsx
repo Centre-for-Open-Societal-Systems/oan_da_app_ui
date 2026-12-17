@@ -10,10 +10,12 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer } from "@/components/ui/AdvancedFiltersDrawer";
 import { Pill } from "@/components/ui/Pill";
+import { RowAction } from "@/components/ui/RowAction";
+import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { useAuthStore } from "@/store/useAuthStore";
 import { matchesQuery } from "@/lib/search";
 import { useAreaFilter, useAreaNames, useGeoChildren } from "@/features/geo";
-import { broadcastEvent, listBroadcastRecords, listBroadcasts, markNotificationRead, type BroadcastRecord } from "@/features/notifications";
+import { broadcastEvent, fetchBroadcastDocument, listBroadcastRecords, listBroadcasts, markNotificationRead, type BroadcastEvidence, type BroadcastRecord } from "@/features/notifications";
 import type { AppNotification } from "@/components/layout/NotificationsPanel";
 
 // One page at the API's maximum; the table searches and pages it client-side.
@@ -50,6 +52,18 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The broadcast opened from the list, shown in full in a modal (DA-570).
   const [opened, setOpened] = useState<Row | null>(null);
+  // A file of the opened broadcast is shown on this page; its link is asked for on every View (it is short-lived).
+  const { showLink, viewer } = useDocumentViewer();
+  const [viewError, setViewError] = useState<string | null>(null);
+  const viewEvidence = async (file: BroadcastEvidence) => {
+    setViewError(null);
+    try {
+      const { url } = await fetchBroadcastDocument(file.documentId);
+      showLink(url, file.fileName || "Evidence");
+    } catch (err) {
+      setViewError(err instanceof Error ? err.message : "Could not open the file. Try again.");
+    }
+  };
   const key = `${refreshKey}:${reload}`;
 
   useEffect(() => {
@@ -112,6 +126,7 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
   // Open the broadcast itself, in full; a new one is marked read (DA-570). The badge/count self-corrects if the read call fails.
   const open = (r: Row) => {
     setOpened(r);
+    setViewError(null);
     const notification = r.notification;
     if (!notification || notification.read) return;
     setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((b) => (b.id === r.id ? { ...b, notification: { ...notification, read: true } } : b)) } : prev));
@@ -142,7 +157,10 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
           )}
           <div className="min-w-0">
             <span className={cn("block text-[14px] leading-snug", unread(r) ? "font-semibold text-ink" : "font-normal text-slate-700")}>{r.title}</span>
-            <span className="mt-0.5 block text-[12px] text-muted">To {reachOf(r)}</span>
+            <span className="mt-0.5 block text-[12px] text-muted">
+              To {reachOf(r)}
+              {r.evidence.length > 0 && ` · ${r.evidence.length} file${r.evidence.length === 1 ? "" : "s"}`}
+            </span>
           </div>
         </div>
       ),
@@ -237,8 +255,25 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
           footer={<Button variant="brand" onClick={() => setOpened(null)}>Close</Button>}
         >
           <p className="whitespace-pre-line text-[14px] leading-relaxed text-ink [overflow-wrap:anywhere]">{opened.body || "No message."}</p>
+          {opened.evidence.length > 0 && (
+            <div className="mt-4 border-t border-line-soft pt-3">
+              <h3 className="text-[13px] font-semibold text-ink">Evidence</h3>
+              {viewError && <p role="alert" className="mt-1 text-[12.5px] text-danger">{viewError}</p>}
+              <ul className="mt-2 divide-y divide-line overflow-hidden rounded-lg border border-line bg-white">
+                {opened.evidence.map((file) => (
+                  <li key={file.documentId} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <span className="min-w-0 break-words text-[13.5px] font-medium text-ink">{file.fileName || "File"}</span>
+                    <RowAction icon="view" onClick={() => void viewEvidence(file)}>
+                      View
+                    </RowAction>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Modal>
       )}
+      {viewer}
     </Card>
   );
 }

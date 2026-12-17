@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   areaFilterBy,
   areaFilterFields,
@@ -10,6 +10,10 @@ import {
   pruneAreaFilter,
   toAreaFilter,
 } from "./areaFilters";
+import { seedAreaTree } from "./areaTree.fixture";
+
+// The area tree places each code under its parent (as the geo Master Data lists do).
+beforeEach(() => seedAreaTree(["ET01010203", "ET01010204", "ET010103", "ET01010901", "ET04010101", "ET0402", "ET0101"]));
 
 const at = (id: string) => ({ id, name: id });
 

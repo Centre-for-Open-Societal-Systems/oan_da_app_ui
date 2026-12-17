@@ -10,6 +10,16 @@ import {
   supervisorRows,
   supervisorTotals,
 } from "./supervisors";
+import { addAreaRows } from "@/features/masterData";
+
+// The area tree places each code under its parent, as the geo Master Data lists do. Filled when the file loads: some rows
+// below are built then.
+const area = (level: "region" | "zone" | "woreda" | "kebele", parent: string, ...codes: string[]) => addAreaRows(level, parent, codes.map((code) => ({ code, name: code, parent })));
+area("region", "ET", "ET03", "ET04");
+area("zone", "ET04", "ET0401");
+area("woreda", "ET0401", "ET040101", "ET040102");
+area("kebele", "ET040101", "ET04010101", "ET04010102");
+area("kebele", "ET040102", "ET04010201");
 
 const node = (over: Partial<TeamTreeNode> & { name: string }): TeamTreeNode => ({
   user: over.name,

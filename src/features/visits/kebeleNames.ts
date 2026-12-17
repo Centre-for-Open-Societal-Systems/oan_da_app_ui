@@ -1,13 +1,13 @@
 import { areaName, loadAreaNames } from "@/features/masterData";
 
-// Visits carry the Kebele as a P-code ("ET140108101008"); people read its name. The names come from the shared geo
-// name lookup (@/features/geo: the Kebeles under the code's Woreda, cached for every screen).
+// Visits carry the Kebele as a code ("10607101003"); people read its name. The names come from the shared geo name
+// lookup (@/features/masterData: the user's area tree read from /me, with the Kebeles of their own Woreda).
 
 /**
- * The Kebele's name once loaded; "Data Not Found" for a code its Woreda's list does not hold; else the value as given
- * (a code not read yet, or a name the backend already sent). null stays null.
+ * The Kebele's name; "Data Not Found" for a code the user's area tree does not hold once it is read; else the value
+ * as given (before the tree is read, or a name the backend already sent). null stays null.
  */
 export const kebeleName = (kebele: string | null | undefined): string | null => (kebele ? areaName(kebele) : null);
 
-/** Reads the names of these Kebeles' codes (one call per Woreda). Never throws: an unread name shows as its code. */
+/** Waits for the user's area tree (pass a Woreda code too to read its Kebeles). Never throws. */
 export const loadKebeleNames = (kebeles: (string | null | undefined)[]): Promise<void> => loadAreaNames(kebeles);
