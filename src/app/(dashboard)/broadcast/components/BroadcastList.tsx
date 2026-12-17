@@ -78,7 +78,8 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
   const areaNames = useAreaNames(rows.flatMap((b) => [b.scopeValue, ...AREA_LEVELS.map((level) => b.area[level])]));
   // A Kebele code that does not carry its Woreda's code is named from the Kebeles of the broadcast's own Woreda.
   const kebeles = useGeoChildren("kebele", rows.flatMap((b) => (b.area.kebele && b.area.woreda ? [b.area.woreda] : [])));
-  const nameOf = (code: string) => areaNames[code] ?? kebeles?.find((k) => k.code === code)?.name ?? code;
+  // The Woreda's own Kebele list first: the shared lookup reads "Data Not Found" for a Kebele code it cannot place.
+  const nameOf = (code: string) => kebeles?.find((k) => k.code === code)?.name ?? areaNames[code] ?? code;
   // The area a broadcast went to, by name: "Haremaya Woreda", or every Region when it had no area.
   const areaOf = (b: BroadcastRecord) => {
     if (b.scope === "all" || !b.scopeValue) return "Every Region";

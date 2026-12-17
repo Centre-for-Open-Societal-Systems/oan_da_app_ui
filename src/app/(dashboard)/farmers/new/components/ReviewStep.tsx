@@ -141,7 +141,6 @@ export function ReviewStep({ form, options, errors, onEditStep }: ReviewStepProp
 
       <Block title="Location" step="location" onEdit={onEditStep} problems={problems.location ?? 0}>
         <Item label="Place" value={placeTrail(form)} />
-        <Item label="Kebele id" value={form.places.kebele} />
         <Item label="GPS" value={form.location} />
       </Block>
 

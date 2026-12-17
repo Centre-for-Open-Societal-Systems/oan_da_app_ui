@@ -6,6 +6,7 @@ import type { Plot } from "@/features/farmers";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
+import { useAreaText } from "@/features/geo";
 import { SectionCard } from "./SectionCard";
 
 const mapUrl = (p: Plot) => `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=16/${p.lat}/${p.lng}`;
@@ -19,13 +20,15 @@ type PlotRow = Plot & { label: string };
 /** `plots` from GET /farmers/{id}/plots; the sample plots when omitted. */
 export function HoldingsSection({ plots = PLOTS }: { plots?: Plot[] }) {
   const [viewing, setViewing] = useState<PlotRow | null>(null);
+  // A plot's Kebele (land_kebele) comes as a geo code: it is shown by name.
+  const kebeleText = useAreaText(plots.map((p) => p.zone));
 
   const columns: Column<PlotRow>[] = [
     { key: "plot", header: "Plot", cell: (row) => <span className="font-medium text-ink">{row.label}</span> },
     { key: "use", header: "Land Use", cell: (row) => row.crop },
     { key: "area", header: "Area", align: "center", cell: (row) => `${row.areaHa} ha` },
     { key: "soil", header: "Soil Fertility", cell: (row) => row.soil },
-    { key: "kebele", header: "Kebele", cell: (row) => row.zone },
+    { key: "kebele", header: "Kebele", cell: (row) => kebeleText(row.zone) },
     { key: "tenure", header: "Ownership", cell: (row) => row.tenure },
     {
       key: "action",
@@ -63,7 +66,7 @@ export function HoldingsSection({ plots = PLOTS }: { plots?: Plot[] }) {
           isOpen
           onClose={() => setViewing(null)}
           title={`${viewing.label} · ${viewing.crop}`}
-          subtitle={`${viewing.zone} · ${viewing.areaHa} ha`}
+          subtitle={`${kebeleText(viewing.zone)} · ${viewing.areaHa} ha`}
           footer={
             <>
               <Button variant="outline" onClick={() => setViewing(null)}>Close</Button>
@@ -85,7 +88,7 @@ export function HoldingsSection({ plots = PLOTS }: { plots?: Plot[] }) {
               ["Crop", viewing.crop],
               ["Area", `${viewing.areaHa} ha`],
               ["Soil", viewing.soil],
-              ["Zone", viewing.zone],
+              ["Kebele", kebeleText(viewing.zone)],
               ["Tenure", viewing.tenure],
               ["GPS (centroid)", hasLocation(viewing) ? `${viewing.lat.toFixed(4)}, ${viewing.lng.toFixed(4)}` : "Not recorded"],
             ].map(([label, value]) => (
