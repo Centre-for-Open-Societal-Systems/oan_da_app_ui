@@ -12,9 +12,9 @@ import { ApprovalQueue } from "./ApprovalQueue";
 import { ReviewDecisionModal } from "./ReviewDecisionModal";
 import { useApprovals } from "./useApprovals";
 
-// Approvals queue: DA profile changes (listed with GET /profile/change-requests) and Kebele assignments (GET
-// /approvals), both on the Frappe Workflow APIs: the audit trail from GET /approvals/{reference_doctype}/{reference_name},
-// approve / reject with POST /approvals/action or bulk_action.
+// Approvals queue: DA profile changes and Kebele assignments, on the Frappe Workflow APIs. The list is GET /approvals
+// (Request Type and Status are its filters, paged by the server); the selected request's data and audit trail come from
+// GET /approvals/{reference_doctype}/{reference_name}; approve / reject go to POST /approvals/action or bulk_action.
 export function ApprovalsWorkspace() {
   const a = useApprovals();
   const { selected } = a;
@@ -31,11 +31,9 @@ export function ApprovalsWorkspace() {
 
   return (
     <>
-      {a.error && <Banner tone="error" onDismiss={a.dismissError}>{a.error}</Banner>}
-      {a.sourceError && <Banner tone="warning">{a.sourceError}</Banner>}
       {a.linkMissing && (
         <Banner tone="warning" onDismiss={a.dismissLinkMissing}>
-          Request {a.linkMissing} is not in your approval queue. It may be outside your area, or no longer exist.
+          Request {a.linkMissing} could not be opened. It may be outside your area, or no longer exist.
         </Banner>
       )}
       {!a.canDecide && <Banner tone="info">You can review this queue, but only the Woreda supervisor or an administrator can decide a request.</Banner>}
@@ -47,18 +45,19 @@ export function ApprovalsWorkspace() {
           statusFilter={a.statusFilter}
           onStatusFilterChange={a.setStatusFilter}
           list={a.list}
+          listLoading={a.listLoading}
           page={a.page}
           pageSize={a.pageSize}
           total={a.total}
           onPageChange={a.setPage}
           onPageSizeChange={a.setPageSize}
-          selectedId={selected?.id}
+          selectedId={a.selectedActionId}
           onSelect={a.setSelectedId}
           checked={a.checked}
           onToggle={a.toggle}
           onToggleAll={a.toggleAll}
           allChecked={a.allChecked}
-          checkableCount={a.checkable.length}
+          checkable={a.checkable}
           checkedInView={a.checkedInView}
           canDecide={a.canDecide && !a.deciding}
           onApprove={(ids) => void a.decide(ids, "approve", "")}
@@ -70,16 +69,25 @@ export function ApprovalsWorkspace() {
             key={selected.id}
             request={selected}
             trail={a.selectedTrail}
-            trailNote={a.historyLoading ? "Loading the workflow history…" : a.historyError ? `Workflow history not available: ${a.historyError}` : null}
+            changes={a.selectedChanges}
+            fields={a.selectedFields}
             note={a.notes[selected.id] ?? ""}
             onNoteChange={(value) => a.setNote(selected.id, value)}
             canDecide={a.canDecide && !a.deciding}
             onReview={() => a.openReview([selected.id], a.notes[selected.id] ?? "")}
             onApprove={() => void a.decide([selected.id], "approve", a.notes[selected.id]?.trim() ?? "")}
           />
+        ) : a.detailLoading || a.listLoading ? (
+          <Card className="shadow-card">
+            <PageLoader label="Loading the request…" />
+          </Card>
+        ) : a.detailError ? (
+          <Card className="shadow-card">
+            <EmptyState tone="error" title="The request could not be loaded" hint={a.detailError} actionLabel="Try again" onAction={a.reload} />
+          </Card>
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.list.length === 0 ? (a.statusFilter === "pending" ? "Queue is clear" : "No requests") : "Select a request"} hint={a.list.length === 0 ? (a.statusFilter === "pending" ? "No profile changes or Kebele assignments are waiting for your review." : "No requests match this status.") : "Choose a request from the queue to verify its data and audit trail."} />
+            <EmptyState title={a.statusFilter === "Open" ? "Queue is clear" : "No requests"} hint={a.statusFilter === "Open" ? "No profile changes or Kebele assignments are waiting for your decision." : "No requests match this tab and status."} />
           </Card>
         )}
       </div>
@@ -108,6 +116,17 @@ export function ApprovalsWorkspace() {
         footer={<Button variant="brand" onClick={a.dismissOutcome}>OK</Button>}
       >
         <p className="text-[14px] leading-relaxed text-ink">{a.outcome?.text}</p>
+        {/* The requests the decision could not be taken on, each with why. */}
+        {!!a.outcome?.failed?.length && (
+          <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-danger-border bg-danger-wash">
+            {a.outcome.failed.map((f) => (
+              <li key={f.name} className="px-3.5 py-2.5 text-[13px]">
+                <span className="block font-semibold text-ink">{f.name}</span>
+                <span className="block text-red-800">{f.reason}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Modal>
     </>
   );

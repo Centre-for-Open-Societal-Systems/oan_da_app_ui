@@ -28,7 +28,7 @@ export const PROFILE_EDIT_FIELDS = {
   email: "Contact",
   /** A DA_SPECIALISATION code, e.g. "CROP_PRODUCTION". */
   specialisation: "Qualifications",
-  /** A MARITAL_STATUS code. */
+  /** A DA_MARITAL_STATUS code. */
   marital_status: "Identity",
 } as const satisfies Record<string, ProfileSection>;
 export type ProfileEditField = keyof typeof PROFILE_EDIT_FIELDS;
@@ -192,6 +192,14 @@ export async function fetchProfileDocument(documentId: string, daId?: string): P
 }
 
 /**
+ * GET /documents/{document_id}?registry=da (backend PR #193): a short-lived link to a document of the DA Registry's
+ * document store by its id alone, also one only uploaded for a request that still waits (not on a record yet).
+ */
+export async function fetchRegistryDocument(documentId: string): Promise<{ document_id: string; url: string }> {
+  return (await authRequest<{ data: { document_id: string; url: string } }>(`/da-services/documents/${encodeURIComponent(documentId)}?registry=da`)).data;
+}
+
+/**
  * A file name the DA Registry's document store takes: it refuses a name with more than one dot ("Filename must contain
  * exactly one allowlisted extension"), which a phone or chat app often produces ("Image 2026-12-11 at 5.30.12 PM.jpeg").
  * The dots before the extension become "_"; a name without an extension is left as it is.
@@ -270,6 +278,23 @@ export async function submitChangeRequest({ userId, section, action, changes, re
   return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
 }
 
+/** One section of a request of several sections: its action and its changes. */
+export interface ChangeRequestGroup {
+  section: ProfileSection;
+  action: ProfileChangeAction;
+  changes: ProfileChange[];
+}
+
+/**
+ * POST /profile/change-requests with several sections in one request (backend PR #193): `changes` is a list of groups,
+ * `[{ section, action, changes: [{ property, old, new }] }]`, and one request is created for all of them. Each group is
+ * checked like a request of that section alone.
+ */
+export async function submitChangeRequestGroups({ userId, groups, reason, clientOpId }: { userId: string; groups: ChangeRequestGroup[]; reason?: string; clientOpId: string }): Promise<ChangeRequest> {
+  const body = { user_id: userId, changes: groups, ...(reason ? { reason } : {}), client_op_id: clientOpId };
+  return (await authRequest<{ data: ChangeRequest }>("/da-services/profile/change-requests", { method: "POST", body })).data;
+}
+
 /**
  * GET /profile/change-requests: the requests in the caller's scope, newest first, each with its `changes`. `status`
  * takes one state or several; `userId` keeps the requests about that DA's User.
@@ -283,8 +308,39 @@ export async function listChangeRequests({ status, userId, limit = 50, start = 0
   return { items: res.data, total: res.meta?.total ?? res.data.length };
 }
 
-/** The request's changes; empty for a row that carries none (or the map an older backend sent). */
-const changesOf = (request: ChangeRequest): ProfileChange[] => (Array.isArray(request.changes) ? request.changes : []);
+/**
+ * One section of a request, as the backend sends its `changes` since backend PR #193 (a request may hold several
+ * sections): `[{ section, action, changes: [{ property, old, new }] }]`. Before it the list was flat, with the section
+ * and the action on the request itself.
+ */
+interface ProfileChangeGroup {
+  section?: string | null;
+  action?: string | null;
+  changes?: ProfileChange[] | null;
+}
+
+const isGroup = (entry: unknown): entry is ProfileChangeGroup => !!entry && typeof entry === "object" && Array.isArray((entry as ProfileChangeGroup).changes);
+const groupsOf = (request: ChangeRequest): ProfileChangeGroup[] => (Array.isArray(request.changes) ? (request.changes as unknown[]).filter(isGroup) : []);
+
+/**
+ * The request's changes as one flat list, whichever shape the backend sent (grouped by section, or flat); empty for a
+ * row that carries none.
+ */
+const changesOf = (request: ChangeRequest): ProfileChange[] => {
+  if (!Array.isArray(request.changes)) return [];
+  return (request.changes as unknown[]).flatMap((entry) => (isGroup(entry) ? (entry.changes ?? []) : [entry as ProfileChange])).filter((c) => !!c && typeof c.property === "string");
+};
+
+/** The section(s) a request changes: its own `section`, else those of its groups ("Contact, Photo"); null when none is named. */
+export const requestSection = (request: ChangeRequest): string | null => {
+  if (request.section) return String(request.section);
+  const sections = [...new Set(groupsOf(request).map((g) => g.section).filter((s): s is string => !!s))];
+  return sections.length ? sections.join(", ") : null;
+};
+
+/** The request's action: its own `action`, else the first one its groups name; null when none is named. */
+export const requestAction = (request: ChangeRequest): string | null =>
+  request.action ? String(request.action) : (groupsOf(request).find((g) => g.action)?.action ?? null);
 
 /** The properties a change request touches, for a one-line summary: "mobile, email". */
 export const changedFields = (request: ChangeRequest): string[] => changesOf(request).map((c) => c.property);
@@ -344,7 +400,8 @@ function listRowText(property: string, value: unknown, nameOf: NameOf): string |
     // The file name is told only beside a title: it is the title when there is none.
     parts = [field("title") || field("name"), field("title") && field("name") !== field("title") ? field("name") : "", field("issuer"), field("issued_on") ? `issued ${field("issued_on").slice(0, 4)}` : "", field("expires_on") ? `expires ${dateText(field("expires_on"))}` : ""];
   } else if (list === "photo") {
-    parts = [field("name")];
+    // The file is named `name`, or `file_name` as the upload answers it.
+    parts = [field("name") || field("file_name")];
   } else if (list === "family") {
     parts = [field("name"), coded("relationship"), field("date_of_birth") ? `born ${dateText(field("date_of_birth"))}` : ""];
   } else if (list === "record") {

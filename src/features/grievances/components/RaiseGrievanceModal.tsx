@@ -165,7 +165,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   };
 
   // Content
-  const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [desiredOutcome, setDesiredOutcome] = useState("");
   const [consent, setConsent] = useState(true);
@@ -237,7 +236,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   };
 
   const reset = () => {
-    setSubject(""); setDescription(""); setDesiredOutcome("");
+    setDescription(""); setDesiredOutcome("");
     setSubmitterName(""); setContactMobile(""); setFarmerRef(farmerId ?? ""); setPickedFarmer(null); setLookup(null);
     setGrievanceType(""); clearArea();
     setConsent(true); setAnonymous(false); setAttachments([]); setVoiceNote(null);
@@ -250,7 +249,9 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     setError(null);
     try {
       const sent = await submitGrievance({
-        subject: subject.trim(),
+        // The form has no Subject (DA-619), as on the Grievance Service's own form, but POST /grievances still asks for
+        // one: the grievance type's name is sent, which is what the lists show as a grievance's title.
+        subject: grievanceTypes.find((t) => t.value === grievanceType)?.label || grievanceType,
         description: grievanceDescription(description, hasVoiceNote, minDescription),
         raised_for: forWhom === "farmer" ? "Farmer" : "Self",
         farmer_id: forWhom === "farmer" ? farmerRef.trim() : undefined,
@@ -284,7 +285,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
   const canSubmit =
     (forWhom !== "farmer" || !!farmerRef.trim()) &&
-    subject.trim().length >= 3 &&
     (hasVoiceNote || description.trim().length >= minDescription) &&
     !!serviceCategory &&
     !!grievanceType &&
@@ -495,15 +495,12 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
           <AreaPicker key={pickerKey} depth="kebele" required hideLocked idPrefix="grv" onChange={pickKebele} />
 
-          <FormField label="Subject" htmlFor="grv-subject" required {...minLengthNote(subject, 3)}>
-            <Input id="grv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short title" />
-          </FormField>
           <VoiceNoteRecorder value={voiceNote} onChange={setVoiceNote} disabled={submitting} full={attachments.length >= MAX_EVIDENCE_FILES} />
-          <FormField label="Description" htmlFor="grv-desc" required={!hasVoiceNote} {...(hasVoiceNote ? { hint: "Optional: a voice recording is attached." } : minLengthNote(description, minDescription, "Or record a voice note above. "))}>
+          <FormField label="Describe your grievance" htmlFor="grv-desc" required={!hasVoiceNote} {...(hasVoiceNote ? { hint: "Optional: a voice recording is attached." } : minLengthNote(description, minDescription, "Or record a voice note above. "))}>
             <Textarea id="grv-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What happened, where, and when" />
           </FormField>
           <GrievanceAttachments files={attachments} onChange={setAttachments} disabled={submitting} limit={MAX_EVIDENCE_FILES - (voiceNote ? 1 : 0)} />
-          <FormField label="Desired outcome" htmlFor="grv-outcome">
+          <FormField label="What would you like us to do?" htmlFor="grv-outcome">
             <Textarea id="grv-outcome" rows={2} value={desiredOutcome} onChange={(e) => setDesiredOutcome(e.target.value)} placeholder="What resolution the submitter is seeking" />
           </FormField>
 

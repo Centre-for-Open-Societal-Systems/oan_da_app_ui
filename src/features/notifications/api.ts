@@ -82,15 +82,95 @@ export async function listBroadcasts({ limit = 100 } = {}): Promise<BroadcastLis
   return { items: broadcasts, unreadCount: broadcasts.filter((n) => !n.read).length };
 }
 
-export interface BroadcastResult {
-  /** Echoes the client_op_id the send used. */
+export type BroadcastScope = "all" | "region" | "zone" | "woreda" | "kebele";
+/** The channels of the Broadcast form, as the backend names them. */
+export type BroadcastChannel = "in_app" | "sms" | "telegram";
+/** Who a broadcast is for, as the Recipients field of the form offers and the backend records. */
+export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
+/** How far the backend's background jobs are with a broadcast. */
+export type BroadcastDeliveryStatus = "Queued" | "Sending" | "Completed" | "Failed";
+
+/** One broadcast as the backend recorded it: what it said, the area it went to and how many DAs received it. */
+export interface BroadcastRecord {
+  id: string;
+  /** The id the send returned. A recipient's notification names it in its `event` (see broadcastEvent). */
   broadcastId: string;
-  /** true when this client_op_id was already sent — nothing new was created. */
-  duplicate: boolean;
-  /** How many DAs received it. */
+  title: string;
+  body: string | null;
+  source: string | null;
+  scope: BroadcastScope;
+  /** The code of the Region, Zone, Woreda or Kebele it went to (show its name on screen); null when it went to every DA. */
+  scopeValue: string | null;
+  /** The area it went to, level by level: the level picked and the levels above it hold a code, the rest are null. */
+  area: Record<Exclude<BroadcastScope, "all">, string | null>;
+  recipientGroup: BroadcastRecipientGroup | null;
+  channels: BroadcastChannel[];
+  /** For farmers it is 0 until the backend's job has listed them. */
   recipients: number;
-  /** The code of the Woreda or Kebele it went to; show the name on screen. */
-  scopeValue: string;
+  /** null on a broadcast recorded before the backend kept a status. */
+  deliveryStatus: BroadcastDeliveryStatus | null;
+  /** true when the signed-in user sent it. */
+  sentByMe: boolean;
+  at: string;
+}
+
+/** The `event` of the notification a recipient got for this broadcast. */
+export const broadcastEvent = (b: BroadcastRecord): string => `broadcast:${b.broadcastId}`;
+
+/** The lowest level an area fills, and its code: where the broadcast went. "all" when no level is filled. */
+function narrowestLevel(area: BroadcastRecord["area"]): Pick<BroadcastRecord, "scope" | "scopeValue"> {
+  const scope = (["kebele", "woreda", "zone", "region"] as const).find((level) => area[level]);
+  return scope ? { scope, scopeValue: area[scope] } : { scope: "all", scopeValue: null };
+}
+
+/**
+ * GET /v1/da-services/broadcasts: the broadcasts the signed-in user may read, newest first, whoever sent them. The
+ * backend limits them to the user's own areas (an Admin reads all).
+ */
+export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Promise<{ items: BroadcastRecord[]; total: number }> {
+  interface Row {
+    id: string;
+    broadcast_id: string;
+    title: string;
+    body: string | null;
+    source: string | null;
+    region: string | null;
+    zone: string | null;
+    woreda: string | null;
+    kebele: string | null;
+    recipient_group: BroadcastRecipientGroup | null;
+    channels: BroadcastChannel[];
+    recipients: number;
+    delivery_status: BroadcastDeliveryStatus | null;
+    sent_by_me: boolean;
+    at: string;
+  }
+  const query = new URLSearchParams({ limit: String(limit), start: String(start) });
+  const res = await authRequest<{ data: Row[]; meta: { total: number } }>(`/da-services/broadcasts?${query}`);
+  return {
+    items: res.data.map((r) => ({
+      id: r.id,
+      broadcastId: r.broadcast_id,
+      title: r.title,
+      body: r.body,
+      source: r.source,
+      ...narrowestLevel(r),
+      area: { region: r.region, zone: r.zone, woreda: r.woreda, kebele: r.kebele },
+      recipientGroup: r.recipient_group,
+      channels: r.channels,
+      recipients: r.recipients,
+      deliveryStatus: r.delivery_status || null,
+      sentByMe: r.sent_by_me,
+      at: r.at,
+    })),
+    total: res.meta.total,
+  };
+}
+
+export interface BroadcastResult {
+  broadcastId: string;
+  /** How many DAs it is for; 0 for farmers, who are counted in the background. */
+  recipients: number;
 }
 
 interface BroadcastInput {
@@ -99,14 +179,15 @@ interface BroadcastInput {
   href?: string;
   /** The signal source chosen on the form; recipients see it as the notification's tag. */
   source?: string;
-  clientOpId?: string;
+  /** The Recipients and Channels picked on the form; the backend keeps them on the broadcast's record. */
+  recipientGroup?: BroadcastRecipientGroup;
+  channels?: BroadcastChannel[];
 }
 
-export type BroadcastScope = "all" | "region" | "zone" | "woreda" | "kebele";
-
+/** Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it. */
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
   interface Resp {
-    data: { broadcast_id: string; duplicate: boolean; recipients: number; scope: string; scope_value: string };
+    data: { broadcast_id: string; recipients: number };
   }
   const res = await authRequest<Resp>("/da-services/notifications/broadcast", {
     method: "POST",
@@ -115,17 +196,18 @@ async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scope
       body: input.body ?? "",
       href: input.href ?? "/notifications",
       source: input.source,
-      scope,
-      ...(scopeValue ? { scope_value: scopeValue } : {}),
-      client_op_id: input.clientOpId ?? crypto.randomUUID(),
+      ...(input.recipientGroup ? { recipient_group: input.recipientGroup } : {}),
+      ...(input.channels?.length ? { channels: input.channels } : {}),
+      // The area goes by its level's own name (region, zone, woreda or kebele); no level reaches every DA.
+      ...(scope !== "all" && scopeValue ? { [scope]: scopeValue } : {}),
     },
   });
-  return { broadcastId: res.data.broadcast_id, duplicate: res.data.duplicate, recipients: res.data.recipients, scopeValue: res.data.scope_value };
+  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients };
 }
 
 /**
  * POST /da-services/notifications/broadcast to the narrowest area picked: a Woreda, else a Zone, else a Region, else every
- * DA ("all"). For the Admin and the Communications Officer, whose Region / Zone / Woreda are optional on the form; the
+ * DA (no area sent). For the Admin and the Communications Officer, whose Region / Zone / Woreda are optional on the form; the
  * backend checks the area is inside the sender's grant.
  */
 export function broadcastToArea(input: BroadcastInput & { region?: string | null; zone?: string | null; woreda?: string | null }): Promise<BroadcastResult> {
@@ -141,16 +223,15 @@ export function broadcastToArea(input: BroadcastInput & { region?: string | null
  * Roles: Communications Officer / Admin, and the Woreda must be inside the caller's scope. A DA broadcasts to a Kebele instead
  * (broadcastToKebele).
  *
- * scope_value is the Woreda CODE from Master Data (e.g. "ET120205"), never its name: RBAC woreda_scope holds area
- * codes, and recipients are matched on them exactly. A Woreda with no active DA is a 400. client_op_id makes the
- * call idempotent — the same id returns the first result with duplicate=true instead of sending again.
+ * woreda is the Woreda CODE from Master Data (e.g. "ET120205"), never its name: RBAC woreda_scope holds area
+ * codes, and recipients are matched on them exactly. A Woreda with no active DA is a 400.
  */
 export function broadcastToWoreda(input: BroadcastInput & { woredaCode: string }): Promise<BroadcastResult> {
   return sendBroadcast(input, "woreda", input.woredaCode);
 }
 
 /**
- * POST /da-services/notifications/broadcast with scope "kebele": a DA's broadcast to the DAs posted to one of their own
+ * POST /da-services/notifications/broadcast with a kebele: a DA's broadcast to the DAs posted to one of their own
  * Kebeles (an Effective Kebele assignment, listed on /me as `kebeles`). Any other Kebele, or a wider scope, is a 403.
  */
 export function broadcastToKebele(input: BroadcastInput & { kebeleCode: string }): Promise<BroadcastResult> {

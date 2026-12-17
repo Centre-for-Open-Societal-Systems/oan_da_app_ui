@@ -61,7 +61,7 @@ function DocumentViewerModal({ doc, onClose }: { doc: ViewedDocument | null; onC
  * The viewer for a screen that lists documents: `showFile` for bytes read from the API or picked on this device,
  * `showLink` for a link the API hands out (a signed URL); render `viewer` once in the screen.
  */
-export function useDocumentViewer(): { showFile: (file: Blob, name: string) => void; showLink: (url: string, name: string) => void; viewer: ReactNode } {
+export function useDocumentViewer(): { showFile: (file: Blob, name: string) => void; showLink: (url: string, name: string, type?: string) => void; viewer: ReactNode } {
   const [doc, setDoc] = useState<ViewedDocument | null>(null);
 
   const show = useCallback((next: ViewedDocument) => {
@@ -81,7 +81,12 @@ export function useDocumentViewer(): { showFile: (file: Blob, name: string) => v
     [show],
   );
 
-  const showLink = useCallback((url: string, name: string) => show({ name, url, kind: documentKind(name) === "other" ? documentKind(url) : documentKind(name), owned: false }), [show]);
+  // `type`: the file's media type when the caller knows it (a photo is "image/*"), for a link and a name that carry no
+  // extension to tell it by.
+  const showLink = useCallback(
+    (url: string, name: string, type = "") => show({ name, url, kind: documentKind(name, type) === "other" ? documentKind(url) : documentKind(name, type), owned: false }),
+    [show],
+  );
 
   const close = useCallback(() => {
     setDoc((prev) => {

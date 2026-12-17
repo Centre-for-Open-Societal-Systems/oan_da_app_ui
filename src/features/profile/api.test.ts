@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
-import { changedFields, changeRows, describeChangeRequestError, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, submitChangeRequest, uploadFileName, uploadProfileDocument } from "./api";
+import { changedFields, changeRows, describeChangeRequestError, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, fetchRegistryDocument, requestAction, requestSection, submitChangeRequest, submitChangeRequestGroups, uploadFileName, uploadProfileDocument, type ChangeRequest, type ChangeRequestGroup } from "./api";
 import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -83,6 +83,26 @@ describe("profile change requests", () => {
 
     expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests", method: "POST" });
     expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", section: "Contact", action: "update", changes, reason: "New SIM card", client_op_id: "op-1" });
+  });
+
+  it("submits several sections as one request: `changes` is the list of groups", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-3", status: "Pending" } }));
+
+    const groups: ChangeRequestGroup[] = [
+      { section: "Contact", action: "update", changes: [{ property: "telegram", old: null, new: "+251911000111" }] },
+      { section: "Photo", action: "set", changes: [{ property: "photo", old: null, new: { document_id: "doc-7", name: "me.png" } }] },
+    ];
+    await submitChangeRequestGroups({ userId: "da1@iam.internal", groups, reason: "Updated from My profile", clientOpId: "op-3" });
+
+    expect(call(0)).toEqual({ url: "/v1/da-services/profile/change-requests", method: "POST" });
+    expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", changes: groups, reason: "Updated from My profile", client_op_id: "op-3" });
+  });
+
+  it("asks the document store for a document's link by its id", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { document_id: "doc-7", url: "https://files.example/doc-7", registry: "da" } }));
+
+    await expect(fetchRegistryDocument("doc-7")).resolves.toMatchObject({ url: "https://files.example/doc-7" });
+    expect(call(0)).toEqual({ url: "/v1/da-services/documents/doc-7?registry=da", method: "GET" });
   });
 
   it("leaves an empty reason out", async () => {
@@ -174,6 +194,30 @@ describe("a change request's rows", () => {
     expect(profileFieldLabel("certificates:q-1")).toBe("Certificate");
     const added = { name: "DA-PCR-2", status: "Pending", changes: [{ property: "family:new", old: null, new: { name: "Sara", relationship: "SPOUSE", date_of_birth: null } }] };
     expect(changeRows(added)).toEqual([{ field: "family:new", label: "Family member", from: "—", to: "Sara · SPOUSE" }]);
+  });
+
+  it("reads changes grouped by section (backend PR #193), as one flat list", () => {
+    // A row of GET /profile/change-requests since the backend takes several sections in one request.
+    const grouped = {
+      name: "DA-PCR-2026-0000290",
+      status: "Pending",
+      changes: [
+        { section: "Contact", action: "update", changes: [{ property: "email", old: "a@x.et", new: "b@x.et" }] },
+        { section: "Photo", action: "set", changes: [{ property: "photo", old: null, new: { document_id: "d-1", name: "me.png" } }] },
+      ],
+    } as unknown as ChangeRequest;
+    expect(changedFields(grouped)).toEqual(["email", "photo"]);
+    expect(changeRows(grouped).map((c) => [c.label, c.from, c.to])).toEqual([
+      ["Email", "a@x.et", "b@x.et"],
+      ["Profile photo", "—", "me.png"],
+    ]);
+    expect(requestSection(grouped)).toBe("Contact, Photo");
+    expect(requestAction(grouped)).toBe("update");
+    // The older flat row keeps its own section and action.
+    const flat: ChangeRequest = { name: "X", status: "Pending", section: "Contact", action: "update", changes: [{ property: "mobile", old: null, new: "0911000000" }] };
+    expect(requestSection(flat)).toBe("Contact");
+    expect(requestAction(flat)).toBe("update");
+    expect(requestSection({ name: "X", status: "Pending" })).toBeNull();
   });
 
   it("writes a list row as its details, without the ids it is found by", () => {
