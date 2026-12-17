@@ -17,8 +17,11 @@ import { SegmentTabs } from "@/components/ui/SegmentTabs";
 import {
   KB_STATUSES,
   KB_STATUS_TONE,
+  canArchiveKbItem,
   canManageKbCategories,
   canWriteKnowledge,
+  kbArchiveRights,
+  seesArchivedKbItem,
   disabledKbCategoryIds,
   kbDate,
   listKbArticles,
@@ -30,6 +33,8 @@ import {
   type KbArticleSummary,
   type KbCategoryOption,
   type KbStatus,
+  type KbArchiveRights,
+  type KbAudit,
   type KbVideo,
 } from "@/features/communication";
 import { matchesQuery } from "@/lib/search";
@@ -103,16 +108,19 @@ export function CategoryTag({ label: category, className }: { label: string; cla
 }
 
 // Appendix C.5 Knowledge Base: articles and YouTube videos from the DA Services API. Supervisor and Admin add content
-// (and see their drafts); a DA sees only Published items for their area. Archived items are listed for the Admin only.
+// (and see their drafts); a DA sees only Published items for their area. Draft and Archived items come from the backend
+// only for their owner and the owner's DA Hierarchy team (backend PR #206). Of the Archived ones the lists keep, for
+// the Admin, all of them, and for any other role only those that user archived (seesArchivedKbItem).
 export function KnowledgeHub() {
   const role = useAuthStore((s) => s.role);
   const canCreate = canWriteKnowledge(role);
   const canAddCategory = canManageKbCategories(role);
-  /** Archived articles and videos are kept for the Admin only (to find and restore them). */
-  const seesArchived = role === "Admin";
+  /** The signed-in user's portal User: an archived item is shown to the user who archived it (and to the Admin). */
+  const myUserId = useAuthStore((s) => s.user?.id ?? null);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [category, setCategory] = useState("");
-  const [status, setStatus] = useState<KbStatus | "">("");
+  // The lists open on what is Published, articles and videos alike; Draft, Archived or all are picked in the filter.
+  const [status, setStatus] = useState<KbStatus | "">("Published");
   const [isYoutube, setIsYoutube] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
@@ -152,9 +160,9 @@ export function KnowledgeHub() {
   const [articles, setArticles] = useState<Loaded<KbArticleSummary> | null>(null);
   const [videos, setVideos] = useState<Loaded<KbVideo> | null>(null);
 
-  // Category and status are filtered by the API; the search box filters what was loaded. A video has no Draft status
-  // (DA-527), so a Draft pick from the Articles tab does not filter the videos.
-  const listStatus = isYoutube && status === "Draft" ? "" : status;
+  // Category and status are filtered by the API; the search box filters what was loaded. Articles and videos have the
+  // same statuses: Draft, Published and Archived.
+  const listStatus = status;
   const key = `${isYoutube ? "v" : "a"}|${category}|${canCreate ? listStatus : ""}|${reload}`;
   useEffect(() => {
     let live = true;
@@ -171,10 +179,29 @@ export function KnowledgeHub() {
   const loading = !current || current.key !== key;
   const error = !loading && "error" in current ? current.error : null;
 
-  // An archived article or video is listed for the Admin only, who can restore it; for every other role the lists
-  // hold what is Published (and, for those who publish, their Drafts).
-  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => (seesArchived || a.status !== "Archived") && inShownCategory(a.category) && matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel, inShownCategory, seesArchived]);
-  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => (seesArchived || v.status !== "Archived") && inShownCategory(v.category) && matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel, inShownCategory, seesArchived]);
+  // Whether the caller may archive each Published video: the backend says so only on a list asked with
+  // status=Published, so with another status picked that list is read beside the shown one, for its rights alone.
+  const rightsKey = canCreate && isYoutube && listStatus !== "Published" ? `${category}|${reload}` : null;
+  const [videoRights, setVideoRights] = useState<{ key: string; rights: KbArchiveRights } | null>(null);
+  useEffect(() => {
+    if (!rightsKey) return;
+    let live = true;
+    kbArchiveRights("video", category).then(
+      (rights) => live && setVideoRights({ key: rightsKey, rights }),
+      // Without them a Published video keeps its Archive button; the backend still decides on the request.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [rightsKey, category]);
+  const canArchive = (v: KbVideo) => canCreate && canArchiveKbItem(v, videoRights?.key === rightsKey ? videoRights.rights : null);
+
+  // An Archived item is shown to the Admin, whoever archived it, and otherwise only to the user who archived it: not
+  // to another role, nor to another user of the same role. Everything else is shown as the backend sends it.
+  const shownArchived = useCallback((item: KbAudit & { status: KbStatus }) => item.status !== "Archived" || seesArchivedKbItem(item, { role, userId: myUserId }), [role, myUserId]);
+  const visibleArticles = useMemo(() => (articles && "items" in articles ? articles.items.filter((a) => shownArchived(a) && inShownCategory(a.category) && matchesQuery(query, a, categoryLabel(a.category))) : []), [articles, query, categoryLabel, inShownCategory, shownArchived]);
+  const visibleVideos = useMemo(() => (videos && "items" in videos ? videos.items.filter((v) => shownArchived(v) && inShownCategory(v.category) && matchesQuery(query, v.title, categoryLabel(v.category), v.description, v.source)) : []), [videos, query, categoryLabel, inShownCategory, shownArchived]);
 
   // Client-side pagination with rows-per-page dropdown (10, 25, 50) and number buttons for Cards & Table
   const { pageRows: paginatedArticles, paginationProps: articlePagination } = usePagination(visibleArticles, 10);
@@ -196,6 +223,8 @@ export function KnowledgeHub() {
     const what = mode === "updated" ? "updated" : savedStatus === "Published" ? "published" : "saved as draft";
     setNotice(`${kind === "video" ? "Video" : "Article"} “${title}” ${what}.`);
     setIsYoutube(kind === "video");
+    // The list moves to the status the item was saved with, so a new draft is not hidden behind the Published filter.
+    setStatus(savedStatus);
     setReload((n) => n + 1);
   };
 
@@ -317,8 +346,7 @@ export function KnowledgeHub() {
                   className="h-9 w-auto min-w-[110px] sm:min-w-[120px] text-[12.5px] sm:text-[13px]"
                 >
                   <option value="">All statuses</option>
-                  {/* Archived is a choice for the Admin only: no other role is shown archived items. */}
-                  {KB_STATUSES.filter((s) => (seesArchived || s !== "Archived") && !(isYoutube && s === "Draft")).map((s) => (
+                  {KB_STATUSES.map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </Select>
@@ -387,7 +415,7 @@ export function KnowledgeHub() {
                   categoryLabel={categoryLabel(v.category)}
                   showStatus={canCreate}
                   onEdit={canCreate ? () => editVideo(v) : undefined}
-                  onArchive={canCreate ? () => setArchiving(v) : undefined}
+                  onArchive={canArchive(v) ? () => setArchiving(v) : undefined}
                 />
               ))}
             </div>
@@ -446,6 +474,7 @@ export function KnowledgeHub() {
                                   {v.description}
                                 </p>
                               )}
+                              {canCreate && v.owner_full_name && <p className="line-clamp-1 text-[11.5px] text-muted mt-0.5">Created by {v.owner_full_name}</p>}
                             </div>
                           </div>
                         </td>
@@ -477,20 +506,21 @@ export function KnowledgeHub() {
                               </svg>
                             </a>
                             {canCreate && (
-                              <>
-                                <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => editVideo(v)}>
-                                  Edit
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant={v.status === "Archived" ? "brandOutline" : "dangerOutline"}
-                                  size="sm"
-                                  className="h-7 px-2 text-[12px]"
-                                  onClick={() => setArchiving(v)}
-                                >
-                                  {v.status === "Archived" ? "Restore" : "Archive"}
-                                </Button>
-                              </>
+                              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[12px]" onClick={() => editVideo(v)}>
+                                Edit
+                              </Button>
+                            )}
+                            {/* Archive only where the backend lets the caller: their own items and their team's. */}
+                            {canArchive(v) && (
+                              <Button
+                                type="button"
+                                variant={v.status === "Archived" ? "brandOutline" : "dangerOutline"}
+                                size="sm"
+                                className="h-7 px-2 text-[12px]"
+                                onClick={() => setArchiving(v)}
+                              >
+                                {v.status === "Archived" ? "Restore" : "Archive"}
+                              </Button>
                             )}
                           </div>
                         </td>
@@ -597,6 +627,7 @@ export function KnowledgeHub() {
                               {a.summary}
                             </p>
                           )}
+                          {canCreate && a.owner_full_name && <p className="mt-0.5 text-[11.5px] text-muted line-clamp-1">Created by {a.owner_full_name}</p>}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
