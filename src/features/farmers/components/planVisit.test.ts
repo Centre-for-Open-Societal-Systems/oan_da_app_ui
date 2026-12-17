@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { applyLocked, EMPTY_PLAN_AREA, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer } from "./planVisit";
+import { applyLocked, EMPTY_PLAN_AREA, farmerMobile, farmersWithoutMobile, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer } from "./planVisit";
 import { visitAreaScope } from "./planVisitArea";
 import { addAreaRows, resetAreaNames } from "@/features/masterData";
 
@@ -59,7 +59,35 @@ describe("joinNames", () => {
   });
 });
 
+describe("farmerMobile", () => {
+  const withPhone = (id: string, phone?: string) => ({ ...farmer(id), phone }) as Farmer;
+
+  it("is the farmer's phone number, trimmed, or empty without one", () => {
+    expect(farmerMobile(withPhone("a", " +251911234567 "))).toBe("+251911234567");
+    expect(farmerMobile(withPhone("b", "  "))).toBe("");
+    expect(farmerMobile(withPhone("c"))).toBe("");
+  });
+
+  it("lists the farmers without a phone number only when the SMS is asked for", () => {
+    const farmers = [withPhone("a", "+251911234567"), withPhone("b", ""), withPhone("c")];
+    expect(farmersWithoutMobile(farmers, true).map((f) => f.id)).toEqual(["b", "c"]);
+    expect(farmersWithoutMobile(farmers, false)).toEqual([]);
+  });
+});
+
 describe("planFarmers", () => {
+  it("sends farmer_mobile with a single visit and with each visit of a batch", async () => {
+    const withMobile = (f: Farmer) => ({ ...item(f), farmer_mobile: `+25191100000${f.id}` });
+    fetchMock.mockResolvedValueOnce(reply({ data: { name: "V-1", farmer_id: "1" } }));
+    await planFarmers([farmer("1")], { user: "da@example.com" }, withMobile);
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string).farmer_mobile).toBe("+251911000001");
+
+    fetchMock.mockResolvedValueOnce(reply({ data: { created: [], failed: [] } }));
+    await planFarmers([farmer("1"), farmer("2")], { user: "da@example.com" }, withMobile);
+    const sent = JSON.parse(fetchMock.mock.calls[1][1]!.body as string) as { visits: { farmer_mobile: string }[] };
+    expect(sent.visits.map((v) => v.farmer_mobile)).toEqual(["+251911000001", "+251911000002"]);
+  });
+
   const item = (f: Farmer) => ({ farmer_id: f.id, farmer_name: f.name, date: "2026-11-20", time: "10:00", visit_type: "Crop Survey", purpose: "", duration_min: 45, priority: "Medium" as const, notify_farmer_sms: true, client_op_id: `op-${f.id}` });
   const reply = (body: unknown, status = 201) => new Response(JSON.stringify(body), { status });
 
