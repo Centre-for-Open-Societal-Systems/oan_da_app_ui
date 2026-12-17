@@ -57,6 +57,21 @@ function canonical(request: MasterDataRequest): MasterDataRequest {
   return { data_type: request.data_type, field_name: request.field_name, parent: request.parent };
 }
 
+/** Told of every geo list once its rows are read (from the server or this tab's storage): the area names learn them. */
+type GeoRowsListener = (list: { level: string; parent: string }, rows: MasterDataRow[]) => void;
+const geoListeners = new Set<GeoRowsListener>();
+
+/** Calls `listener` with each geo list read from now on. Returns the function that stops it. */
+export function onGeoRows(listener: GeoRowsListener): () => void {
+  geoListeners.add(listener);
+  return () => geoListeners.delete(listener);
+}
+
+function tellGeoRows(request: MasterDataRequest, rows: unknown[]): void {
+  if (request.data_type !== "geo") return;
+  for (const listener of geoListeners) listener({ level: request.field_name, parent: request.parent ?? "" }, rows as MasterDataRow[]);
+}
+
 /**
  * The rows of one Master Data list. Read once per page load and kept for an hour in this tab's sessionStorage (keys
  * starting "oan-master-data:"), so a page refresh does not read the geo lists again. A Master Data change shows once that
@@ -70,12 +85,14 @@ export function getMasterData<T = MasterDataRow>(request: MasterDataRequest): Pr
   let found = cache.get(path) as Promise<T[]> | undefined;
   if (!found) {
     const stored = storedRows(path) as T[] | null;
+    if (stored) tellGeoRows(request, stored);
     found = stored
       ? Promise.resolve(stored)
       : authRequest<{ data?: T[] | null }>(path)
           .then((res) => {
             const rows = Array.isArray(res.data) ? res.data : [];
             storeRows(path, rows);
+            tellGeoRows(request, rows);
             return rows;
           })
           .catch((err: unknown) => {

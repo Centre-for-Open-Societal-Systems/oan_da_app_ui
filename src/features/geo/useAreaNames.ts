@@ -1,14 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { areaName, loadAreaNames } from "./areaNames";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AREA_NOT_FOUND, areaName, areaTreeVersion, loadAreaNames, subscribeAreaTree } from "./areaNames";
+
+const serverVersion = () => 0;
+
+/** Re-renders the caller whenever geo names are added or the user's area tree is read (see preloadAreaTree). */
+export function useAreaTreeVersion(): number {
+  return useSyncExternalStore(subscribeAreaTree, areaTreeVersion, serverVersion);
+}
 
 /**
- * code → name for these geo Master Data codes, filled in once their names are read (one call per parent, cached). A
- * code its parent's list does not hold maps to AREA_NOT_FOUND. Codes not read yet (or whose list could not be read)
- * are left out, so a lookup falls back to the code until then. Names already read show at once.
+ * code → name for these area codes, from the user's area tree (read once from /me, see preloadAreaTree). Pass a
+ * kebele's woreda next to it: a user whose /me has no woreda reads that woreda's kebeles then. A code the tree lacks
+ * maps to AREA_NOT_FOUND once this call's names are read; until then it is left out, so a lookup shows the code.
  */
 export function useAreaNames(codes: (string | null | undefined)[]): Record<string, string> {
   const key = [...new Set(codes.filter((c): c is string => !!c))].sort().join(",");
-  // Bumped once a read ends, so the names are taken again from the cache.
+  const version = useAreaTreeVersion();
+  // Set once the names of `key` have been read: AREA_NOT_FOUND shows from then on, not while they load.
   const [readKey, setReadKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -24,17 +32,23 @@ export function useAreaNames(codes: (string | null | undefined)[]): Record<strin
 
   return useMemo(() => {
     if (!key) return NONE;
-    return Object.fromEntries(key.split(",").flatMap((c) => (areaName(c) !== c ? [[c, areaName(c)]] : [])));
-    // readKey: the names are taken again once a read of these codes ends.
+    const read = readKey === key;
+    return Object.fromEntries(
+      key.split(",").flatMap((c) => {
+        const name = areaName(c);
+        return name === c || (name === AREA_NOT_FOUND && !read) ? [] : [[c, name]];
+      }),
+    );
+    // version: names added to the tree are taken in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, readKey]);
+  }, [key, readKey, version]);
 }
 
 const NONE: Record<string, string> = {};
 
 /**
- * A function that shows an area value as people read it: the name of a geo code ("Data Not Found" when the geo Master
- * Data does not hold it), any other value (a name) as given. For screens that print an area the API sends as it is.
+ * A function that shows an area value as people read it: the name of a code ("Data Not Found" when the geo Master Data
+ * does not hold it), any other value (a name) as given. For screens that print an area the API sends as it is.
  */
 export function useAreaText(values: (string | null | undefined)[]): (value: string | null | undefined) => string {
   const names = useAreaNames(values);

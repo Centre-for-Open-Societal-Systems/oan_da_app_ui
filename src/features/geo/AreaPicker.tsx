@@ -6,7 +6,8 @@ import { Select } from "@/components/ui/Select";
 import { listKbGeo, type KbGeo } from "@/features/communication";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AREA_LABELS, AREA_LEVELS, GEO_CODE, areaCodesOf, levelsDownTo, userAreaPreset, type AreaLevel, type AreaPick, type AreaPreset, type AreaSelection } from "./areaPreset";
+import { AREA_LABELS, AREA_LEVELS, areaCodesOf, levelsDownTo, userAreaPreset, type AreaLevel, type AreaPick, type AreaPreset, type AreaSelection } from "./areaPreset";
+import { useAreaTreeVersion } from "./useAreaNames";
 
 /** The geo Master Data areas of `level` under `parent` (regions under "ET"); null parent = nothing to read yet. */
 function useGeo(level: AreaLevel, parent: string | null) {
@@ -33,7 +34,12 @@ const COUNTRY = "ET";
 /** The signed-in user's area preset (userAreaPreset of their role and /me location). */
 export function useUserAreaPreset(): AreaPreset {
   const location = useAuthStore((s) => s.profile?.location);
-  return useMemo(() => userAreaPreset(location), [location]);
+  // A level /me leaves out is read from the area tree (areaCodesOf): taken again once the tree has it, and the preset
+  // changes only when its content does.
+  const version = useAreaTreeVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- version: the tree userAreaPreset reads has changed
+  const presetKey = useMemo(() => JSON.stringify(userAreaPreset(location)), [location, version]);
+  return useMemo(() => JSON.parse(presetKey) as AreaPreset, [presetKey]);
 }
 
 interface Level {
@@ -106,7 +112,10 @@ export function AreaPicker({ depth, preset: presetProp, initial, required, idPre
   const listParent = (level: AreaLevel, above: Level | null): string | null => {
     const fixed = preset[level];
     const up = AREA_LEVELS[AREA_LEVELS.indexOf(level) - 1];
-    if (fixed && GEO_CODE.test(fixed.code)) return up ? (areaCodesOf(fixed.code)[up] ?? null) : COUNTRY;
+    if (fixed && !up) return COUNTRY;
+    // The area tree places a locked code whatever it looks like; one it cannot place yet takes the level above.
+    const placed = fixed && up ? areaCodesOf(fixed.code)[up] : undefined;
+    if (placed) return placed;
     return above ? parentOf(above) : null;
   };
   const regionList = useGeo("region", COUNTRY);

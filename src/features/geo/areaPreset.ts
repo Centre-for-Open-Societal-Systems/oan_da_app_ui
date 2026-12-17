@@ -1,5 +1,7 @@
 // The user's own area as a form's Region > Zone > Woreda > Kebele fields start with. GET /me names the place of the
-// user's DA Hierarchy node with geo Master Data codes (Region ET01 > Zone ET0101 > Woreda ET010101 > Kebele ET0101…).
+// user's DA Hierarchy node with geo Master Data codes (Region ET01 > Zone ET0107 > Woreda ET010701 > Kebele 10607101003).
+
+import { areaAncestors } from "./areaNames";
 
 export const AREA_LEVELS = ["region", "zone", "woreda", "kebele"] as const;
 export type AreaLevel = (typeof AREA_LEVELS)[number];
@@ -19,9 +21,6 @@ export type AreaPreset = Partial<Record<AreaLevel, AreaPick>>;
 export type AreaSelection = Record<AreaLevel, AreaPick | null>;
 
 export const EMPTY_AREA: AreaSelection = { region: null, zone: null, woreda: null, kebele: null };
-
-/** A geo Master Data code: ET, then the digits of each level. */
-export const GEO_CODE = /^ET\d+$/;
 
 type Ref = { id: string; name: string } | null | undefined;
 type Location = Partial<Record<AreaLevel, Ref>> | null | undefined;
@@ -78,14 +77,10 @@ export function ownAreaScope(location: OwnAreaLocation): OwnAreaScope {
 export const levelsDownTo = (depth: AreaLevel): AreaLevel[] => AREA_LEVELS.slice(0, AREA_LEVELS.indexOf(depth) + 1);
 
 /**
- * A geo code with the codes of the levels above it, e.g. Woreda ET040101 → { region ET04, zone ET0401, woreda ET040101 }.
- * Empty for a code that is not a geo Master Data code.
+ * An area code with the codes of the levels above it, e.g. Woreda ET010701 → { region ET01, zone ET0107, woreda
+ * ET010701 }, as the user's area tree places it (preloadAreaTree): no code format is assumed. Empty for a code the tree
+ * does not hold yet; useAreaTreeVersion re-renders a screen once it does.
  */
 export function areaCodesOf(code: string | null | undefined): Partial<Record<AreaLevel, string>> {
-  if (!code || !GEO_CODE.test(code) || code.length < 4) return {};
-  const out: Partial<Record<AreaLevel, string>> = { region: code.slice(0, 4) };
-  if (code.length >= 6) out.zone = code.slice(0, 6);
-  if (code.length >= 8) out.woreda = code.slice(0, 8);
-  if (code.length > 8) out.kebele = code;
-  return out;
+  return areaAncestors(code);
 }

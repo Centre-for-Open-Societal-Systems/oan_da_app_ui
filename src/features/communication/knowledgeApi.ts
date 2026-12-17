@@ -168,6 +168,42 @@ export async function getKbArticle(name: string): Promise<KbArticle> {
   return res.data;
 }
 
+/** A channel of Send to Farmers. SMS is required: it is the one that delivers; Telegram is recorded, not sent yet. */
+export type KbSendChannel = "sms" | "telegram";
+
+export interface KbSendToFarmersInput {
+  /** The SMS text: one SMS part (160 characters, or 70 with Amharic text). */
+  message: string;
+  /** One of the article's language versions (KB_LANGUAGES). */
+  language: string;
+  channels: KbSendChannel[];
+  /** The area: the lowest level named, with the levels above it. None is the sender's whole area. */
+  region?: string;
+  zone?: string;
+  woreda?: string;
+  kebele?: string;
+}
+
+export interface KbSendRequest {
+  sendRequestId: string;
+  deliveryStatus: string;
+}
+
+/**
+ * POST /knowledge-base/articles/{id}/send-to-farmers: records the send as a KB Send Request; a background job reaches
+ * the farmers. Only a Published article can be sent. The backend refuses a message longer than one SMS part, channels
+ * without SMS, and an area outside the sender's own.
+ */
+export async function sendKbArticleToFarmers(articleId: string, input: KbSendToFarmersInput): Promise<KbSendRequest> {
+  const area = Object.fromEntries((["region", "zone", "woreda", "kebele"] as const).filter((l) => input[l]).map((l) => [l, input[l]]));
+  const body = { message: input.message.trim(), language: input.language, channels: input.channels, ...area };
+  const res = await authRequest<{ data: { send_request_id: string; delivery_status: string } }>(
+    `${BASE}/articles/${encodeURIComponent(articleId)}/send-to-farmers`,
+    { method: "POST", body },
+  );
+  return { sendRequestId: res.data.send_request_id, deliveryStatus: res.data.delivery_status };
+}
+
 export interface KbArticleInput {
   title: string;
   summary?: string;

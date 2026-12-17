@@ -2,7 +2,7 @@
 // is chosen, where each level's options are read from, and how the choice is sent. The values are geo Master Data
 // codes; the backend checks them against the user's own area. Pure: the hook around it is useAreaFilter.
 
-import { AREA_LABELS, AREA_LEVELS, areaCodesOf, GEO_CODE, type AreaLevel } from "./areaPreset";
+import { AREA_LABELS, AREA_LEVELS, areaCodesOf, type AreaLevel } from "./areaPreset";
 
 /** The country: the parent the Regions are listed under. */
 export const GEO_ROOT = "ET";
@@ -75,14 +75,18 @@ export function parentCodesFor(
 
 /**
  * The selection without the areas that fall outside a level chosen above them: unticking a Woreda drops its Kebeles.
- * A code starts with the code of every area it lies in (Kebele ET01010203 is in Woreda ET010102).
+ * Where an area lies is read from the user's area tree (areaCodesOf), whatever its code looks like.
  */
 export function pruneAreaFilter(selection: AreaFilterSelection): AreaFilterSelection {
   const out = emptyAreaFilter();
   let within: string[] = [];
   for (const level of AREA_LEVELS) {
-    // A code that is not a geo Master Data code cannot be placed, so it is left as chosen.
-    const kept = [...selection[level]].filter((code) => within.length === 0 || !GEO_CODE.test(code) || within.some((parent) => code.startsWith(parent)));
+    // A code the tree cannot place (not read yet) is left as chosen.
+    const kept = [...selection[level]].filter((code) => {
+      if (within.length === 0) return true;
+      const above = Object.values(areaCodesOf(code)).filter((c) => c !== code);
+      return above.length === 0 || within.some((parent) => above.includes(parent));
+    });
     out[level] = new Set(kept);
     if (kept.length > 0) within = kept;
   }
