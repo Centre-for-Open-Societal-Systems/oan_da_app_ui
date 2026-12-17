@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { broadcastEvent, broadcastToKebele, broadcastToWoreda, listBroadcastRecords, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
+import { broadcastEvent, broadcastToKebele, broadcastToWoreda, fetchBroadcastDocument, listBroadcastRecords, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -61,7 +61,7 @@ describe("notifications api", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/da-services/notifications/broadcast");
     expect(JSON.parse(String(init?.body))).toMatchObject({ woreda: "ET120205" });
-    expect(result).toEqual({ broadcastId: "B-1", recipients: 3 });
+    expect(result).toEqual({ broadcastId: "B-1", recipients: 3, evidence: [] });
   });
 
   it("broadcasts to a Kebele by its code", async () => {
@@ -71,7 +71,7 @@ describe("notifications api", () => {
 
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({ kebele: "ET04-W01-K03" });
-    expect(result).toEqual({ broadcastId: "B-2", recipients: 2 });
+    expect(result).toEqual({ broadcastId: "B-2", recipients: 2, evidence: [] });
   });
 
   it("sends the recipient group and the channels picked on the form, and leaves them out when not given", async () => {
@@ -87,17 +87,40 @@ describe("notifications api", () => {
     // The backend refuses the former scope / scope_value.
     expect("scope" in bare || "scope_value" in bare).toBe(false);
   });
+
+  it("sends files as multipart, with the fields as form fields and the channels as a JSON list", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "B-4", recipients: 2, evidence: [{ document_id: "att-1", file_name: "plot.png" }] } }));
+    const files = [new File(["a"], "plot.png", { type: "image/png" }), new File(["b"], "notice.pdf", { type: "application/pdf" })];
+
+    const result = await broadcastToWoreda({ title: "Title", body: "Message", woredaCode: "ET120205", recipientGroup: "Development Agents", channels: ["in_app", "sms"], files });
+
+    const form = fetchMock.mock.calls[0][1]?.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(form.get("title")).toBe("Title");
+    expect(form.get("woreda")).toBe("ET120205");
+    expect(form.get("recipient_group")).toBe("Development Agents");
+    expect(form.get("channels")).toBe('["in_app","sms"]');
+    expect(form.has("source")).toBe(false);
+    expect(form.getAll("files").map((f) => (f as File).name)).toEqual(["plot.png", "notice.pdf"]);
+    expect(result.evidence).toEqual([{ documentId: "att-1", fileName: "plot.png" }]);
+  });
+
+  it("asks for a broadcast file's link from the da-services document store", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { document_id: "att 1", url: "https://files/att-1", registry: "da-services" } }));
+    expect((await fetchBroadcastDocument("att 1")).url).toBe("https://files/att-1");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/v1/da-services/documents/att%201?registry=da-services");
+  });
 });
 
 describe("broadcast records", () => {
   it("reads the broadcasts of the user's area, with who sent them and the recipient count", async () => {
-    const row = { id: "DA-BCT-2026-0000001", broadcast_id: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, delivery_status: "Queued", sent_by_me: true, at: "2026-12-15T09:00:00" };
+    const row = { id: "DA-BCT-2026-0000001", broadcast_id: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", href: "/notifications", source: "Informational", region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null, recipient_group: "Development Agents", channels: ["in_app"], recipients: 12, delivery_status: "Queued", sent_by_me: true, at: "2026-12-15T09:00:00", evidence: [{ document_id: "att-1", file_name: "plot.png" }] };
     fetchMock.mockResolvedValueOnce(json(200, { data: [row], meta: { total: 1, limit: 100, start: 0 } }));
     const out = await listBroadcastRecords();
     expect(String(fetchMock.mock.calls[0][0])).toContain("/da-services/broadcasts?limit=100&start=0");
     expect(out).toEqual({
       total: 1,
-      items: [{ id: "DA-BCT-2026-0000001", broadcastId: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, deliveryStatus: "Queued", sentByMe: true, at: "2026-12-15T09:00:00" }],
+      items: [{ id: "DA-BCT-2026-0000001", broadcastId: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, deliveryStatus: "Queued", sentByMe: true, at: "2026-12-15T09:00:00", evidence: [{ documentId: "att-1", fileName: "plot.png" }] }],
     });
     expect(broadcastEvent(out.items[0])).toBe("broadcast:DA-BCT-2026-0000001");
   });

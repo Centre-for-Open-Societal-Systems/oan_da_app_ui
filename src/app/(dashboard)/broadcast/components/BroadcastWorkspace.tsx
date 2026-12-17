@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
@@ -12,12 +12,14 @@ import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { RowAction } from "@/components/ui/RowAction";
 import { MAX_BROADCAST_MESSAGE, SmsPreview, smsCounter } from "@/features/communication";
 import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } from "@/features/communication";
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
 import { areaCodesOf, useGeoChildren, useUserAreaPreset, areaName } from "@/features/geo";
-import { broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
-import { listFarmers } from "@/features/farmers";
+import { BROADCAST_EVIDENCE_MAX_FILES, broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
+import { formatFileSize, listFarmers } from "@/features/farmers";
+import { EVIDENCE_ACCEPT, EVIDENCE_MAX_MB, evidenceProblem } from "@/features/visits";
 import { useAuthStore } from "@/store/useAuthStore";
 import { BroadcastList } from "./BroadcastList";
 
@@ -70,6 +72,27 @@ export function BroadcastWorkspace() {
   const [inApp, setInApp] = useState(true);
   // SMS and Telegram can be picked for either recipient group.
   const [outside, setOutside] = useState<Record<OutsideChannel, boolean>>({ sms: false, telegram: false });
+  // Evidence sent with the broadcast (optional): photos or PDFs, stored by the backend with the broadcast's record.
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // Each picked file is checked like a visit's evidence (type and size; the backend checks them again). One that
+  // cannot go is named with its reason and left out; a file already picked is not added twice.
+  const pickFiles = (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    const next = [...files];
+    const problems: string[] = [];
+    for (const file of picked) {
+      if (next.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) continue;
+      const problem = evidenceProblem(file);
+      if (problem) problems.push(`${file.name}: ${problem}`);
+      else if (next.length >= BROADCAST_EVIDENCE_MAX_FILES) problems.push(`${file.name}: only ${BROADCAST_EVIDENCE_MAX_FILES} files can go with one broadcast.`);
+      else next.push(file);
+    }
+    setFiles(next);
+    setFileError(problems.length ? problems.join(" ") : null);
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // After a send, bring its result into view: the Send button is far below the banner on a long form.
@@ -98,6 +121,8 @@ export function BroadcastWorkspace() {
     setGroup("Development Agents");
     setInApp(true);
     setOutside({ sms: false, telegram: false });
+    setFiles([]);
+    setFileError(null);
     setKebeleInput("");
     select("region", "");
     setNotice(null);
@@ -137,7 +162,7 @@ export function BroadcastWorkspace() {
     setSending(true);
     try {
       // The Recipients and Channels as the form holds them go with the send, so the record keeps both.
-      const input = { title: title.trim(), body: message.trim(), href: "/notifications", source, recipientGroup: group, channels };
+      const input = { title: title.trim(), body: message.trim(), href: "/notifications", source, recipientGroup: group, channels, files };
       if (effKebele) await broadcastToKebele({ ...input, kebeleCode: effKebele });
       else await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
       // The backend has saved it; its background jobs deliver it.
@@ -147,6 +172,8 @@ export function BroadcastWorkspace() {
           : `The message is queued. Farmers in ${area} will receive it by SMS.`,
       );
       setTitle(""); setMessage("");
+      setFiles([]);
+      setFileError(null);
       setSentCount((n) => n + 1);
     } catch (err) {
       // ApiError.message already carries the backend's reason (e.g. "Woreda X is not in your scope", or no DA is posted there).
@@ -314,6 +341,50 @@ export function BroadcastWorkspace() {
                 </p>
               </fieldset>
 
+              {/* Evidence: optional files sent with the broadcast (multipart `files`). */}
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-[14px] font-medium text-ink">Evidence</span>
+                  <span className="text-[12px] text-muted">{files.length} of {BROADCAST_EVIDENCE_MAX_FILES} files</span>
+                </div>
+                {files.length > 0 && (
+                  <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-white">
+                    {files.map((file, index) => (
+                      <li key={`${file.name}:${file.size}:${file.lastModified}`} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-[13.5px] font-medium text-ink">{file.name}</p>
+                          <p className="mt-0.5 text-[12px] text-ink-soft">{formatFileSize(file.size)}</p>
+                        </div>
+                        <RowAction
+                          tone="danger"
+                          icon="remove"
+                          disabled={sending}
+                          onClick={() => {
+                            setFiles((list) => list.filter((_, i) => i !== index));
+                            setFileError(null);
+                          }}
+                        >
+                          Remove
+                        </RowAction>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  disabled={sending || files.length >= BROADCAST_EVIDENCE_MAX_FILES}
+                  onClick={() => fileInput.current?.click()}
+                  className="w-fit rounded-lg border border-dashed border-gray-300 bg-surface-alt px-3.5 py-2 text-[13.5px] font-semibold text-ink-soft transition-colors hover:border-brand-green/50 hover:text-brand-green disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  + Add files
+                </button>
+                <input ref={fileInput} type="file" multiple accept={EVIDENCE_ACCEPT} className="hidden" aria-label="Evidence files" onChange={pickFiles} />
+                {fileError && <p role="alert" className="text-[12.5px] text-danger">{fileError}</p>}
+                <p className="text-[12px] text-muted">
+                  Optional. JPG, PNG, WEBP or PDF, up to {EVIDENCE_MAX_MB} MB each.
+                  {toDAs ? " Whoever can read the broadcast can open the files from the list below." : " Farmers get the SMS text only; the files stay with the broadcast in the list below."}
+                </p>
+              </div>
 
               {/* Actions Bar */}
               <div className="mt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-line-soft">

@@ -90,6 +90,27 @@ export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
 /** How far the backend's background jobs are with a broadcast. */
 export type BroadcastDeliveryStatus = "Queued" | "Sending" | "Completed" | "Failed";
 
+/** The most files one broadcast takes (backend MAX_BROADCAST_EVIDENCE_FILES). */
+export const BROADCAST_EVIDENCE_MAX_FILES = 5;
+
+/** A file sent with a broadcast. Its link is asked for when it is opened (fetchBroadcastDocument). */
+export interface BroadcastEvidence {
+  documentId: string;
+  fileName: string;
+}
+
+type EvidenceRow = { document_id: string; file_name?: string | null };
+/** `evidence` as the backend sends it; a backend from before it kept files sends none. */
+const evidenceOf = (rows?: EvidenceRow[] | null): BroadcastEvidence[] => (rows ?? []).map((e) => ({ documentId: e.document_id, fileName: e.file_name ?? "" }));
+
+/**
+ * GET /documents/{document_id}?registry=da-services: a short-lived link to a file sent with a broadcast. Whoever may
+ * read the broadcast may open its files.
+ */
+export async function fetchBroadcastDocument(documentId: string): Promise<{ document_id: string; url: string }> {
+  return (await authRequest<{ data: { document_id: string; url: string } }>(`/da-services/documents/${encodeURIComponent(documentId)}?registry=da-services`)).data;
+}
+
 /** One broadcast as the backend recorded it: what it said, the area it went to and how many DAs received it. */
 export interface BroadcastRecord {
   id: string;
@@ -112,6 +133,8 @@ export interface BroadcastRecord {
   /** true when the signed-in user sent it. */
   sentByMe: boolean;
   at: string;
+  /** The files sent with it; empty when there are none. */
+  evidence: BroadcastEvidence[];
 }
 
 /** The `event` of the notification a recipient got for this broadcast. */
@@ -144,6 +167,7 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
     delivery_status: BroadcastDeliveryStatus | null;
     sent_by_me: boolean;
     at: string;
+    evidence?: EvidenceRow[] | null;
   }
   const query = new URLSearchParams({ limit: String(limit), start: String(start) });
   const res = await authRequest<{ data: Row[]; meta: { total: number } }>(`/da-services/broadcasts?${query}`);
@@ -162,6 +186,7 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
       deliveryStatus: r.delivery_status || null,
       sentByMe: r.sent_by_me,
       at: r.at,
+      evidence: evidenceOf(r.evidence),
     })),
     total: res.meta.total,
   };
@@ -171,6 +196,8 @@ export interface BroadcastResult {
   broadcastId: string;
   /** How many DAs it is for; 0 for farmers, who are counted in the background. */
   recipients: number;
+  /** The files the backend stored with it. */
+  evidence: BroadcastEvidence[];
 }
 
 interface BroadcastInput {
@@ -182,27 +209,41 @@ interface BroadcastInput {
   /** The Recipients and Channels picked on the form; the backend keeps them on the broadcast's record. */
   recipientGroup?: BroadcastRecipientGroup;
   channels?: BroadcastChannel[];
+  /** Evidence sent with the broadcast: photos or PDFs, BROADCAST_EVIDENCE_MAX_FILES at most. */
+  files?: File[];
 }
 
-/** Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it. */
+/**
+ * Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it.
+ * Without files the body is JSON. With files it is multipart: the same fields as form fields (`channels` as a JSON
+ * list) and each file as a `files` part.
+ */
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
   interface Resp {
-    data: { broadcast_id: string; recipients: number };
+    data: { broadcast_id: string; recipients: number; evidence?: EvidenceRow[] | null };
   }
-  const res = await authRequest<Resp>("/da-services/notifications/broadcast", {
-    method: "POST",
-    body: {
-      title: input.title,
-      body: input.body ?? "",
-      href: input.href ?? "/notifications",
-      source: input.source,
-      ...(input.recipientGroup ? { recipient_group: input.recipientGroup } : {}),
-      ...(input.channels?.length ? { channels: input.channels } : {}),
-      // The area goes by its level's own name (region, zone, woreda or kebele); no level reaches every DA.
-      ...(scope !== "all" && scopeValue ? { [scope]: scopeValue } : {}),
-    },
-  });
-  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients };
+  const fields: Record<string, string | string[] | undefined> = {
+    title: input.title,
+    body: input.body ?? "",
+    href: input.href ?? "/notifications",
+    source: input.source,
+    ...(input.recipientGroup ? { recipient_group: input.recipientGroup } : {}),
+    ...(input.channels?.length ? { channels: input.channels } : {}),
+    // The area goes by its level's own name (region, zone, woreda or kebele); no level reaches every DA.
+    ...(scope !== "all" && scopeValue ? { [scope]: scopeValue } : {}),
+  };
+  const files = input.files ?? [];
+  let body: FormData | typeof fields = fields;
+  if (files.length) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) form.append(key, typeof value === "string" ? value : JSON.stringify(value));
+    }
+    for (const file of files) form.append("files", file);
+    body = form;
+  }
+  const res = await authRequest<Resp>("/da-services/notifications/broadcast", { method: "POST", body });
+  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients, evidence: evidenceOf(res.data.evidence) };
 }
 
 /**

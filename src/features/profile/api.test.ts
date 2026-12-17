@@ -97,6 +97,44 @@ describe("profile change requests", () => {
     expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", changes: groups, reason: "Updated from My profile", client_op_id: "op-3" });
   });
 
+  it("sends one section as the one-section body, which every backend takes", async () => {
+    fetchMock.mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-4", status: "Pending" } }));
+    const changes = [{ property: "telegram", old: null, new: "+251911000111" }];
+
+    await submitChangeRequestGroups({ userId: "da1@iam.internal", groups: [{ section: "Contact", action: "update", changes }], clientOpId: "op-4" });
+
+    expect(sentBody(0)).toEqual({ user_id: "da1@iam.internal", section: "Contact", action: "update", changes, client_op_id: "op-4" });
+  });
+
+  it("sends one request per section to a backend that does not know the grouped body", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(400, { status: "error", code: "VALIDATION_ERROR", message: "Unknown section: . Use one of Contact, Qualifications, Identity, Education records, Certificates, Family members, Photo." }))
+      .mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-5", status: "Pending" } }))
+      .mockResolvedValueOnce(json(201, { data: { name: "DA-PCR-6", status: "Pending" } }));
+    const groups: ChangeRequestGroup[] = [
+      { section: "Contact", action: "update", changes: [{ property: "telegram", old: null, new: "+251911000111" }] },
+      { section: "Photo", action: "set", changes: [{ property: "photo", old: null, new: { document_id: "doc-7", name: "me.png" } }] },
+    ];
+
+    const made = await submitChangeRequestGroups({ userId: "da1@iam.internal", groups, clientOpId: "op-5" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sentBody(1)).toEqual({ user_id: "da1@iam.internal", ...groups[0], client_op_id: "op-5:0" });
+    expect(sentBody(2)).toEqual({ user_id: "da1@iam.internal", ...groups[1], client_op_id: "op-5:1" });
+    expect(made.name).toBe("DA-PCR-6");
+  });
+
+  it("does not fall back on any other refusal of a grouped request", async () => {
+    fetchMock.mockResolvedValueOnce(json(400, { status: "error", code: "VALIDATION_ERROR", message: "Unknown section: Location. Use one of Contact." }));
+    const groups: ChangeRequestGroup[] = [
+      { section: "Contact", action: "update", changes: [{ property: "telegram", old: null, new: "+251911000111" }] },
+      { section: "Photo", action: "delete", changes: [{ property: "photo", old: "doc-1", new: null }] },
+    ];
+
+    await expect(submitChangeRequestGroups({ userId: "da1@iam.internal", groups, clientOpId: "op-6" })).rejects.toThrow("Unknown section: Location");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("asks the document store for a document's link by its id", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { data: { document_id: "doc-7", url: "https://files.example/doc-7", registry: "da" } }));
 
