@@ -54,7 +54,7 @@ type Result = { kind: "draft" } | { kind: "sent"; result: SubmitGrievanceResult 
 const DA_SUBMITTER_TYPE = "Development Agent";
 /** An email address as the form accepts it: something@domain.tld, no spaces. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SUBMITTER_TYPES_FALLBACK =["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
+const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
 /** A typed Farmer ID is looked up once it has this many characters, after typing pauses for the delay. */
