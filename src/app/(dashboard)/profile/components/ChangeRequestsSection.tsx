@@ -6,6 +6,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
+import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, requestSection, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
 import { cn } from "@/lib/utils";
 
@@ -32,7 +33,8 @@ const formatDateTime = (iso: string | null | undefined) => {
 
 const text = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
 
-type Loaded = { items: ChangeRequest[]; total: number; error: string | null };
+/** One page of the list, with the filters and page it was read for (`key`). */
+type Loaded = { key?: string; items: ChangeRequest[]; total: number; error: string | null };
 
 interface Props {
   /** Bumped by the page after a submit so the list reloads. */
@@ -62,13 +64,23 @@ const sectionIcon = (section?: string) => {
   );
 };
 
-// The user's own change requests (GET /profile/change-requests?user_id=, filtered by status). A row carries its
+// The user's own change requests (GET /profile/change-requests?user_id=, filtered by status), one page at a time
+// (limit / start): the footer pages through them, and a new page closes the request that was open. A row carries its
 // changes, so expanding one shows each property's old → new value, the decision so far and the registry's outcome
 // without another call. Requests are approved or rejected in the Approvals inbox, not here.
 export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = false }: Props) {
   const [status, setStatus] = useState<"" | ChangeRequestStatus>("");
   const [read, setRead] = useState<Loaded | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  /** Another page, page size or status: from its first request, with none open. */
+  const goTo = (next: { page?: number; pageSize?: number; status?: "" | ChangeRequestStatus }) => {
+    setExpanded(null);
+    if (next.status !== undefined) setStatus(next.status);
+    if (next.pageSize !== undefined) setPageSize(next.pageSize);
+    setPage(next.page ?? 1);
+  };
   // A specialisation or marital status is sent as its code; the table shows its name.
   const nameOf = useChangeValueNames();
   // Without the portal User the call would list everyone's requests in the caller's scope: it is not made.
@@ -78,16 +90,19 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
       ? null
       : { items: [], total: 0, error: "Your account could not be confirmed with the server. Reload the page or sign in again." };
 
+  const listKey = `${status}|${page}|${pageSize}|${refreshKey}|${userId ?? ""}`;
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    listChangeRequests({ status: status || undefined, userId })
-      .then((r) => !cancelled && setRead({ ...r, error: null }))
-      .catch((err: unknown) => !cancelled && setRead({ items: [], total: 0, error: describeProfileError(err) }));
+    listChangeRequests({ status: status || undefined, userId, limit: pageSize, start: (page - 1) * pageSize })
+      .then((r) => !cancelled && setRead({ ...r, key: listKey, error: null }))
+      .catch((err: unknown) => !cancelled && setRead({ key: listKey, items: [], total: 0, error: describeProfileError(err) }));
     return () => {
       cancelled = true;
     };
-  }, [status, refreshKey, userId]);
+  }, [listKey, status, page, pageSize, userId]);
+  /** Another page is being read: the rows shown are still those of the page before. */
+  const paging = !!userId && !!read && read.key !== listKey;
 
   const toggle = (request: ChangeRequest) => setExpanded(expanded === request.name ? null : request.name);
 
@@ -107,7 +122,7 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
             Each edit you submit waits for approval before your profile changes
           </p>
         </div>
-        <Dropdown value={status} onChange={(v) => setStatus(v as "" | ChangeRequestStatus)} options={STATUS_OPTIONS} className="w-full sm:w-52 [&>button]:h-10" />
+        <Dropdown value={status} onChange={(v) => goTo({ status: v as "" | ChangeRequestStatus })} options={STATUS_OPTIONS} className="w-full sm:w-52 [&>button]:h-10" />
       </div>
 
       {loaded === null ? (
@@ -119,7 +134,7 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
       ) : loaded.items.length === 0 ? (
         <EmptyState title="No change requests" hint={status ? `You have no ${status.toLowerCase()} requests.` : "Use “Edit profile” to request a change to your contact details, specialisation or marital status."} />
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className={cn("divide-y divide-line transition-opacity", paging && "opacity-60")} aria-busy={paging}>
           {loaded.items.map((r) => {
             const open = expanded === r.name;
             return (
@@ -282,6 +297,10 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
             );
           })}
         </ul>
+      )}
+      {/* The header's badge names the total, so the footer does not repeat it. */}
+      {loaded && !loaded.error && loaded.total > 0 && (
+        <TablePagination page={page} pageSize={pageSize} total={loaded.total} itemLabel="requests" showTotal={false} onPageChange={(next) => goTo({ page: next })} onPageSizeChange={(size) => goTo({ pageSize: size })} />
       )}
     </Card>
   );

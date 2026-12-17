@@ -321,6 +321,8 @@ export interface SubmitGrievanceRequest {
   submitter_type: string;
   submitter_name: string;
   contact_mobile: string;
+  /** The submitter's email, when given (backend PR #202); left out when empty. */
+  contact_email?: string;
   /** Area code (e.g. a Kebele code) the complaint is about. */
   administrative_area: string;
   /** Human label for that area (e.g. the Kebele name). */

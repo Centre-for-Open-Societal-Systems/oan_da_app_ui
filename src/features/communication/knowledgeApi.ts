@@ -31,7 +31,24 @@ export interface KbAudienceScope {
 }
 
 /** One row of GET /knowledge-base/articles. */
-export interface KbArticleSummary {
+/**
+ * Who created an article or video and who last changed it (backend PR #206), on every list row and detail. The full
+ * names are null when the User has none.
+ */
+export interface KbAudit {
+  owner?: string | null;
+  owner_full_name?: string | null;
+  modified?: string | null;
+  modified_by?: string | null;
+  modified_by_full_name?: string | null;
+  /**
+   * Whether the caller may archive the item: sent only on the rows of a list asked with status=Published (true when
+   * the caller writes and the item is their own or their DA Hierarchy team's). Not sent otherwise.
+   */
+  can_archive?: boolean;
+}
+
+export interface KbArticleSummary extends KbAudit {
   name: string;
   title: string;
   summary: string | null;
@@ -61,7 +78,7 @@ export interface KbArticle extends Omit<KbArticleSummary, "languages"> {
   modified?: string;
 }
 
-export interface KbVideo {
+export interface KbVideo extends KbAudit {
   name: string;
   title: string;
   description: string | null;
@@ -110,6 +127,40 @@ const BASE = "/da-services/knowledge-base";
 export async function listKbArticles(query: KbListQuery = {}): Promise<KbPage<KbArticleSummary>> {
   const res = await authRequest<ListResponse<KbArticleSummary>>(`${BASE}/articles?${listQuery({ language: KB_LANGUAGES.en, ...query })}`);
   return { items: res.data ?? [], total: res.meta?.total ?? res.data?.length ?? 0 };
+}
+
+/**
+ * Whether the caller may archive each Published item of a list: `can_archive` by item name. A Draft or Archived item
+ * is not in it: the backend lists those only to their owner and the owner's team, who may archive or restore them.
+ */
+export type KbArchiveRights = ReadonlyMap<string, boolean>;
+
+const rightsOf = (items: (KbAudit & { name: string })[]): KbArchiveRights =>
+  new Map(items.filter((i) => typeof i.can_archive === "boolean").map((i) => [i.name, i.can_archive as boolean]));
+
+/** The archive rights on the Published articles or videos of a category (all when none): the list asked with status=Published. */
+export async function kbArchiveRights(kind: "article" | "video", category?: string): Promise<KbArchiveRights> {
+  const q: KbListQuery = { category: category || undefined, status: "Published" };
+  return rightsOf((kind === "video" ? await listKbVideos(q) : await listKbArticles(q)).items);
+}
+
+/**
+ * Whether a writer may archive (or restore) `item`. A Published one: as the backend says (its own `can_archive`, else
+ * the one read for the list); allowed while that is not known (an older backend sends none). A Draft or Archived one is
+ * shown only to those who may.
+ */
+export const canArchiveKbItem = (item: KbAudit & { name: string; status: KbStatus }, rights?: KbArchiveRights | null): boolean =>
+  item.status !== "Published" || (item.can_archive ?? rights?.get(item.name) ?? true);
+
+/**
+ * Whether an Archived item is shown to the signed-in user: the Admin sees every archived item; anyone else only the
+ * ones they archived themselves (the item's last change is the archiving, so `modified_by`; its `owner` when the
+ * backend sends no `modified_by`). An item that names neither (an older backend) is shown to the Admin only.
+ */
+export function seesArchivedKbItem(item: KbAudit, viewer: { role: string | null | undefined; userId: string | null | undefined }): boolean {
+  if (viewer.role === "Admin") return true;
+  const by = item.modified_by || item.owner;
+  return !!by && !!viewer.userId && by.toLowerCase() === viewer.userId.toLowerCase();
 }
 
 export async function getKbArticle(name: string): Promise<KbArticle> {
@@ -321,6 +372,13 @@ export function kbDate(value: string | null | undefined): string {
   if (!value) return "—";
   const d = new Date(`${value.slice(0, 10)}T00:00:00`);
   return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+/** "2026-12-16 12:52:38.720401" as "16 Dec 2026, 12:52"; "—" when there is none, the value as sent when it is no date. */
+export function kbDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 /** The shape SendToFarmersModal takes; the article's summary is the SMS snippet. */

@@ -3,7 +3,6 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
 import { changedFields, changeRows, describeChangeRequestError, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, fetchRegistryDocument, requestAction, requestSection, submitChangeRequest, submitChangeRequestGroups, uploadFileName, uploadProfileDocument, type ChangeRequest, type ChangeRequestGroup } from "./api";
-import { profileCertificates } from "./certificates";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -58,7 +57,7 @@ describe("my profile", () => {
 
     expect(call(0)).toEqual({ url: "/v1/da-services/profile/agents/DA-9", method: "GET" });
     expect(other.profile.family_members).toEqual([]);
-    expect(profileCertificates(other.profile.qualifications ?? [])).toMatchObject([{ id: "d1", title: "Diploma" }]);
+    expect(other.profile.qualifications?.[0].certificates).toMatchObject([{ document_id: "d1", name: "Diploma" }]);
     expect(call(1).url).toBe("/v1/da-services/profile/documents/d1?da_id=DA-9");
   });
 

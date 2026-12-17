@@ -25,6 +25,8 @@ export interface ApiFarmerBeneficiary {
   /** The Frappe user who added it. */
   user: string;
   farmer_id: string;
+  /** The farmer's name as it was sent when the row was added (backend PR #206); empty on a row saved before the field existed. */
+  farmer_name?: string | null;
   region: string;
   zone: string;
   woreda: string;
@@ -34,10 +36,13 @@ export interface ApiFarmerBeneficiary {
   modified: string;
 }
 
-/** POST body: every farmer id gets its own Farmer Beneficiary, all with the same area and segment. */
+/** POST body: every farmer gets its own Farmer Beneficiary, all with the same area and segment. */
 export interface FarmerBeneficiaryRequest {
-  /** 1-500 Farmer IDs as people see them ("FR-…", the farmer's reg_id); blanks and repeats are dropped by the backend. */
-  farmer_ids: string[];
+  /**
+   * 1-500 farmers, each with the Farmer ID as people see it ("FR-…", the farmer's reg_id) and the farmer's name (both
+   * required, backend PR #206). The former `farmer_ids` is refused with 400.
+   */
+  farmers: { farmer_id: string; farmer_name: string }[];
   region: string;
   zone: string;
   woreda: string;
@@ -137,7 +142,7 @@ export async function createFarmerBeneficiaries(body: FarmerBeneficiaryRequest):
   return { created: res.data.created ?? [], skipped: res.data.skipped ?? [] };
 }
 
-/** The backend takes at most this many farmer_ids per POST. */
+/** The backend takes at most this many farmers per POST. */
 const MAX_BULK = 500;
 
 // ----- Farmer area → area codes ---------------------------------------------------------------------------------
@@ -179,12 +184,19 @@ export interface AddResult {
   failed: { farmer: Farmer; reason: string }[];
 }
 
+/** The name sent with a farmer: the registry's, trimmed; "" when the record has none (shown as "—" or the id). */
+const sentName = (farmer: Pick<Farmer, "name" | "id" | "regId">) => {
+  const name = (farmer.name ?? "").trim();
+  return !name || name === "—" || name === farmer.id || name === farmer.regId ? "" : name;
+};
+
 const reasonOf = (err: unknown) => (err instanceof Error && err.message ? err.message : "Could not add the farmer.");
 
 /**
- * The POST shares one area across its farmer_ids, so farmers are grouped by their area codes and each group is sent in
- * one call (500 at most), one group after another. Each farmer's outcome is kept. With `area` (the Kebele picked in the
- * Add form, whose farmers were listed) every farmer is sent with it; without it each farmer's area is looked up.
+ * The POST shares one area across its farmers, so farmers are grouped by their area codes and each group is sent in
+ * one call (500 at most), one group after another, each farmer with their name. Each farmer's outcome is kept. With
+ * `area` (the Kebele picked in the Add form, whose farmers were listed) every farmer is sent with it; without it each
+ * farmer's area is looked up. A farmer without a Farmer ID or a name is not sent: the backend asks for both.
  */
 export async function addFarmersToSegment(farmers: Farmer[], segment: string, area?: FarmerArea): Promise<AddResult> {
   const result: AddResult = { added: [], skipped: [], failed: [] };
@@ -192,6 +204,10 @@ export async function addFarmersToSegment(farmers: Farmer[], segment: string, ar
   for (const farmer of farmers) {
     if (!farmer.regId) {
       result.failed.push({ farmer, reason: "The farmer has no Farmer ID (FR-…) in the Farmer Registry." });
+      continue;
+    }
+    if (!sentName(farmer)) {
+      result.failed.push({ farmer, reason: "The farmer has no name in the Farmer Registry." });
       continue;
     }
     try {
@@ -213,7 +229,7 @@ export async function addFarmersToSegment(farmers: Farmer[], segment: string, ar
     for (let i = 0; i < inArea.length; i += MAX_BULK) {
       const batch = inArea.slice(i, i + MAX_BULK);
       try {
-        const res = await createFarmerBeneficiaries({ farmer_ids: batch.map((f) => f.regId!), beneficiary_segment: segment, ...area });
+        const res = await createFarmerBeneficiaries({ farmers: batch.map((f) => ({ farmer_id: f.regId!, farmer_name: sentName(f) })), beneficiary_segment: segment, ...area });
         const skipped = new Set(res.skipped);
         result.added.push(...res.created);
         result.skipped.push(...batch.filter((f) => skipped.has(f.regId!)));

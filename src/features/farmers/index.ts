@@ -7,7 +7,6 @@ export * from "./qualifications";
 export * from "./types";
 export { AdvisoryQaFields } from "./components/AdvisoryQaFields";
 export * from "./components/AttributionCard";
-export * from "./components/CertificateDocuments";
 export * from "./components/ConsentWithdrawalModal";
 export * from "./components/FarmerAvatar";
 export * from "./components/PlanVisitButton";

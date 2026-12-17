@@ -96,7 +96,7 @@ describe("resolveFarmerArea", () => {
 });
 
 describe("addFarmersToSegment", () => {
-  it("posts the farmers of one area together as farmer_ids and sorts out added / already in / failed", async () => {
+  it("posts the farmers of one area together, each with their name, and sorts out added / already in / failed", async () => {
     const posted: Record<string, unknown>[] = [];
     route((body) => {
       posted.push(body);
@@ -104,12 +104,22 @@ describe("addFarmersToSegment", () => {
     });
 
     const r = await addFarmersToSegment(
-      [farmer(), { ...farmer(), id: "uuid-2", regId: "FR-102", name: "Bekele" }, { ...farmer(), id: "uuid-3", regId: "FR-103", name: "Chala", kebele: "Nowhere" }, { ...farmer(), id: "uuid-4", regId: undefined, name: "Dawit" }],
+      [
+        farmer(),
+        { ...farmer(), id: "uuid-2", regId: "FR-102", name: "Bekele" },
+        { ...farmer(), id: "uuid-3", regId: "FR-103", name: "Chala", kebele: "Nowhere" },
+        { ...farmer(), id: "uuid-4", regId: undefined, name: "Dawit" },
+        // No name in the registry (the list shows the id instead): the backend refuses a blank name, so it is not sent.
+        { ...farmer(), id: "uuid-5", regId: "FR-105", name: "FR-105" },
+      ],
       "BS-00001",
     );
 
-    expect(r.failed.map((f) => f.farmer.name)).toEqual(["Chala", "Dawit"]);
-    expect(posted).toEqual([{ farmer_ids: ["FR-101", "FR-102"], beneficiary_segment: "BS-00001", region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: "ET04010101" }]);
+    expect(r.failed.map((f) => f.farmer.name)).toEqual(["Chala", "Dawit", "FR-105"]);
+    expect(r.failed[2].reason).toContain("no name");
+    expect(posted).toEqual([
+      { farmers: [{ farmer_id: "FR-101", farmer_name: "Aster" }, { farmer_id: "FR-102", farmer_name: "Bekele" }], beneficiary_segment: "BS-00001", region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: "ET04010101" },
+    ]);
     expect(r.added.map((a) => a.name)).toEqual(["FB-9"]);
     expect(r.skipped.map((f) => f.name)).toEqual(["Bekele"]);
 
@@ -123,8 +133,8 @@ describe("addFarmersToSegment", () => {
       return json({ data: { created: [{ name: "FB-9", farmer_id: "FR-101" }], skipped: [] } }, 201);
     });
     const area = { region: "ET01", zone: "ET0101", woreda: "ET010108", kebele: "ET01010805" };
-    await addFarmersToSegment([farmer(), { ...farmer(), id: "uuid-3", regId: "FR-103", kebele: "Nowhere" }], "BS-00001", area);
-    expect(posted).toEqual([{ farmer_ids: ["FR-101", "FR-103"], beneficiary_segment: "BS-00001", ...area }]);
+    await addFarmersToSegment([farmer(), { ...farmer(), id: "uuid-3", regId: "FR-103", name: "Chala", kebele: "Nowhere" }], "BS-00001", area);
+    expect(posted).toEqual([{ farmers: [{ farmer_id: "FR-101", farmer_name: "Aster" }, { farmer_id: "FR-103", farmer_name: "Chala" }], beneficiary_segment: "BS-00001", ...area }]);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("get_master_data"))).toBe(false);
   });
 
