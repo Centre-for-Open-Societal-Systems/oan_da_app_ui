@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAreaText } from "@/features/geo";
 import { caseFromApi, fetchGrievance, fetchGrievanceTimeline } from "../api";
 import { buildCase } from "../data";
 import type { Grievance } from "../types";
@@ -45,9 +46,12 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  // The location may come as geo codes: it is shown by name.
+  const areaText = useAreaText([grievance.location, grievance.woreda, grievance.region]);
+
   if (!mounted) return null;
 
-  const location = grievance.location || [grievance.woreda, grievance.region].filter(Boolean).join(", ");
+  const location = areaText(grievance.location) || [areaText(grievance.woreda), areaText(grievance.region)].filter(Boolean).join(", ");
   const slaDue = data.sla.dueOn;
   const summary: { label: string; value: React.ReactNode }[] = [
     { label: "Ticket ID", value: grievance.ticketId },

@@ -152,10 +152,10 @@ describe("toAgentAssignment", () => {
 });
 
 describe("scope area helpers", () => {
-  it("labels known codes with their name and leaves other values alone", () => {
+  it("labels known codes with their name only and leaves other values alone", () => {
     const names = { ET04: "Oromia", ET010101: "Tahtay Adiyabo" };
-    expect(areaLabel(names, "ET04")).toBe("Oromia (ET04)");
-    expect(areaLabel(names, "ET010101")).toBe("Tahtay Adiyabo (ET010101)");
+    expect(areaLabel(names, "ET04")).toBe("Oromia");
+    expect(areaLabel(names, "ET010101")).toBe("Tahtay Adiyabo");
     expect(areaLabel(names, "Bako Tibe")).toBe("Bako Tibe");
     expect(areaLabel(names, "")).toBe("—");
   });

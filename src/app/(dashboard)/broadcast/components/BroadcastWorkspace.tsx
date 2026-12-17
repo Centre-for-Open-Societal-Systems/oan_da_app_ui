@@ -15,7 +15,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { MAX_BROADCAST_MESSAGE, SmsPreview, smsCounter } from "@/features/communication";
 import { RECIPIENT_GROUPS, SIGNALS, type RecipientGroup, type SignalSource } from "@/features/communication";
 import { useGeoCascade, type GeoField, type GeoLevel } from "@/features/assignments";
-import { areaCodesOf, useGeoChildren, useUserAreaPreset } from "@/features/geo";
+import { areaCodesOf, useGeoChildren, useUserAreaPreset, areaName } from "@/features/geo";
 import { broadcastToArea, broadcastToKebele, type BroadcastChannel } from "@/features/notifications";
 import { listFarmers } from "@/features/farmers";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -119,10 +119,10 @@ export function BroadcastWorkspace() {
   const kebeles = useGeoChildren("kebele", effWoreda ? [effWoreda] : []);
   // A picked Kebele counts only while it is among the Woreda's Kebeles.
   const effKebele = preset.kebele?.code ?? (kebeles?.some((k) => k.code === kebeleInput) ? kebeleInput : "");
-  const regionName = preset.region?.name || geo.region.selected?.name || effRegion;
-  const zoneName = preset.zone?.name || geo.zone.selected?.name || effZone;
-  const woredaName = preset.woreda?.name || geo.woreda.selected?.name || effWoreda;
-  const kebeleName = preset.kebele?.name || kebeles?.find((k) => k.code === effKebele)?.name || effKebele;
+  const regionName = preset.region?.name || geo.region.selected?.name || areaName(effRegion);
+  const zoneName = preset.zone?.name || geo.zone.selected?.name || areaName(effZone);
+  const woredaName = preset.woreda?.name || geo.woreda.selected?.name || areaName(effWoreda);
+  const kebeleName = preset.kebele?.name || kebeles?.find((k) => k.code === effKebele)?.name || areaName(effKebele);
   const area = effKebele ? `${kebeleName} Kebele`
     : effWoreda ? `${woredaName} Woreda`
     : effZone ? `${zoneName} Zone`

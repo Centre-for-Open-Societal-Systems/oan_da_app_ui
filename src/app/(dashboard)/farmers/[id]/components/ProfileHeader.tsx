@@ -2,9 +2,12 @@ import { Card } from "@/components/ui/Card";
 import { Pill } from "@/components/ui/Pill";
 import type { Farmer } from "@/features/farmers";
 import { FarmerAvatar, farmerActivity } from "@/features/farmers";
+import { useAreaText } from "@/features/geo";
 import { ProfileActionStrip } from "./ProfileActions";
 
 export function ProfileHeader({ farmer }: { farmer: Farmer }) {
+  // The registry sends names; a value that is a geo code is shown by its name.
+  const areaText = useAreaText([farmer.woreda, farmer.region]);
   const activity = farmerActivity(farmer.status);
 
   return (
@@ -69,7 +72,7 @@ export function ProfileHeader({ farmer }: { farmer: Farmer }) {
                   <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" />
                   <circle cx="12" cy="10" r="3" />
                 </svg>
-                <span className="truncate">{farmer.woreda}, {farmer.region}</span>
+                <span className="truncate">{[areaText(farmer.woreda), areaText(farmer.region)].filter(Boolean).join(", ") || "—"}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 shrink-0">
                 <svg className="h-4 w-4 shrink-0 text-subtle" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">

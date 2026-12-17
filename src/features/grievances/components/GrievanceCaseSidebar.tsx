@@ -8,6 +8,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { FormField } from "@/components/ui/FormField";
 import { cn } from "@/lib/utils";
 import { FarmerAvatar } from "@/features/farmers";
+import { useAreaText } from "@/features/geo";
 import { CASE_STATUSES, DEPARTMENTS, OFFICERS } from "../data";
 import type { GrievanceCase } from "../types";
 
@@ -138,11 +139,13 @@ const DetailIcon = ({ d }: { d: string }) => (
 
 function SubmitterDetails({ data }: { data: GrievanceCase }) {
   const { grievance, submitter } = data;
+  // Region, Woreda and Kebele may come as geo codes: they are shown by name.
+  const areaText = useAreaText([grievance.region, grievance.woreda, submitter.kebele]);
   const rows: { icon: string; label: string; value: string }[] = [
     { icon: "M20.6 13.4L13.4 20.6a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7 7h.01", label: "Category", value: grievance.category },
     { icon: "M12 22a10 10 0 100-20 10 10 0 000 20zM12 8v4M12 16h.01", label: "Type", value: grievance.type },
-    { icon: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0zM12 13a3 3 0 100-6 3 3 0 000 6z", label: "Location", value: `${grievance.region} / ${grievance.woreda}` },
-    { icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", label: "Kebele", value: submitter.kebele },
+    { icon: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0zM12 13a3 3 0 100-6 3 3 0 000 6z", label: "Location", value: [areaText(grievance.region), areaText(grievance.woreda)].filter(Boolean).join(" / ") || "—" },
+    { icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", label: "Kebele", value: areaText(submitter.kebele) || "—" },
     { icon: "M4 4h16v16H4zM4 9h16", label: "Channel", value: submitter.channel },
     { icon: "M3 5h18v16H3zM8 3v4M16 3v4M3 10h18", label: "Submitted on", value: submitter.submittedOn },
   ];

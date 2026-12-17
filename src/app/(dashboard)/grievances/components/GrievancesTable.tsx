@@ -1,7 +1,7 @@
 "use client";
 
-import { useOwnArea } from "@/features/geo";
-import { useEffect, useState } from "react";
+import { useAreaText, useOwnArea } from "@/features/geo";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
@@ -71,7 +71,10 @@ export function GrievancesTable() {
   }, [reload]);
 
   const loading = loaded?.reload !== reload;
-  const all = loaded?.rows ?? [];
+  // A ticket's location may be a geo code ("kebele-ET…"): it is shown, filtered and searched by its name.
+  const loadedRows = loaded?.rows;
+  const locationText = useAreaText((loadedRows ?? []).map((g) => g.location));
+  const all = useMemo(() => (loadedRows ?? []).map((g) => (g.location ? { ...g, location: locationText(g.location) } : g)), [loadedRows, locationText]);
   const refresh = () => setReload((r) => r + 1);
 
   const [filters, setFilters] = useState<Filters>(EMPTY);
