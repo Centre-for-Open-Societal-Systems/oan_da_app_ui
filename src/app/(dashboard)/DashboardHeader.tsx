@@ -8,7 +8,7 @@ import { listDaAgents } from "@/features/agents";
 import { requestPasswordChangeOtp, verifyPasswordChange } from "@/features/auth";
 import { listKbGeo } from "@/features/communication";
 import { areaName, loadAreaNames } from "@/features/geo";
-import { apiFarmerToFarmer, listFarmers } from "@/features/farmers";
+import { apiFarmerToFarmer, listFarmers, nameFarmerAreas } from "@/features/farmers";
 import { useAuthStore } from "@/store/useAuthStore";
 
 const RESULTS = 5;
@@ -19,7 +19,7 @@ const passwordChange: PasswordChangeApi = { requestOtp: requestPasswordChangeOtp
 /** Global search's farmers from GET /farmers, in the caller's scope. */
 async function searchFarmers(searchText: string): Promise<SearchHit[]> {
   const { items } = await listFarmers({ searchText, pageSize: RESULTS });
-  return items.map(apiFarmerToFarmer).map((f) => ({ id: f.id, name: f.name, details: `${f.kebele}, ${f.woreda}`, href: `/farmers/${f.internalId ?? f.id}` }));
+  return (await nameFarmerAreas(items.map(apiFarmerToFarmer))).map((f) => ({ id: f.id, name: f.name, details: `${f.kebele}, ${f.woreda}`, href: `/farmers/${f.internalId ?? f.id}` }));
 }
 
 /**

@@ -8,7 +8,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/lib/api";
-import { KB_LANGUAGES, KB_STATUS_TONE, canWriteKnowledge, getKbArticle, kbArticleToSendable, kbDate, sanitizeHtml, smsCounter, useKbCategoryLabels, type KbArticle } from "@/features/communication";
+import { KB_LANGUAGES, KB_STATUS_TONE, canArchiveKbItem, canWriteKnowledge, getKbArticle, kbArchiveRights, kbArticleToSendable, kbDate, kbDateTime, sanitizeHtml, smsCounter, useKbCategoryLabels, type KbArchiveRights, type KbArticle } from "@/features/communication";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
@@ -45,6 +45,22 @@ export function ArticleView({ id }: { id: string }) {
   }, [id, reload]);
 
   const article = state?.id === id ? state.article : undefined;
+  // Whether the caller may archive a Published article is said only on the Published list (backend PR #206): it is
+  // read for the article's category. A Draft or Archived article is shown only to those who may archive or restore it.
+  const rightsKey = canWrite && article?.status === "Published" ? `${article.name}|${reload}` : null;
+  const articleCategory = article?.category;
+  const [rights, setRights] = useState<{ key: string; rights: KbArchiveRights } | null>(null);
+  useEffect(() => {
+    if (!rightsKey) return;
+    let live = true;
+    kbArchiveRights("article", articleCategory).then(
+      (found) => live && setRights({ key: rightsKey, rights: found }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [rightsKey, articleCategory]);
   const version = article?.languages.find((l) => l.language === lang) ?? article?.languages.find((l) => l.language === KB_LANGUAGES.en) ?? article?.languages[0];
   const rawBody = version?.body ?? "";
   const body = useMemo(() => (rawBody ? sanitizeHtml(rawBody) : ""), [rawBody]);
@@ -75,10 +91,12 @@ export function ArticleView({ id }: { id: string }) {
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
               Edit
             </Button>
-            <Button type="button" variant={article.status === "Archived" ? "brandOutline" : "dangerOutline"} size="md" className="gap-2" onClick={() => setArchiveOpen(true)}>
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4" /></svg>
-              {article.status === "Archived" ? "Restore" : "Archive"}
-            </Button>
+            {canArchiveKbItem(article, rights?.key === rightsKey ? rights.rights : null) && (
+              <Button type="button" variant={article.status === "Archived" ? "brandOutline" : "dangerOutline"} size="md" className="gap-2" onClick={() => setArchiveOpen(true)}>
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4" /></svg>
+                {article.status === "Archived" ? "Restore" : "Archive"}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -129,6 +147,18 @@ export function ArticleView({ id }: { id: string }) {
                 <dt className="text-muted" title="Times this article was sent to farmers by SMS">SMS sent</dt><dd className="text-right font-medium text-ink">{article.send_count ?? 0}</dd>
                 <dt className="text-muted">Languages</dt><dd className="text-right font-medium text-ink">{hasAmharic ? "English · Amharic" : "English"}</dd>
                 <dt className="text-muted">Audience</dt><dd className="text-right font-medium text-ink">{article.audience_scopes?.length ? article.audience_scopes.map((s) => s.woreda || s.zone || s.region).filter(Boolean).join(", ") : "All regions"}</dd>
+              </dl>
+            </div>
+          </Card>
+          {/* When the article was created and last changed, and by whom (backend PR #206); "—" for what is not sent. */}
+          <Card className="p-0 shadow-card">
+            <h2 className="border-b border-line px-4 py-3 sm:px-5 sm:py-3.5 text-[15px] font-semibold text-ink">Record details</h2>
+            <div className="p-4 sm:p-5">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
+                <dt className="text-muted">Created on</dt><dd className="text-right font-medium text-ink">{kbDateTime(article.creation)}</dd>
+                <dt className="text-muted">Created by</dt><dd className="text-right font-medium text-ink [overflow-wrap:anywhere]">{article.owner_full_name || "—"}</dd>
+                <dt className="text-muted">Modified on</dt><dd className="text-right font-medium text-ink">{kbDateTime(article.modified)}</dd>
+                <dt className="text-muted">Modified by</dt><dd className="text-right font-medium text-ink [overflow-wrap:anywhere]">{article.modified_by_full_name || "—"}</dd>
               </dl>
             </div>
           </Card>

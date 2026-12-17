@@ -1,3 +1,4 @@
+import { areaName } from "@/features/masterData";
 // Kebele breakdown from My Teams (GET /agents/my-team: the DAs of the user's team in the DA Hierarchy) and the geo
 // Master Data. No DA Registry call: a kebele's agents are the team's DAs posted there, its farmers their farmer counts.
 
@@ -39,7 +40,7 @@ export function kebeleRowsFromTeam(agents: TeamAgentArea[], geoKebeles: GeoKebel
   for (const a of agents) if (a.woreda && a.woreda_name) woredaNames.set(a.woreda, a.woreda_name);
 
   for (const k of geoKebeles) {
-    rows.set(k.code, { code: k.code, name: k.name || k.code, woreda: k.parent, woredaName: "", farmers: 0, agents: 0 });
+    rows.set(k.code, { code: k.code, name: k.name || areaName(k.code), woreda: k.parent, woredaName: "", farmers: 0, agents: 0 });
   }
   for (const a of agents) {
     if (!a.kebele) continue;

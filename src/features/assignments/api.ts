@@ -233,10 +233,12 @@ export const newClientOpId = () => (typeof crypto.randomUUID === "function" ? cr
 
 // ---- Scope labels (Users & Roles) -----------------------------------------------------------------------------
 
-/** "Oromia (ET04)" for a known code; the value itself otherwise (older rows hold names); "—" for none. */
+/**
+ * The area's name for a code ("Oromia"), "Data Not Found" for a code the geo Master Data does not hold (see
+ * useAreaNames), the value itself otherwise (older rows hold names, or the names are not read yet); "—" for none.
+ */
 export function areaLabel(names: Record<string, string>, code: string | null | undefined): string {
   if (!code) return "—";
-  const name = names[code];
-  return name ? `${name} (${code})` : code;
+  return names[code] ?? code;
 }
 

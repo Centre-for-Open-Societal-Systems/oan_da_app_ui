@@ -99,9 +99,6 @@ const EMPTY: BeneficiaryFilters = { farmer: new Set(), kebele: new Set(), segmen
 /** Farmers per page in the Add form's picker (GET /farmers page_size). */
 const PICKER_PAGE_SIZE = 50;
 
-/** Rows read per Kebele for the farmer names (GET /farmers page_size, at most 1000). */
-const FARMER_NAMES_PAGE_SIZE = 1000;
-
 type Loaded<T> = { data: T; error: null } | { data: null; error: string };
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -181,6 +178,8 @@ export function BeneficiariesWorkspace() {
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   // Farmer IDs seen on the pages loaded so far: the options of the Farmer filter.
   const [seenFarmerIds, setSeenFarmerIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Farmer-ID → name, from the rows of the pages loaded so far.
+  const [farmerNames, setFarmerNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let current = true;
@@ -206,6 +205,9 @@ export function BeneficiariesWorkspace() {
         if (!current) return;
         setLinks({ key: linksKey, data: items, total, error: null });
         setSeenFarmerIds((prev) => (items.every((b) => prev.has(b.farmer_id)) ? prev : new Set([...prev, ...items.map((b) => b.farmer_id)])));
+        // The names the rows carry, kept across pages for the Farmer filter's options.
+        const named = items.filter((b) => b.farmer_name?.trim());
+        setFarmerNames((prev) => (named.every((b) => prev[b.farmer_id] === b.farmer_name!.trim()) ? prev : { ...prev, ...Object.fromEntries(named.map((b) => [b.farmer_id, b.farmer_name!.trim()])) }));
       })
       .catch((err: unknown) => current && setLinks({ key: linksKey, data: null, total: 0, error: errorText(err, "Could not load the Model Farmers.") }));
     return () => {
@@ -287,44 +289,9 @@ export function BeneficiariesWorkspace() {
   const pagedCards = segmentList.length > SEGMENT_PAGE;
   const titleOf = (id: string) => segmentTitle(segmentList, id);
 
-  // Farmer names: one GET /farmers per Kebele on the page (usually one), never one call per farmer. Kept across pages.
-  const pageKebeles = useMemo(() => [...new Set((links?.data ?? []).map((b) => b.kebele).filter(Boolean))].sort().join("|"), [links]);
-  const [farmerNames, setFarmerNames] = useState<Record<string, string>>({});
-  const [namedKebeles, setNamedKebeles] = useState<ReadonlySet<string>>(() => new Set());
-  /** Kebeles whose list was asked for at least once, whether it answered or failed. */
-  const [triedKebeles, setTriedKebeles] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => {
-    const todo = pageKebeles ? pageKebeles.split("|").filter((k) => !namedKebeles.has(k)) : [];
-    if (todo.length === 0) return;
-    let current = true;
-    Promise.allSettled(todo.map((kebele) => listFarmers({ pageSize: FARMER_NAMES_PAGE_SIZE, filterBy: { kebele_code: { eq: kebele } } }))).then((results) => {
-      if (!current) return;
-      const found: Record<string, string> = {};
-      for (const res of results) {
-        if (res.status !== "fulfilled") continue;
-        for (const row of res.value.items) {
-          const name = apiFarmerToFarmer(row).name;
-          if (!name) continue;
-          for (const id of [row.functional_record_id, row.internal_record_id]) if (id) found[id] = name;
-        }
-      }
-      setFarmerNames((prev) => ({ ...prev, ...found }));
-      setTriedKebeles((prev) => new Set([...prev, ...todo]));
-      // A Kebele that failed is asked again with the next page.
-      setNamedKebeles((prev) => new Set([...prev, ...todo.filter((_, i) => results[i].status === "fulfilled")]));
-    });
-    return () => {
-      current = false;
-    };
-  }, [pageKebeles, namedKebeles]);
-  // A farmer the Kebele lists did not name (e.g. outside the caller's farmer list, or past its first 1000 rows) is looked
-  // up by Farmer-ID instead, once every Kebele on the page has been asked for (a Kebele list the caller may not read
-  // fails, and must not hold the lookup back).
-  const kebelesNamed = !!pageKebeles && pageKebeles.split("|").every((k) => triedKebeles.has(k));
-  const unnamedIds = useMemo(
-    () => (kebelesNamed ? [...new Set((links?.data ?? []).map((b) => b.farmer_id).filter((id) => id && !farmerNames[id]))] : []),
-    [kebelesNamed, links, farmerNames],
-  );
+  // Farmer names: each row carries its farmer's name (farmer_name, backend PR #206). Only a row saved before that field
+  // existed has none: its farmer is looked up by Farmer-ID in the Farmer Registry.
+  const unnamedIds = useMemo(() => [...new Set((links?.data ?? []).filter((b) => b.farmer_id && !b.farmer_name?.trim()).map((b) => b.farmer_id))], [links]);
   const lookedUpNames = useFarmerNames(unnamedIds);
   const areaNames = useAreaNames((links?.data ?? []).flatMap((b) => [b.kebele, b.woreda]));
   const nameOf = (id: string) => farmerNames[id] || lookedUpNames[id] || id;
@@ -334,7 +301,7 @@ export function BeneficiariesWorkspace() {
       return {
         id: b.name,
         farmerId: b.farmer_id,
-        name: farmerNames[b.farmer_id] || lookedUpNames[b.farmer_id] || b.farmer_id,
+        name: b.farmer_name?.trim() || lookedUpNames[b.farmer_id] || b.farmer_id,
         kebele: areaNames[b.kebele] ?? b.kebele,
         kebeleCode: b.kebele,
         woredaCode: b.woreda,
@@ -345,7 +312,7 @@ export function BeneficiariesWorkspace() {
         assignedById: b.user,
       };
     });
-  }, [links, farmerNames, lookedUpNames, areaNames, userNames]);
+  }, [links, lookedUpNames, areaNames, userNames]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
   const applyFilters = (next: BeneficiaryFilters | ((prev: BeneficiaryFilters) => BeneficiaryFilters)) => {

@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -88,7 +88,7 @@ export function FarmersTable() {
     filterKey: area.filterKey,
     describeError: describeFarmerError,
     load: ({ searchText, page, pageSize }) =>
-      listFarmers({ searchText, page, pageSize, filterBy }).then(({ items, total, totalPages }) => ({ rows: items.map(apiFarmerToFarmer), total, totalPages })),
+      listFarmers({ searchText, page, pageSize, filterBy }).then(async ({ items, total, totalPages }) => ({ rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages })),
   });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
   const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;

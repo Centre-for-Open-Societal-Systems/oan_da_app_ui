@@ -10,7 +10,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
 import { STATUS_TONE, listGeographyBreakdown, type GeographyQuery, type GeographyRow, type KebeleStatus } from "@/features/dashboard";
 import { listKbGeo, type KbGeo } from "@/features/communication";
-import { useAreaNames } from "@/features/geo";
+import { useAreaNames, areaName } from "@/features/geo";
 import { cn } from "@/lib/utils";
 
 type SortKey = "grievances" | "name";
@@ -207,7 +207,7 @@ export function AreaComparison(props: AreaComparisonProps) {
     const known = new Set(read.map((a) => a.code));
     const onlyExtra = Object.entries(extra ?? {})
       .filter(([code]) => !known.has(code))
-      .map(([code, e]) => ({ code, name: e.name || code, sub: `${fixedWoredaName} Woreda` }));
+      .map(([code, e]) => ({ code, name: e.name || areaName(code), sub: `${fixedWoredaName} Woreda` }));
     const all = onlyExtra.length ? [...read, ...onlyExtra].sort((a, b) => a.name.localeCompare(b.name)) : read;
     const q = query.trim().toLowerCase();
     const rows = all.filter(

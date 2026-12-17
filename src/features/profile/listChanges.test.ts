@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { certificateRows, hasRegistryDocument } from "./certificates";
+import { unverifiedCertificates } from "./certificates";
 import {
   certificateAddRequest,
   certificateDeleteRequest,
@@ -75,18 +75,18 @@ describe("certificate requests", () => {
   });
 });
 
-describe("certificateRows", () => {
-  it("lists verified certificates by document, and waiting or rejected ones by their request", () => {
-    const rows = certificateRows([
-      { document_id: "doc-1", file_name: "diploma.pdf", record_id: "q-1", status: "Verified", title: "Diploma", issuer: "Jimma University", issued_on: "2018-07-12" },
+describe("unverifiedCertificates", () => {
+  it("keeps the waiting and the rejected certificates with their record, and leaves the verified ones out", () => {
+    const rows = unverifiedCertificates([
+      { document_id: "doc-1", file_name: "diploma.pdf", record_id: "q-1", status: "Verified", title: "Diploma" },
       { document_id: null, file_name: "ipm.pdf", record_id: "q-1", status: "Pending verification", change_request: "DA-PCR-9", title: "IPM course" },
-      { document_id: null, file_name: "old.pdf", record_id: "q-1", status: "Rejected", change_request: "DA-PCR-4" },
+      { document_id: null, file_name: "old.pdf", record_id: "q-2", status: "Rejected", change_request: "DA-PCR-4" },
+      { document_id: null, status: "Rejected" },
     ]);
     expect(rows).toEqual([
-      { id: "doc-1", title: "Diploma", status: "verified", issuer: "Jimma University · issued 2018" },
-      { id: "request:DA-PCR-9", title: "IPM course", status: "pending", issuer: "ipm.pdf" },
-      { id: "request:DA-PCR-4", title: "old.pdf", status: "rejected", issuer: "old.pdf" },
+      { key: "DA-PCR-9:1", title: "IPM course", status: "pending", recordId: "q-1" },
+      { key: "DA-PCR-4:2", title: "old.pdf", status: "rejected", recordId: "q-2" },
+      { key: "row:3", title: "Document", status: "rejected", recordId: null },
     ]);
-    expect(rows.map(hasRegistryDocument)).toEqual([true, false, false]);
   });
 });

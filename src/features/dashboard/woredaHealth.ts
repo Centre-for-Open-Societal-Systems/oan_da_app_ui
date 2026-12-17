@@ -1,6 +1,7 @@
 import { authRequest } from "@/features/auth";
 import type { DateRange } from "./agentSummary";
 import type { KebeleStatus } from "./supervisor";
+import { areaName } from "@/features/masterData";
 
 // Supervisor programme health: GET /v1/da-services/dashboard/summary. The same route serves the DA home; the token's
 // role picks the payload, and a Supervisor / Admin without da_id gets view "woreda".
@@ -53,7 +54,7 @@ export function toWoredaHealth(data: WoredaSummaryResponse): WoredaProgrammeHeal
   if (data.view !== "woreda") throw new Error("This account has no woreda programme health view.");
   return {
     code: data.woreda.code,
-    name: data.woreda.name || data.woreda.code,
+    name: data.woreda.name || areaName(data.woreda.code),
     updatedAt: data.updated_at,
     stats: {
       farmers: data.stats.farmers,

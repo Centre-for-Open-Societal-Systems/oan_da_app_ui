@@ -1,36 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
-import { CertificateDocuments, type Certificate } from "@/features/farmers";
+import { CERTIFICATE_BADGE } from "@/features/farmers";
 import {
   certificateAddRequest,
   certificateDeleteRequest,
-  certificateRows,
+  describeChangeRequestError,
   describeProfileError,
   fetchProfileDocument,
-  hasRegistryDocument,
   listProfileCertificates,
-  profileCertificates,
   recordAddRequest,
   recordDeleteRequest,
   recordUpdateRequest,
+  unverifiedCertificates,
   uploadProfileDocumentOnce,
-  type EducationRecordInput,
   type ProfileCertificate,
   type ProfileCertificateRow,
   type ProfileListRequest,
   type ProfileQualification,
+  type UnverifiedCertificate,
 } from "@/features/profile";
 import { logFailedRequest } from "@/lib/devLog";
 import { ConfirmRequestModal } from "./ConfirmRequestModal";
-import { EducationRecordModal } from "./EducationRecordModal";
-import { UploadCertificateModal, type CertificateUpload } from "./UploadCertificateModal";
+import { EducationDetailsModal, type EducationDetails } from "./EducationDetailsModal";
 
 interface Props {
   /** The education records with their certificates (GET /profile/my_profile). */
@@ -47,21 +45,21 @@ interface Props {
   whose?: string;
 }
 
-/** What is being removed: an education record, or one certificate of a record. */
+/** What is being removed: an education record, or one document of a record. */
 type Removal = { kind: "record"; record: ProfileQualification } | { kind: "certificate"; recordId: string; certificate: ProfileCertificate };
 
-// The education records and their certificates as the registry holds them. Adding, editing or removing a record, and
-// uploading or removing a certificate, each send a change request (sections "Education records" and "Certificates").
-// The certificates come from GET /profile/certificates: the verified ones, then those waiting for verification and the
-// rejected ones; when that cannot be read, the verified ones of the records are shown. A certificate's file link is
-// asked for on every View (GET /profile/documents/{document_id}) because it lives only about an hour.
+// The education records as the registry holds them, each with its documents. "Add Education Details" opens one form for
+// a record's level, passout year and documents; a record's Edit opens the same form on that record, where its documents
+// are viewed, added and removed. Every change is sent as a change request (sections "Education records" and
+// "Certificates"). A document's file link is asked for on every View (GET /profile/documents/{document_id}) because it
+// lives only about an hour. GET /profile/certificates is read for the documents that are not on the record: those
+// waiting for verification (they count towards a record's limit) and the rejected ones, listed under their record.
 export function QualificationsSection({ qualifications = [], daId, refreshKey = 0, onRequest, otherDa = false, whose = "your" }: Props) {
   // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
   const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
   const [listed, setListed] = useState<{ key: string; rows: ProfileCertificateRow[] } | null>(null);
-  // The record form: closed, open for a new record, or open on the record being edited.
-  const [recordForm, setRecordForm] = useState<{ record: ProfileQualification | null } | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
+  // The education details form: closed, open for a new record, or open on the record being edited.
+  const [detailsForm, setDetailsForm] = useState<{ recordId: string | null } | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const { showLink, viewer } = useDocumentViewer();
@@ -72,7 +70,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
     let current = true;
     listProfileCertificates(daId).then(
       (rows) => current && setListed({ key: listKey, rows }),
-      // The verified certificates of the records are shown instead.
+      // Without it the documents waiting for verification are not counted; the backend still keeps a record's limit.
       (err: unknown) => logFailedRequest("Profile certificates", err),
     );
     return () => {
@@ -80,50 +78,68 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
     };
   }, [daId, listKey]);
 
-  const fromRecords = useMemo(() => profileCertificates(qualifications, levelName), [qualifications, levelName]);
-  // Only the list read for this DA and this refresh: an older one (another DA's, or from before a request was sent)
-  // is not shown while the new one loads, or when it cannot be read.
+  // Only the list read for this DA and this refresh: an older one is not used while the new one loads.
   const listedRows = listed?.key === listKey ? listed.rows : null;
-  const certificates = useMemo(() => (listedRows ? certificateRows(listedRows) : fromRecords), [listedRows, fromRecords]);
-  /** The certificates of each education record still waiting for verification: they count towards its limit. */
+  /** The documents waiting for verification and the rejected ones: they are not on the record, so not in `qualifications`. */
+  const unverified = useMemo(() => unverifiedCertificates(listedRows ?? []), [listedRows]);
+  /** The documents of each education record still waiting for verification: they count towards its limit. */
   const waitingByRecord = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const row of listedRows ?? []) {
-      if (row.record_id && !row.document_id && row.status !== "Verified" && row.status !== "Rejected") counts[row.record_id] = (counts[row.record_id] ?? 0) + 1;
+    for (const u of unverified) {
+      if (u.recordId && u.status === "pending") counts[u.recordId] = (counts[u.recordId] ?? 0) + 1;
     }
     return counts;
-  }, [listedRows]);
-  /** Where each certificate on the record lives: its education record and its registry entry, by document_id. */
-  const onRecord = useMemo(() => {
-    const found = new Map<string, { recordId: string; certificate: ProfileCertificate }>();
-    for (const q of qualifications) for (const c of q.certificates ?? []) found.set(c.document_id, { recordId: q.id, certificate: c });
-    return found;
-  }, [qualifications]);
+  }, [unverified]);
+  /** Those that name no education record of this profile (none, or one that is gone): listed below the records. */
+  const unplaced = useMemo(() => unverified.filter((u) => !u.recordId || !qualifications.some((q) => q.id === u.recordId)), [unverified, qualifications]);
+  // The record change the open form has already sent (its request, as text). When the document after it fails and
+  // Save is pressed again, only the document is sent: the same change sent twice would make a second request.
+  const sentRecord = useRef<string | null>(null);
+  const openForm = (recordId: string | null) => {
+    sentRecord.current = null;
+    setDetailsForm({ recordId });
+  };
 
-  const viewCertificate = async (cert: Certificate) => {
+  /** The record the form is open on; null for a new record (or once the record is gone from the profile). */
+  const editing = detailsForm?.recordId ? (qualifications.find((q) => q.id === detailsForm.recordId) ?? null) : null;
+
+  const viewDocument = async (doc: ProfileCertificate) => {
     setViewError(null);
     // The signed link is shown in a dialog on this page (the image whole, a PDF in the browser's viewer).
     try {
-      const { url, name } = await fetchProfileDocument(cert.id, otherDa ? daId : undefined);
-      showLink(url, name || cert.title);
+      const { url, name } = await fetchProfileDocument(doc.document_id, otherDa ? daId : undefined);
+      showLink(url, name || doc.name);
     } catch (err) {
       setViewError(describeProfileError(err));
     }
   };
 
-  const saveRecord = async (input: EducationRecordInput) => {
+  // A new record is one request (its level and year). An edit sends the changed level / year, then the document added:
+  // two requests. The file goes to the registry's document store before either (once: a retry uses the file already
+  // stored), so a file that is refused leaves nothing sent; the document's request names it by its document_id.
+  // When the record's request went through and the document's did not, the form stays open and says so, and Save then
+  // sends the document alone (sentRecord).
+  const saveDetails = async ({ record, document }: EducationDetails) => {
     if (!onRequest) return;
-    await onRequest(recordForm?.record ? recordUpdateRequest(recordForm.record, input) : recordAddRequest(input), "education record");
-  };
-
-  // The file goes to the registry's document store first; the request then names it by its document_id.
-  const uploadCertificate = async ({ recordId, file, title, issueYear }: CertificateUpload) => {
-    if (!onRequest) return;
-    // Sent again after a failed request, the file already stored is used (no second upload).
-    const uploaded = await uploadProfileDocumentOnce(file);
-    // The backend keeps the issue as a date (issued_on): the form asks for the year only, sent as its first day.
-    const issuedOn = issueYear ? `${issueYear}-01-01` : undefined;
-    await onRequest(certificateAddRequest(recordId, { document_id: uploaded.document_id, file_name: uploaded.file_name, title, issued_on: issuedOn }), "certificate");
+    const uploaded = document && editing ? await uploadProfileDocumentOnce(document.file) : null;
+    let recordSent = false;
+    if (record) {
+      const request = editing ? recordUpdateRequest(editing, record) : recordAddRequest(record);
+      const key = JSON.stringify(request);
+      recordSent = sentRecord.current === key;
+      if (!recordSent) {
+        await onRequest(request, "education record");
+        sentRecord.current = key;
+        recordSent = true;
+      }
+    }
+    if (!uploaded || !document || !editing) return;
+    try {
+      await onRequest(certificateAddRequest(editing.id, { document_id: uploaded.document_id, file_name: uploaded.file_name, title: document.title }), "certificate");
+    } catch (err) {
+      if (!recordSent) throw err;
+      throw new Error(`The education level and passout year were sent for approval. The document was not sent: ${describeChangeRequestError(err).replace(/\.$/, "")}. Press Save to send it again.`);
+    }
   };
 
   const confirmRemoval = async () => {
@@ -139,108 +155,129 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
           <div className="flex items-center gap-2">
             <h2 className="text-[15px] font-semibold text-ink">Qualifications &amp; learning</h2>
             <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-soft shadow-2xs">
-              {certificates.length}
+              {qualifications.length}
             </span>
           </div>
-          <p className="mt-0.5 text-[12.5px] text-ink-soft">Education records and certified credentials</p>
+          <p className="mt-0.5 text-[12.5px] text-ink-soft">Education records and their documents</p>
         </div>
         {onRequest && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="brandOutline" size="md" onClick={() => setRecordForm({ record: null })} className="w-fit shrink-0">
-              + Add education record
-            </Button>
-            <Button
-              type="button"
-              variant="brand"
-              size="md"
-              onClick={() => setIsUploading(true)}
-              disabled={qualifications.length === 0}
-              title={qualifications.length === 0 ? "Add an education record first: a certificate belongs to one." : undefined}
-              className="w-fit shrink-0 gap-2"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
-              </svg>
-              Upload certificate
-            </Button>
-          </div>
+          <Button type="button" variant="brand" size="md" onClick={() => openForm(null)} className="w-fit shrink-0 gap-2">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add Education Details
+          </Button>
         )}
       </div>
 
-      <div className="flex flex-col gap-6 p-5 sm:p-6">
+      <div className="flex flex-col gap-3 p-5 sm:p-6">
         {/* The education records as the DA Registry holds them (its "DA education records" section). */}
-        <div className="flex flex-col gap-3">
-          <h3 className="text-[15px] font-semibold text-ink">Education records</h3>
-          {qualifications.length === 0 ? (
-            <p className="rounded-xl border border-line bg-white px-4 py-3.5 text-[13px] text-muted shadow-2xs">No education records on {whose} record yet.</p>
-          ) : (
-            <ul className="overflow-hidden rounded-xl border border-line bg-white shadow-2xs divide-y divide-line">
-              {qualifications.map((q) => (
-                <li key={q.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
-                  <span className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-                    {levelName(q.education_level) || "—"}
-                    {q.is_main && <span className="rounded-[12px] border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">Main</span>}
-                  </span>
-                  <span className="flex items-center gap-3 text-[13px] text-ink-soft">
-                    <span>
-                      {q.passout_year ? `Passed ${q.passout_year}` : "Passout year not set"} · {(q.certificates ?? []).length} certificate{(q.certificates ?? []).length === 1 ? "" : "s"}
-                    </span>
-                    {onRequest && (
-                      <RowMenu
-                        openOnHover
-                        label={`Actions for ${levelName(q.education_level) || "education record"}`}
-                        items={[
-                          { label: "Edit", onSelect: () => setRecordForm({ record: q }) },
-                          { label: "Remove", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setRemoving({ kind: "record", record: q }) },
-                        ]}
-                      />
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
+        <h3 className="text-[15px] font-semibold text-ink">Education records</h3>
         {viewError && (
           <Banner tone="error" onDismiss={() => setViewError(null)}>
             {viewError}
           </Banner>
         )}
-        {/* A certificate waiting for verification, or rejected, has no registry document yet: it cannot be opened or removed. */}
-        <CertificateDocuments
-          certificates={certificates}
-          onView={viewCertificate}
-          canView={hasRegistryDocument}
-          onRemove={
-            onRequest
-              ? (cert) => {
-                  const found = onRecord.get(cert.id);
-                  if (found) setRemoving({ kind: "certificate", ...found });
-                }
-              : undefined
-          }
-          canRemove={(cert) => onRecord.has(cert.id)}
-          description={onRequest ? "Uploaded certificates are sent for verification." : undefined}
-          emptyText={`No certificates on ${whose} record yet.`}
-          className="border-t border-line pt-6"
-        />
+        {qualifications.length === 0 ? (
+          <p className="rounded-xl border border-line bg-white px-4 py-3.5 text-[13px] text-muted shadow-2xs">No education records on {whose} record yet.</p>
+        ) : (
+          <ul className="overflow-hidden rounded-xl border border-line bg-white shadow-2xs divide-y divide-line">
+            {qualifications.map((q) => {
+              const documents = q.certificates ?? [];
+              return (
+                <li key={q.id} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <span className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+                      {levelName(q.education_level) || "—"}
+                      {q.is_main && <span className="rounded-[12px] border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">Main</span>}
+                    </span>
+                    <span className="flex items-center gap-3 text-[13px] text-ink-soft">
+                      <span>
+                        {q.passout_year ? `Passed ${q.passout_year}` : "Passout year not set"} · {documents.length} document{documents.length === 1 ? "" : "s"}
+                      </span>
+                      {onRequest && (
+                        <RowMenu
+                          openOnHover
+                          label={`Actions for ${levelName(q.education_level) || "education record"}`}
+                          items={[
+                            { label: "Edit", onSelect: () => openForm(q.id) },
+                            { label: "Remove", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setRemoving({ kind: "record", record: q }) },
+                          ]}
+                        />
+                      )}
+                    </span>
+                  </div>
+                  {/* The record's documents by name: each opens on this page. */}
+                  {documents.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
+                      {documents.map((d) => (
+                        <button key={d.document_id} type="button" onClick={() => void viewDocument(d)} className="max-w-full truncate font-medium text-brand-green underline-offset-2 hover:underline" title={`View ${d.name}`}>
+                          {d.name || "Document"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <UnverifiedDocuments documents={unverified.filter((u) => u.recordId === q.id)} className="mt-2" />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {unplaced.length > 0 && (
+          <div className="rounded-xl border border-line bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[13px] font-semibold text-ink">Other documents sent</p>
+            <UnverifiedDocuments documents={unplaced} className="mt-1.5" />
+          </div>
+        )}
       </div>
 
       {viewer}
-      <EducationRecordModal isOpen={recordForm !== null} record={recordForm?.record} onClose={() => setRecordForm(null)} onSubmit={saveRecord} />
-      <UploadCertificateModal isOpen={isUploading} records={qualifications} waitingByRecord={waitingByRecord} levelName={levelName} onClose={() => setIsUploading(false)} onSubmit={uploadCertificate} />
+      <EducationDetailsModal
+        isOpen={detailsForm !== null}
+        record={editing}
+        waiting={editing ? (waitingByRecord[editing.id] ?? 0) : 0}
+        onClose={() => setDetailsForm(null)}
+        onSubmit={saveDetails}
+        onViewDocument={(doc) => void viewDocument(doc)}
+        onRemoveDocument={
+          editing
+            ? (doc) => {
+                // The form closes: the removal is confirmed in its own dialog.
+                setDetailsForm(null);
+                setRemoving({ kind: "certificate", recordId: editing.id, certificate: doc });
+              }
+            : undefined
+        }
+      />
       <ConfirmRequestModal
         subject={
           removing
             ? removing.kind === "record"
               ? { title: "Remove Education Record", message: `Ask to remove the ${levelName(removing.record.education_level) || "education"} record${removing.record.passout_year ? ` (passed ${removing.record.passout_year})` : ""} from ${whose} record?` }
-              : { title: "Remove Certificate", message: `Ask to remove the certificate ${removing.certificate.name || removing.certificate.document_id} from ${whose} record?` }
+              : { title: "Remove Document", message: `Ask to remove the document ${removing.certificate.name || removing.certificate.document_id} from ${whose} record?` }
             : null
         }
         onClose={() => setRemoving(null)}
         onConfirm={confirmRemoval}
       />
     </Card>
+  );
+}
+
+/** The documents sent for a record that are not on it: each by name with "Pending verification" or "Rejected". They have no file to open. */
+function UnverifiedDocuments({ documents, className }: { documents: UnverifiedCertificate[]; className?: string }) {
+  if (documents.length === 0) return null;
+  return (
+    <ul className={`flex flex-col gap-1.5 ${className ?? ""}`}>
+      {documents.map((d) => {
+        const badge = CERTIFICATE_BADGE[d.status];
+        return (
+          <li key={d.key} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-soft">
+            <span className="min-w-0 break-words">{d.title}</span>
+            <span className={`inline-flex items-center rounded-[12px] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${badge.className}`}>{badge.label}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

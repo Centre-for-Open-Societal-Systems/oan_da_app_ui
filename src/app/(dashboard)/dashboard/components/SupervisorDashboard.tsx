@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import { useAreaNames } from "@/features/geo";
+import { useAreaNames, areaName } from "@/features/geo";
 import { fetchWoredaHealth, formatDate, rangeFor, type WoredaProgrammeHealth } from "@/features/dashboard";
 import { useAuthStore } from "@/store/useAuthStore";
 import { DateRangeDropdown } from "./DateRangeDropdown";
@@ -25,7 +25,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : "Please 
 
 /** Each Kebele's status from the summary API, by Kebele code, for the Kebele comparison table. */
 function kebeleExtras(health: WoredaProgrammeHealth | null): Record<string, KebeleExtra> {
-  return Object.fromEntries((health?.kebeles ?? []).map((k) => [k.code, { name: k.name || k.code, status: k.status }]));
+  return Object.fromEntries((health?.kebeles ?? []).map((k) => [k.code, { name: k.name || areaName(k.code), status: k.status }]));
 }
 
 // Supervisor home: KPI tiles, then the Kebeles of their own Woreda side by side (Farmers, Agents, Grievances from the

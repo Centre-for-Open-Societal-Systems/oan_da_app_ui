@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetAreaNames } from "@/features/geo";
+import { resetMasterData } from "@/features/masterData";
 import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
 
@@ -20,6 +22,8 @@ beforeEach(() => {
   globalThis.sessionStorage = new MemoryStorage();
   globalThis.localStorage = new MemoryStorage();
   fetchMock.mockReset();
+  resetAreaNames();
+  resetMasterData();
   vi.stubGlobal("fetch", fetchMock);
   useAuthStore.getState().signIn({ id: "u", name: "u", email: "u" }, "DA", { accessToken: "t", refreshToken: "r", expiresAt: Date.now() + 600_000 });
 });
@@ -40,5 +44,12 @@ describe("kebeleName", () => {
     expect(kebeleName("ET990101000001")).toBe("ET990101000001");
     expect(kebeleName("Bako Tibe")).toBe("Bako Tibe");
     expect(kebeleName(null)).toBeNull();
+  });
+
+  it("reads Data Not Found for a code its Woreda's list does not hold", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [{ code: "ET140108101008", name: "Gedo 08", parent: "ET140108" }] }));
+    await loadKebeleNames(["ET140108101099"]);
+    expect(kebeleName("ET140108101099")).toBe("Data Not Found");
+    expect(kebeleName("ET140108101008")).toBe("Gedo 08");
   });
 });
