@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { FormField } from "@/components/ui/FormField";
 import { Select } from "@/components/ui/Select";
-import { addFarmersToSegment, describeAddResult, listBeneficiarySegments, segmentTitle, type ApiSegment } from "@/features/beneficiaries";
+import { addFarmersToSegment, criteriaOf, describeAddResult, EligibilityChecklist, listBeneficiarySegments, NO_CRITERIA_TEXT, type ApiSegment } from "@/features/beneficiaries";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -75,6 +75,10 @@ export function FarmersTable() {
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
   const [segmentId, setSegmentId] = useState("");
   const [addingToSegment, setAddingToSegment] = useState(false);
+  // The eligibility checklist of the selected farmers, over the package choice.
+  const [checking, setChecking] = useState(false);
+  const segment = segments?.find((s) => s.name === segmentId);
+  const hasCriteria = criteriaOf(segment?.eligibility_criteria).length > 0;
   const role = useAuthStore((s) => s.role);
   const isDA = role === "DA";
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
@@ -121,12 +125,15 @@ export function FarmersTable() {
     };
   }, [isAddOpen, segments]);
 
-  const addToBeneficiaries = async () => {
-    if (!segmentId) return;
+  const addToBeneficiaries = async (farmers: Farmer[]) => {
+    if (!segment) return;
     setAddingToSegment(true);
-    const result = await addFarmersToSegment(selectedFarmers, segmentId);
+    const result = await addFarmersToSegment(farmers, segment);
     setAddingToSegment(false);
-    const { tone, text } = describeAddResult(result, segmentTitle(segments ?? [], segmentId));
+    setChecking(false);
+    // Read again on the next open: a package's criteria may have changed meanwhile.
+    setSegments(null);
+    const { tone, text } = describeAddResult(result, segment.title || segment.name);
     setNoticeTone(tone);
     setNotice(
       <>
@@ -374,19 +381,19 @@ export function FarmersTable() {
 
         <Modal
           isOpen={isAddOpen}
-          onClose={() => !addingToSegment && setIsAddOpen(false)}
+          onClose={() => !checking && setIsAddOpen(false)}
           title="Add to Model Farmers"
           subtitle={`${selectedFarmers.length} farmer${selectedFarmers.length === 1 ? "" : "s"} selected`}
           footer={
             <>
-              <Button variant="outline" onClick={() => setIsAddOpen(false)} disabled={addingToSegment}>Cancel</Button>
-              <Button variant="brand" onClick={() => void addToBeneficiaries()} disabled={!segmentId || addingToSegment}>{addingToSegment ? "Adding…" : "Add"}</Button>
+              <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
+              <Button variant="brand" onClick={() => setChecking(true)} disabled={!hasCriteria || selectedFarmers.length === 0}>Check eligibility</Button>
             </>
           }
         >
           <div className="flex flex-col gap-4">
             {segmentsError && <Banner tone="error" title="Packages could not be loaded">{segmentsError}</Banner>}
-            <FormField label="Package" htmlFor="bulk-segment" required hint="The farmer's kebele, woreda, zone and region are taken from their Farmer Registry record.">
+            <FormField label="Package" htmlFor="bulk-segment" required hint={segment && !hasCriteria ? NO_CRITERIA_TEXT : "The farmer's kebele, woreda, zone and region are taken from their Farmer Registry record."} hintTone={segment && !hasCriteria ? "error" : "muted"}>
               <Select id="bulk-segment" value={segmentId} onChange={(e) => setSegmentId(e.target.value)} disabled={!segments}>
                 {!segments && <option value="">{segmentsError ? "No packages" : "Loading packages…"}</option>}
                 {(segments ?? []).map((s) => <option key={s.name} value={s.name}>{s.title || s.name}</option>)}
@@ -406,6 +413,9 @@ export function FarmersTable() {
             </div>
           </div>
         </Modal>
+        {checking && segment && (
+          <EligibilityChecklist farmers={selectedFarmers} segment={segment} saving={addingToSegment} onClose={() => setChecking(false)} onDone={(farmers) => void addToBeneficiaries(farmers)} />
+        )}
       </Card>
     </div>
   );

@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api";
 import {
   addFarmersToSegment,
   createBeneficiarySegment,
+  criteriaOf,
   describeAddResult,
   describeSegmentError,
   listBeneficiarySegments,
@@ -25,6 +26,9 @@ class MemoryStorage implements Storage {
   removeItem(k: string) { this.map.delete(k); }
   setItem(k: string, v: string) { this.map.set(k, String(v)); }
 }
+
+const CRITERIA = "Attended the training\nFollows the practice";
+const PACKAGE = { name: "BS-00001", eligibility_criteria: CRITERIA };
 
 const fetchMock = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -96,7 +100,7 @@ describe("resolveFarmerArea", () => {
 });
 
 describe("addFarmersToSegment", () => {
-  it("posts the farmers of one area together, each with their name, and sorts out added / already in / failed", async () => {
+  it("posts the farmers of one area together, each with their name and confirmed criteria, and sorts out added / already in / failed", async () => {
     const posted: Record<string, unknown>[] = [];
     route((body) => {
       posted.push(body);
@@ -112,13 +116,13 @@ describe("addFarmersToSegment", () => {
         // No name in the registry (the list shows the id instead): the backend refuses a blank name, so it is not sent.
         { ...farmer(), id: "uuid-5", regId: "FR-105", name: "FR-105" },
       ],
-      "BS-00001",
+      PACKAGE,
     );
 
     expect(r.failed.map((f) => f.farmer.name)).toEqual(["Chala", "Dawit", "FR-105"]);
     expect(r.failed[2].reason).toContain("no name");
     expect(posted).toEqual([
-      { farmers: [{ farmer_id: "FR-101", farmer_name: "Aster" }, { farmer_id: "FR-102", farmer_name: "Bekele" }], beneficiary_segment: "BS-00001", region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: "ET04010101" },
+      { farmers: [{ farmer_id: "FR-101", farmer_name: "Aster", confirmed_criteria: CRITERIA }, { farmer_id: "FR-102", farmer_name: "Bekele", confirmed_criteria: CRITERIA }], beneficiary_segment: "BS-00001", region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: "ET04010101" },
     ]);
     expect(r.added.map((a) => a.name)).toEqual(["FB-9"]);
     expect(r.skipped.map((f) => f.name)).toEqual(["Bekele"]);
@@ -133,14 +137,14 @@ describe("addFarmersToSegment", () => {
       return json({ data: { created: [{ name: "FB-9", farmer_id: "FR-101" }], skipped: [] } }, 201);
     });
     const area = { region: "ET01", zone: "ET0101", woreda: "ET010108", kebele: "ET01010805" };
-    await addFarmersToSegment([farmer(), { ...farmer(), id: "uuid-3", regId: "FR-103", name: "Chala", kebele: "Nowhere" }], "BS-00001", area);
-    expect(posted).toEqual([{ farmers: [{ farmer_id: "FR-101", farmer_name: "Aster" }, { farmer_id: "FR-103", farmer_name: "Chala" }], beneficiary_segment: "BS-00001", ...area }]);
+    await addFarmersToSegment([farmer(), { ...farmer(), id: "uuid-3", regId: "FR-103", name: "Chala", kebele: "Nowhere" }], PACKAGE, area);
+    expect(posted).toEqual([{ farmers: [{ farmer_id: "FR-101", farmer_name: "Aster", confirmed_criteria: CRITERIA }, { farmer_id: "FR-103", farmer_name: "Chala", confirmed_criteria: CRITERIA }], beneficiary_segment: "BS-00001", ...area }]);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("get_master_data"))).toBe(false);
   });
 
   it("keeps the backend's reason when a POST is refused", async () => {
     route(() => json({ message: "Not permitted for this kebele." }, 403));
-    const r = await addFarmersToSegment([farmer()], "BS-00001");
+    const r = await addFarmersToSegment([farmer()], PACKAGE);
     expect(r.failed[0].reason).toContain("Not permitted");
     expect(describeAddResult(r, "Package 1").tone).toBe("error");
   });
@@ -162,17 +166,17 @@ describe("packages (admin)", () => {
 
   it("creates a package with trimmed text and leaves empty descriptions out", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00003", title: "Teff package", short_desc: null, long_desc: null, is_active: 1 } }, 201));
-    await expect(createBeneficiarySegment({ title: "  Teff package ", is_active: true, short_desc: "  ", long_desc: "" })).resolves.toMatchObject({ name: "BS-00003" });
+    await expect(createBeneficiarySegment({ title: "  Teff package ", eligibility_criteria: ` ${CRITERIA}\n`, is_active: true, short_desc: "  ", long_desc: "" })).resolves.toMatchObject({ name: "BS-00003" });
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("/v1/da-services/beneficiary-segments");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({ title: "Teff package", is_active: true });
+    expect(JSON.parse(String(init?.body))).toEqual({ title: "Teff package", eligibility_criteria: CRITERIA, is_active: true });
   });
 
   it("sends both descriptions when they are filled", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00004", title: "T", short_desc: "s", long_desc: "l" } }, 201));
-    await createBeneficiarySegment({ title: "T", is_active: false, short_desc: " s ", long_desc: " l " });
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ title: "T", is_active: false, short_desc: "s", long_desc: "l" });
+    await createBeneficiarySegment({ title: "T", eligibility_criteria: CRITERIA, is_active: false, short_desc: " s ", long_desc: " l " });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ title: "T", eligibility_criteria: CRITERIA, is_active: false, short_desc: "s", long_desc: "l" });
   });
 
   it("switches a package off by its id", async () => {
@@ -186,17 +190,23 @@ describe("packages (admin)", () => {
 
   it("updates the title and descriptions, sending an emptied description as empty text", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00001", title: "New title", short_desc: null, long_desc: "long" } }));
-    await expect(updateBeneficiarySegment("BS-00001", { title: " New title ", short_desc: "  ", long_desc: " long " })).resolves.toMatchObject({ title: "New title" });
+    await expect(updateBeneficiarySegment("BS-00001", { title: " New title ", eligibility_criteria: CRITERIA, short_desc: "  ", long_desc: " long " })).resolves.toMatchObject({ title: "New title" });
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("/v1/da-services/beneficiary-segments/BS-00001");
     expect(init?.method).toBe("PATCH");
-    expect(JSON.parse(String(init?.body))).toEqual({ title: "New title", short_desc: "", long_desc: "long" });
+    expect(JSON.parse(String(init?.body))).toEqual({ title: "New title", eligibility_criteria: CRITERIA, short_desc: "", long_desc: "long" });
   });
 
-  it("checks the title and the 140-character limits", () => {
-    expect(validateSegment({ title: "  ", short_desc: "" })).toEqual({ title: "Title is required." });
-    expect(validateSegment({ title: "x".repeat(141), short_desc: "y".repeat(141) })).toEqual({ title: "Title can be at most 140 characters.", short_desc: "Short description can be at most 140 characters." });
-    expect(validateSegment({ title: "Teff package", short_desc: "ok" })).toEqual({});
+  it("checks the title, the 140-character limits and that there is a criterion", () => {
+    expect(validateSegment({ title: "  ", short_desc: "", eligibility_criteria: CRITERIA })).toEqual({ title: "Title is required." });
+    expect(validateSegment({ title: "x".repeat(141), short_desc: "y".repeat(141), eligibility_criteria: CRITERIA })).toEqual({ title: "Title can be at most 140 characters.", short_desc: "Short description can be at most 140 characters." });
+    expect(validateSegment({ title: "Teff package", short_desc: "ok", eligibility_criteria: CRITERIA })).toEqual({});
+    expect(validateSegment({ title: "Teff package", short_desc: "", eligibility_criteria: " \n " })).toEqual({ eligibility_criteria: "Add at least one criterion." });
+  });
+
+  it("reads one criterion per line, without blank lines", () => {
+    expect(criteriaOf(" Attended the training \n\nFollows the practice\n")).toEqual(["Attended the training", "Follows the practice"]);
+    expect(criteriaOf(null)).toEqual([]);
   });
 
   it("says so when the backend has no package route yet, and keeps the backend's reason otherwise", () => {

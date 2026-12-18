@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import {
   SEGMENT_TEXT_MAX,
   createBeneficiarySegment,
+  criteriaOf,
   describeSegmentError,
   listBeneficiarySegments,
   segmentIsActive,
@@ -28,10 +29,10 @@ import {
 import { useAuthStore } from "@/store/useAuthStore";
 
 type Notice = { tone: "success" | "error"; text: string };
-type FormValues = { title: string; is_active: boolean; short_desc: string; long_desc: string };
+type FormValues = { title: string; is_active: boolean; short_desc: string; long_desc: string; eligibility_criteria: string };
 
 // A new package starts active; it is switched off later from the list below.
-const EMPTY_FORM: FormValues = { title: "", is_active: true, short_desc: "", long_desc: "" };
+const EMPTY_FORM: FormValues = { title: "", is_active: true, short_desc: "", long_desc: "", eligibility_criteria: "" };
 
 // Admin screen for the Model Farmer packages (the Beneficiary Segment DocType): the form on top (it creates a package,
 // or edits the one picked with Edit), every package below it with its on / off switch. Only active packages show on
@@ -78,7 +79,7 @@ export function PackagesWorkspace() {
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
-    if (key === "title" || key === "short_desc") setErrors((e) => ({ ...e, [key]: undefined }));
+    if (key in errors) setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
   const clear = () => {
@@ -90,7 +91,7 @@ export function PackagesWorkspace() {
   // Edit puts the package into the form above (no popup) and brings the form into view.
   const startEdit = (pkg: ApiSegment) => {
     setEditing(pkg.name);
-    setForm({ title: pkg.title ?? "", is_active: segmentIsActive(pkg), short_desc: pkg.short_desc ?? "", long_desc: pkg.long_desc ?? "" });
+    setForm({ title: pkg.title ?? "", is_active: segmentIsActive(pkg), short_desc: pkg.short_desc ?? "", long_desc: pkg.long_desc ?? "", eligibility_criteria: pkg.eligibility_criteria ?? "" });
     setErrors({});
     setNotice(null);
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -108,7 +109,7 @@ export function PackagesWorkspace() {
     try {
       if (editing) {
         const saved = await updateBeneficiarySegment(editing, form);
-        const changed = { title: form.title.trim(), short_desc: form.short_desc.trim() || null, long_desc: form.long_desc.trim() || null };
+        const changed = { title: form.title.trim(), short_desc: form.short_desc.trim() || null, long_desc: form.long_desc.trim() || null, eligibility_criteria: form.eligibility_criteria.trim() };
         // The server's row when it sends one; the typed values otherwise. Count and on / off state stay as they were.
         setPackages((list) => (list ?? []).map((p) => (p.name === editing ? { ...p, ...changed, ...(saved ?? {}), is_active: saved?.is_active ?? p.is_active, farmer_beneficiary_count: saved?.farmer_beneficiary_count ?? p.farmer_beneficiary_count } : p)));
         setNotice({ tone: "success", text: `${changed.title} (${editing}) updated.` });
@@ -155,7 +156,12 @@ export function PackagesWorkspace() {
   const columns: Column<ApiSegment>[] = [
     { key: "sno", header: "S.No.", cell: (_p, i) => <span className="tabular-nums text-ink-soft">{i + 1}</span>, className: "w-16" },
     { key: "id", header: "Package ID", cell: (p) => <span className="whitespace-nowrap font-mono text-[12.5px] text-ink-soft">{p.name}</span> },
-    { key: "title", header: "Title", cell: (p) => <span className="font-semibold text-ink">{p.title || p.name}</span> },
+    { key: "title", header: "Title", cell: (p) => (
+      <span className="font-semibold text-ink">
+        {p.title || p.name}
+        {criteriaOf(p.eligibility_criteria).length === 0 && <span className="block text-[12px] font-normal text-danger">No eligibility criteria: farmers cannot be added</span>}
+      </span>
+    ) },
     { key: "short", header: "Short description", cell: (p) => <span className="text-ink-soft">{p.short_desc || "—"}</span> },
     { key: "farmers", header: "Farmers", align: "right", cell: (p) => <span className="tabular-nums">{p.farmer_beneficiary_count ?? "—"}</span> },
     {
@@ -210,6 +216,9 @@ export function PackagesWorkspace() {
           </div>
           <FormField label="Long description" htmlFor="package-long">
             <Textarea id="package-long" rows={4} value={form.long_desc} disabled={saving} onChange={(e) => set("long_desc", e.target.value)} />
+          </FormField>
+          <FormField label="Eligibility criteria" htmlFor="package-criteria" required hint={errors.eligibility_criteria ?? "One criterion per line. Each one is confirmed for a farmer before the farmer is added to this package."} hintTone={errors.eligibility_criteria ? "error" : "muted"}>
+            <Textarea id="package-criteria" rows={4} value={form.eligibility_criteria} disabled={saving} placeholder={"Attended the training\nFollows the practice on their own field"} aria-invalid={Boolean(errors.eligibility_criteria)} onChange={(e) => set("eligibility_criteria", e.target.value)} />
           </FormField>
           <div className="flex flex-wrap items-center gap-2.5">
             <Button type="submit" variant="brand" className="gap-2 px-5" disabled={saving}>
