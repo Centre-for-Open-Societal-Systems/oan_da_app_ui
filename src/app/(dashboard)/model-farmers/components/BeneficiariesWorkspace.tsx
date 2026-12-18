@@ -34,6 +34,7 @@ import {
   listBeneficiarySegments,
   listFarmerBeneficiaries,
   NO_CRITERIA_TEXT,
+  hasEligibility,
   segmentLook,
   segmentTitle,
   type ApiFarmerBeneficiary,
@@ -750,7 +751,7 @@ export function BeneficiariesWorkspace() {
             <Button
               variant="brand"
               onClick={() => setChecking(true)}
-              disabled={addFarmers.size === 0 || criteriaOf(activePackageObj?.eligibility_criteria).length === 0 || (!addKebele && !isAdmin)}
+              disabled={addFarmers.size === 0 || !hasEligibility(activePackageObj) || (!addKebele && !isAdmin)}
               className="shadow-sm"
             >
               Check eligibility{addFarmers.size > 0 ? ` (${addFarmers.size})` : ""}
@@ -1040,7 +1041,7 @@ export function BeneficiariesWorkspace() {
                     <p className="mt-0.5 text-muted leading-relaxed">
                       {activePackageObj.short_desc || "No package description provided."}
                     </p>
-                    {criteriaOf(activePackageObj.eligibility_criteria).length === 0 && <p className="mt-1 font-medium text-danger">{NO_CRITERIA_TEXT}</p>}
+                    {!hasEligibility(activePackageObj) && <p className="mt-1 font-medium text-danger">{NO_CRITERIA_TEXT}</p>}
                   </div>
                 </div>
               )}
@@ -1053,7 +1054,7 @@ export function BeneficiariesWorkspace() {
         <EligibilityChecklist farmers={selectedFarmersList} segment={activePackageObj} saving={adding} onClose={() => setChecking(false)} onDone={(farmers) => void add(farmers)} />
       )}
       {criteriaFor && (
-        <CriteriaDialog title="Eligibility criteria" subtitle={criteriaFor.title || criteriaFor.name} criteria={criteriaOf(criteriaFor.eligibility_criteria)} emptyText={NO_CRITERIA_TEXT} onClose={() => setCriteriaFor(null)} />
+        <CriteriaDialog title="Eligibility criteria" subtitle={criteriaFor.title || criteriaFor.name} criteria={criteriaOf(criteriaFor.eligibility_criteria)} emptyText={NO_CRITERIA_TEXT} segment={criteriaFor} onClose={() => setCriteriaFor(null)} />
       )}
       {recordFor && (
         <CriteriaDialog

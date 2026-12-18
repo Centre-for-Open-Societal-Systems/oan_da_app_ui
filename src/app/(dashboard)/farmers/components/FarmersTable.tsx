@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { FormField } from "@/components/ui/FormField";
 import { Select } from "@/components/ui/Select";
-import { addFarmersToSegment, criteriaOf, describeAddResult, EligibilityChecklist, listBeneficiarySegments, NO_CRITERIA_TEXT, type ApiSegment } from "@/features/beneficiaries";
+import { addFarmersToSegment, describeAddResult, EligibilityChecklist, hasEligibility, listBeneficiarySegments, NO_CRITERIA_TEXT, type ApiSegment } from "@/features/beneficiaries";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -78,7 +78,7 @@ export function FarmersTable() {
   // The eligibility checklist of the selected farmers, over the package choice.
   const [checking, setChecking] = useState(false);
   const segment = segments?.find((s) => s.name === segmentId);
-  const hasCriteria = criteriaOf(segment?.eligibility_criteria).length > 0;
+  const hasCriteria = hasEligibility(segment);
   const role = useAuthStore((s) => s.role);
   const isDA = role === "DA";
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.

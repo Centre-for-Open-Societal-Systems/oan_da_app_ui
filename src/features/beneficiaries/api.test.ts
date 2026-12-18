@@ -4,10 +4,13 @@ import type { Farmer } from "@/features/farmers";
 import { ApiError } from "@/lib/api";
 import {
   addFarmersToSegment,
+  confirmationOf,
   createBeneficiarySegment,
   criteriaOf,
   describeAddResult,
   describeSegmentError,
+  fetchCriteriaDocument,
+  hasEligibility,
   listBeneficiarySegments,
   listFarmerBeneficiaries,
   resolveFarmerArea,
@@ -195,6 +198,32 @@ describe("packages (admin)", () => {
     expect(String(url)).toBe("/v1/da-services/beneficiary-segments/BS-00001");
     expect(init?.method).toBe("PATCH");
     expect(JSON.parse(String(init?.body))).toEqual({ title: "New title", eligibility_criteria: CRITERIA, short_desc: "", long_desc: "long" });
+  });
+
+  it("sends a criteria document as multipart in place of written criteria, asks to remove one, and reads its link by the package id", async () => {
+    const file = new File(["%PDF-"], "guideline.pdf", { type: "application/pdf" });
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00005", title: "T", criteria_document_name: "guideline.pdf" } }, 201));
+    await expect(createBeneficiarySegment({ title: " T ", eligibility_criteria: CRITERIA, is_active: true, document: file })).resolves.toMatchObject({ criteria_document_name: "guideline.pdf" });
+    const form = fetchMock.mock.calls[0][1]?.body as FormData;
+    expect(Object.fromEntries([...form.entries()].filter(([key]) => key !== "file"))).toEqual({ title: "T", is_active: "true" });
+    expect((form.get("file") as File).name).toBe("guideline.pdf");
+
+    fetchMock.mockResolvedValueOnce(json({ data: { name: "BS-00005", title: "T", criteria_document_name: null } }));
+    await updateBeneficiarySegment("BS-00005", { title: "T", eligibility_criteria: CRITERIA, removeDocument: true });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ remove_document: true });
+
+    fetchMock.mockResolvedValueOnce(json({ data: { document_id: "BS-00005", url: "https://files/guideline" } }));
+    await expect(fetchCriteriaDocument("BS-00005")).resolves.toBe("https://files/guideline");
+    expect(String(fetchMock.mock.calls[2][0])).toBe("/v1/da-services/documents/BS-00005?registry=da-services");
+  });
+
+  it("takes written criteria or a document as a package's criteria, and confirms a farmer against whichever it has", () => {
+    expect(validateSegment({ title: "T", short_desc: "", eligibility_criteria: "", document: false })).toEqual({ document: "Add the criteria document." });
+    expect(validateSegment({ title: "T", short_desc: "", eligibility_criteria: "", document: true })).toEqual({});
+    const written = { eligibility_criteria: CRITERIA, criteria_document_name: null };
+    const byDocument = { eligibility_criteria: null, criteria_document_name: "guideline.pdf" };
+    expect([written, byDocument, { eligibility_criteria: " ", criteria_document_name: null }].map(hasEligibility)).toEqual([true, true, false]);
+    expect([confirmationOf(written), confirmationOf(byDocument)]).toEqual([CRITERIA, "Document: guideline.pdf"]);
   });
 
   it("checks the title, the 140-character limits and that there is a criterion", () => {

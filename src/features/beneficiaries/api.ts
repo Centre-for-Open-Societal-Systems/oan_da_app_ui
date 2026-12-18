@@ -13,8 +13,10 @@ export interface ApiSegment {
   title: string;
   short_desc: string | null;
   long_desc: string | null;
-  /** One criterion per line (criteriaOf). Empty on a package saved before the field existed: it takes no farmers yet. */
+  /** One criterion per line (criteriaOf). Empty when the criteria are a document, and on a package saved before the field existed. */
   eligibility_criteria?: string | null;
+  /** File name of the document that holds the criteria in place of written ones (fetchCriteriaDocument opens it). */
+  criteria_document_name?: string | null;
   /** Frappe check field (1 / 0). Not sent by the active-only list, where every row is active. */
   is_active?: number | boolean | null;
   /** With get_count: Farmer Beneficiaries in it that the caller may read; null when they may not read any. */
@@ -66,6 +68,17 @@ export async function listBeneficiarySegments({ includeInactive, ...p }: { searc
 /** The criteria in an `eligibility_criteria` / `confirmed_criteria` text, one per line. */
 export const criteriaOf = (text: string | null | undefined): string[] => (text ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 
+/** Whether a package has its criteria, written or as a document. Without them it takes no farmers. */
+export const hasEligibility = (s: Pick<ApiSegment, "eligibility_criteria" | "criteria_document_name"> | null | undefined): boolean =>
+  criteriaOf(s?.eligibility_criteria).length > 0 || Boolean(s?.criteria_document_name);
+
+/**
+ * What is sent as a farmer's `confirmed_criteria` once the user has confirmed: the package's written criteria, or
+ * "Document: <file name>" for a package whose criteria are a document. The backend refuses anything else.
+ */
+export const confirmationOf = (s: Pick<ApiSegment, "eligibility_criteria" | "criteria_document_name">): string =>
+  criteriaOf(s.eligibility_criteria).length > 0 ? (s.eligibility_criteria ?? "") : s.criteria_document_name ? `Document: ${s.criteria_document_name}` : "";
+
 /** Shown where farmers cannot be added to a package because it has no criteria; the backend refuses them too. */
 export const NO_CRITERIA_TEXT = "This package has no eligibility criteria yet. An administrator must add them before farmers can be added.";
 
@@ -78,40 +91,77 @@ export const SEGMENT_TEXT_MAX = 140;
 /** POST body for a new package: the fields of the Beneficiary Segment DocType. Its id ("BS-00001") is set by the backend. */
 export interface SegmentRequest {
   title: string;
-  eligibility_criteria: string;
+  /** Left out when the criteria are a document. */
+  eligibility_criteria?: string;
   is_active: boolean;
   short_desc?: string;
   long_desc?: string;
 }
 
-/** What is wrong with a package form, by field; empty when it can be sent. */
-export function validateSegment(values: { title: string; short_desc: string; eligibility_criteria: string }): Partial<Record<"title" | "short_desc" | "eligibility_criteria", string>> {
+/**
+ * What is wrong with a package form, by field; empty when it can be sent. The criteria are written, or a document:
+ * `document` says whether the form has one (a picked file, or the package's current one) and is left out for a form
+ * with written criteria.
+ */
+export function validateSegment(values: { title: string; short_desc: string; eligibility_criteria: string; document?: boolean }): Partial<Record<"title" | "short_desc" | "eligibility_criteria" | "document", string>> {
   const errors: ReturnType<typeof validateSegment> = {};
   const title = values.title.trim();
   if (!title) errors.title = "Title is required.";
   else if (title.length > SEGMENT_TEXT_MAX) errors.title = `Title can be at most ${SEGMENT_TEXT_MAX} characters.`;
   if (values.short_desc.trim().length > SEGMENT_TEXT_MAX) errors.short_desc = `Short description can be at most ${SEGMENT_TEXT_MAX} characters.`;
-  if (criteriaOf(values.eligibility_criteria).length === 0) errors.eligibility_criteria = "Add at least one criterion.";
+  if (values.document === undefined) {
+    if (criteriaOf(values.eligibility_criteria).length === 0) errors.eligibility_criteria = "Add at least one criterion.";
+  } else if (!values.document) errors.document = "Add the criteria document.";
   return errors;
 }
 
-/** POST /beneficiary-segments: creates a package (Admin only). Empty descriptions are left out. */
-export async function createBeneficiarySegment(values: { title: string; eligibility_criteria: string; is_active: boolean; short_desc?: string; long_desc?: string }): Promise<ApiSegment> {
+/** The criteria document takes one PDF, JPG or PNG (the types FileDropInput accepts). */
+export const CRITERIA_DOCUMENT_HINT = "One PDF, JPG or PNG up to 5 MB. Farmers are added after the user has opened it and confirmed.";
+
+/** The fields as JSON; with a criteria document, as multipart form fields with the document as `file`. */
+function segmentBody<T extends Record<string, string | boolean>>(fields: T, document?: File | null): T | FormData {
+  if (!document) return fields;
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
+  form.append("file", document);
+  return form;
+}
+
+/**
+ * POST /beneficiary-segments: creates a package (Admin only). Its criteria are the written ones, or the picked
+ * `document` (then no written criteria are sent). Empty descriptions are left out.
+ */
+export async function createBeneficiarySegment(values: { title: string; eligibility_criteria: string; is_active: boolean; short_desc?: string; long_desc?: string; document?: File | null }): Promise<ApiSegment> {
   const short = values.short_desc?.trim();
   const long = values.long_desc?.trim();
-  const body: SegmentRequest = { title: values.title.trim(), eligibility_criteria: values.eligibility_criteria.trim(), is_active: values.is_active, ...(short ? { short_desc: short } : {}), ...(long ? { long_desc: long } : {}) };
-  const res = await authRequest<{ data: ApiSegment }>("/da-services/beneficiary-segments", { method: "POST", body });
+  const criteria = values.document ? "" : values.eligibility_criteria.trim();
+  const fields: SegmentRequest = { title: values.title.trim(), ...(criteria ? { eligibility_criteria: criteria } : {}), is_active: values.is_active, ...(short ? { short_desc: short } : {}), ...(long ? { long_desc: long } : {}) };
+  const res = await authRequest<{ data: ApiSegment }>("/da-services/beneficiary-segments", { method: "POST", body: segmentBody({ ...fields }, values.document) });
   return res.data;
 }
 
 /**
  * PATCH /beneficiary-segments/{id}: changes a package's title, descriptions and criteria (Admin only). An emptied description
- * is sent as "", so it is cleared on the backend too. The on / off state is not touched.
+ * is sent as "", so it is cleared on the backend too. The on / off state is not touched. A picked `document` replaces
+ * the criteria document, `removeDocument` takes it off, and with neither it stays as it is. A package has written
+ * criteria or a document: send the criteria as "" with a document, and `removeDocument` with written criteria.
  */
-export async function updateBeneficiarySegment(id: string, values: { title: string; eligibility_criteria: string; short_desc?: string; long_desc?: string }): Promise<ApiSegment | undefined> {
-  const body = { title: values.title.trim(), eligibility_criteria: values.eligibility_criteria.trim(), short_desc: values.short_desc?.trim() ?? "", long_desc: values.long_desc?.trim() ?? "" };
+export async function updateBeneficiarySegment(
+  id: string,
+  values: { title: string; eligibility_criteria: string; short_desc?: string; long_desc?: string; document?: File | null; removeDocument?: boolean },
+): Promise<ApiSegment | undefined> {
+  const fields = { title: values.title.trim(), eligibility_criteria: values.eligibility_criteria.trim(), short_desc: values.short_desc?.trim() ?? "", long_desc: values.long_desc?.trim() ?? "" };
+  const body = segmentBody(values.removeDocument && !values.document ? { ...fields, remove_document: true } : fields, values.document);
   const res = await authRequest<{ data?: ApiSegment }>(`/da-services/beneficiary-segments/${encodeURIComponent(id)}`, { method: "PATCH", body });
   return res.data;
+}
+
+/**
+ * GET /documents/{segment id}?registry=da-services: a short-lived link to a package's criteria document. Whoever may
+ * read the package may open it.
+ */
+export async function fetchCriteriaDocument(segmentId: string): Promise<string> {
+  return (await authRequest<{ data: { url: string } }>(`/da-services/documents/${encodeURIComponent(segmentId)}?registry=da-services`)).data.url;
 }
 
 /** PATCH /beneficiary-segments/{id}: switches a package on or off (Admin only). */
@@ -211,7 +261,7 @@ const reasonOf = (err: unknown) => (err instanceof Error && err.message ? err.me
  * farmer's area is looked up. A farmer without a Farmer ID or a name is not sent: the backend asks for both. Call it with
  * farmers whose eligibility was confirmed (EligibilityChecklist): each is sent with the criteria the package showed.
  */
-export async function addFarmersToSegment(farmers: Farmer[], segment: Pick<ApiSegment, "name" | "eligibility_criteria">, area?: FarmerArea): Promise<AddResult> {
+export async function addFarmersToSegment(farmers: Farmer[], segment: Pick<ApiSegment, "name" | "eligibility_criteria" | "criteria_document_name">, area?: FarmerArea): Promise<AddResult> {
   const result: AddResult = { added: [], skipped: [], failed: [] };
   const groups = new Map<string, { area: FarmerArea; farmers: Farmer[] }>();
   for (const farmer of farmers) {
@@ -242,7 +292,7 @@ export async function addFarmersToSegment(farmers: Farmer[], segment: Pick<ApiSe
     for (let i = 0; i < inArea.length; i += MAX_BULK) {
       const batch = inArea.slice(i, i + MAX_BULK);
       try {
-        const res = await createFarmerBeneficiaries({ farmers: batch.map((f) => ({ farmer_id: f.regId!, farmer_name: sentName(f), confirmed_criteria: segment.eligibility_criteria ?? "" })), beneficiary_segment: segment.name, ...area });
+        const res = await createFarmerBeneficiaries({ farmers: batch.map((f) => ({ farmer_id: f.regId!, farmer_name: sentName(f), confirmed_criteria: confirmationOf(segment) })), beneficiary_segment: segment.name, ...area });
         const skipped = new Set(res.skipped);
         result.added.push(...res.created);
         result.skipped.push(...batch.filter((f) => skipped.has(f.regId!)));
