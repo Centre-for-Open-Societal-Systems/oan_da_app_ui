@@ -22,12 +22,10 @@ export function PlanVisitSuccess({ result, visitType, isSchedule, questionCount 
         </svg>
       </span>
       <h3 className="mt-4 text-[17px] font-semibold text-ink">
-        {result.kind === "draft" ? "Draft saved" : `${many ? `${result.count} visits` : "Visit"} ${isSchedule ? "scheduled" : "planned"}`}
+        {`${many ? `${result.count} visits` : "Visit"} ${isSchedule ? "scheduled" : "planned"}`}
       </h3>
       <p className="mt-2 max-w-[420px] text-[14px] leading-relaxed text-ink-soft">
-        {result.kind === "draft"
-          ? `${visits}${result.farmer ? ` with ${result.farmer}` : ""} for ${result.when}${questions} ${many ? "are" : "is"} saved as a draft on this device. Open Plan visit again to finish it.`
-          : `${visits}${result.farmer ? ` with ${result.farmer}` : ""} on ${result.when}${questions}${result.visitId ? ` ${many ? "are" : "is"} saved as ${result.visitId}` : ""}.${notifySms ? ` ${many ? "Each farmer is" : "The farmer is"} notified by SMS.` : ""}`}
+        {`${visits}${result.farmer ? ` with ${result.farmer}` : ""} on ${result.when}${questions}${result.visitId ? ` ${many ? "are" : "is"} saved as ${result.visitId}` : ""}.${notifySms ? ` ${many ? "Each farmer is" : "The farmer is"} notified by SMS.` : ""}`}
       </p>
     </div>
   );

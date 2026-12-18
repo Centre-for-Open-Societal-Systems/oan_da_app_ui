@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { applyLocked, EMPTY_PLAN_AREA, farmerMobile, farmersWithoutMobile, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer } from "./planVisit";
+import { applyLocked, EMPTY_PLAN_AREA, farmerMobile, farmersWithoutMobile, fromVisitEdit, isPastTimeToday, joinNames, matchFarmers, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer, toVisitEdit } from "./planVisit";
 import { visitAreaScope } from "./planVisitArea";
 import { addAreaRows, resetAreaNames } from "@/features/masterData";
 
@@ -72,6 +72,59 @@ describe("farmerMobile", () => {
     const farmers = [withPhone("a", "+251911234567"), withPhone("b", ""), withPhone("c")];
     expect(farmersWithoutMobile(farmers, true).map((f) => f.id)).toEqual(["b", "c"]);
     expect(farmersWithoutMobile(farmers, false)).toEqual([]);
+  });
+});
+
+describe("matchFarmers", () => {
+  const f = (id: string, name: string, phone: string, kebele: string) => ({ id, name, phone, kebele }) as Farmer;
+  const farmers = [f("a", "Abebe Kebede", "+251911234567", "Gedo"), f("b", "Chaltu Dinkesa", "+251922334455", "Lume"), f("c", "No Phone", "", "Gedo")];
+  const ids = (term: string) => matchFarmers(term, farmers).map((x) => x.id);
+
+  it("finds a farmer by phone number however it is typed", () => {
+    expect(ids("0911234567")).toEqual(["a"]);
+    expect(ids("911234567")).toEqual(["a"]);
+    expect(ids("+251911234567")).toEqual(["a"]);
+    expect(ids("+251 91 123 4567")).toEqual(["a"]);
+    expect(ids("0922")).toEqual(["b"]);
+  });
+
+  it("still finds by name and kebele, and lists everyone for an empty term", () => {
+    expect(ids("chaltu")).toEqual(["b"]);
+    expect(ids("gedo")).toEqual(["a", "c"]);
+    expect(ids("")).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("a failed visit's edit", () => {
+  const sent = { farmer_id: "FR-1", farmer_name: "Abebe", date: "2026-11-20", time: "10:00", visit_type: "Advisory", purpose: " Advice ", duration_min: 45, priority: "High" as const, priority_reason: "Overdue", plot_ref: "plot-1", location: { lat: 9.01, lng: 38.75 }, notify_farmer_sms: true, farmer_mobile: "+251911234567", advisory_qa: [{ question: "When to sow?", answer: "June" }], client_op_id: "op-1" };
+  const now = new Date("2026-11-01T08:00:00");
+
+  it("opens what was sent and sends it back unchanged", () => {
+    const edit = toVisitEdit(sent);
+    expect(edit.location).toEqual({ plotRef: "plot-1", lat: "9.01", lng: "38.75" });
+    expect(edit.advisoryQa).toEqual([{ id: 1, question: "When to sow?", answer: "June" }]);
+    expect(fromVisitEdit(edit, now).request).toEqual({ ...sent, purpose: "Advice" });
+  });
+
+  it("writes the edited plot, priority reason and questions back", () => {
+    const edit = toVisitEdit(sent);
+    const out = fromVisitEdit({ request: { ...edit.request, priority_reason: "  " }, location: { plotRef: "plot-2", lat: "", lng: "" }, advisoryQa: [{ id: 1, question: " New one? ", answer: "" }, { id: 2, question: " ", answer: "dropped" }] }, now).request!;
+    expect(out.plot_ref).toBe("plot-2");
+    expect(out).not.toHaveProperty("location");
+    expect(out).not.toHaveProperty("priority_reason");
+    expect(out.advisory_qa).toEqual([{ question: "New one?", answer: "" }]);
+  });
+
+  it("drops the questions when the visit is no longer Advisory", () => {
+    const edit = toVisitEdit(sent);
+    expect(fromVisitEdit({ ...edit, request: { ...edit.request, visit_type: "Crop Survey" } }, now).request).not.toHaveProperty("advisory_qa");
+  });
+
+  it("refuses an edit without a plot, with a bad location or with an SMS and no number", () => {
+    const edit = toVisitEdit(sent);
+    expect(fromVisitEdit({ ...edit, location: { plotRef: "", lat: "", lng: "" } }, now).error).toMatch(/Pick the plot/);
+    expect(fromVisitEdit({ ...edit, location: { plotRef: "plot-1", lat: "200", lng: "38" } }, now).error).toMatch(/Latitude/);
+    expect(fromVisitEdit({ ...edit, request: { ...sent, farmer_mobile: undefined } }, now).error).toMatch(/no phone number/);
   });
 });
 

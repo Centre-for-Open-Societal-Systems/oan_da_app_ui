@@ -114,9 +114,6 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
       <Button type="button" variant="outline" className="mr-auto" onClick={onClose}>
         Cancel
       </Button>
-      <Button type="button" variant="outline" onClick={() => v.finish("draft")} disabled={v.submitting}>
-        Save as draft
-      </Button>
       <Button type="submit" form={FORM_ID} variant="brand" className="gap-2" disabled={v.submitting}>
         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M5 13l4 4L19 7" />
@@ -190,7 +187,7 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
         className={cn("flex flex-col gap-4", (v.result || showBatch || visitBlocked) && "hidden")}
         onSubmit={(e) => {
           e.preventDefault();
-          v.finish("planned");
+          v.finish();
         }}
       >
         {v.error && <Banner tone="error" title="Visit not saved">{v.error}</Banner>}

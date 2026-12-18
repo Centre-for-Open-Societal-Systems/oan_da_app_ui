@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, findEveryFarmer, listFarmers, listFarmersByPhone, looksLikePhone, nameFarmerAreas, type ApiFarmer, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -37,7 +37,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { RowAction } from "@/components/ui/RowAction";
 import { Banner } from "@/components/ui/Banner";
 import { fileDate, type CsvColumn } from "@/lib/download";
-import { downloadTable, formatLabel } from "@/lib/export";
+import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
 import { useAreaFilter } from "@/features/geo";
 
@@ -80,15 +80,30 @@ export function FarmersTable() {
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
   // server, so they cover every page; the Status filter only narrows the page on screen.
   const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
   const { filterBy } = area;
+  // The farmers a phone number search found, kept for the other pages of the same search.
+  const phoneMatches = useRef<{ key: string; items: ApiFarmer[] } | null>(null);
   const list = useServerPagination<Farmer>({
     filterKey: area.filterKey,
     describeError: describeFarmerError,
-    load: ({ searchText, page, pageSize }) =>
-      listFarmers({ searchText, page, pageSize, filterBy }).then(async ({ items, total, totalPages }) => ({ rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages })),
+    load: async ({ searchText, page, pageSize }) => {
+      let { items, total, totalPages } = await listFarmers({ searchText, page, pageSize, filterBy });
+      // The registry's search does not look at phone numbers: a number it does not find is matched against the phone
+      // numbers of the farmers in scope, and paged here.
+      if (total === 0 && looksLikePhone(searchText)) {
+        const key = JSON.stringify([searchText, filterBy]);
+        if (phoneMatches.current?.key !== key) phoneMatches.current = { key, items: await listFarmersByPhone(searchText, filterBy) };
+        const all = phoneMatches.current.items;
+        total = all.length;
+        totalPages = Math.max(1, Math.ceil(total / pageSize));
+        items = all.slice((page - 1) * pageSize, page * pageSize);
+      }
+      return { rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages };
+    },
   });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
   const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
@@ -139,6 +154,24 @@ export function FarmersTable() {
   };
 
   const rows = applyFilters(source, filters);
+
+  // Every farmer matching the search and filters (every page of GET /farmers), not only the page on screen.
+  const exportAll = async (format: ExportFormat) => {
+    setExporting(true);
+    setNotice(null);
+    try {
+      const all = await nameFarmerAreas((await findEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
+      const exported = applyFilters(all, filters);
+      downloadTable(format, `farmers-report-${fileDate()}`, exported, EXPORT_COLUMNS, "Farmers report");
+      setNoticeTone("success");
+      setNotice(`Exported all ${exported.length} farmer${exported.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
+    } catch (err) {
+      setNoticeTone("error");
+      setNotice(`The farmers could not be exported: ${describeFarmerError(err)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
   const activeFilterCount = countActiveFilters(filters) + area.activeCount;
   const allSelected = rows.length > 0 && rows.every((f) => selected.has(f.id));
 
@@ -161,13 +194,10 @@ export function FarmersTable() {
       <FarmersPageHeader
         actions={
           <ExportButton
-            disabled={rows.length === 0}
+            label={exporting ? "Exporting…" : undefined}
+            disabled={exporting || rows.length === 0}
             className="flex-1 sm:flex-initial w-full sm:w-[225px] sm:h-10 sm:px-4 sm:text-[14px] text-[13px]"
-            onExport={(format) => {
-              downloadTable(format, `farmers-report-${fileDate()}`, rows, EXPORT_COLUMNS, "Farmers report");
-              setNoticeTone("success");
-              setNotice(`Exported ${rows.length} farmer${rows.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
-            }}
+            onExport={(format) => void exportAll(format)}
           />
         }
       />

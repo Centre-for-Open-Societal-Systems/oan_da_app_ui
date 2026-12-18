@@ -10,6 +10,11 @@ import {
   fetchFarmerDetails,
   fetchFarmerLandDetails,
   fetchFarmerVisits,
+  listEveryFarmer,
+  listFarmersByPhone,
+  findEveryFarmer,
+  looksLikePhone,
+  FARMER_PAGE_SIZE,
   listFarmers,
   profileToFarmer,
   recordCoords,
@@ -90,6 +95,46 @@ describe("farmer calls", () => {
 
     await expect(listFarmers({ searchText: "Signoff", page: 2, pageSize: 10 })).resolves.toEqual({ items: [row], total: 26, totalPages: 3 });
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=Signoff&current_page=2&page_size=10");
+  });
+
+  it("reads a whole list page by page and hands over the farmers read so far", async () => {
+    const page = (n: number) => json({ data: [{ ...row, internal_record_id: `id-${n}` }], meta: { number_of_items: 3, number_of_pages: 3 } });
+    fetchMock.mockResolvedValueOnce(page(1)).mockResolvedValueOnce(page(2)).mockResolvedValueOnce(page(3));
+    const seen: number[] = [];
+
+    const all = await listEveryFarmer({ searchText: "Signoff", filterBy: { kebele_code: { eq: "ET01" } } }, (soFar) => void seen.push(soFar.length));
+
+    expect(all.map((f) => f.internal_record_id)).toEqual(["id-1", "id-2", "id-3"]);
+    expect(seen).toEqual([1, 2, 3]);
+    expect(fetchMock.mock.calls.map((c) => new URL(String(c[0]), "http://x").searchParams.get("current_page"))).toEqual(["1", "2", "3"]);
+    expect(new URL(String(fetchMock.mock.calls[2][0]), "http://x").searchParams.get("page_size")).toBe(String(FARMER_PAGE_SIZE));
+    expect(new URL(String(fetchMock.mock.calls[2][0]), "http://x").searchParams.get("filter_by")).toBe('{"kebele_code":{"eq":"ET01"}}');
+  });
+
+  it("stops reading a list when the caller says so", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { number_of_items: 3, number_of_pages: 3 } }));
+
+    await expect(listEveryFarmer({}, () => false)).resolves.toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds farmers by phone number when the registry's search does not", async () => {
+    const phones = ["+251911234567", "+251922334455", null];
+    const everyone = () => json({ data: phones.map((p, i) => ({ ...row, internal_record_id: `id-${i}`, primary_phone_number: p })), meta: { number_of_items: 3, number_of_pages: 1 } });
+    const none = () => json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } });
+
+    fetchMock.mockResolvedValueOnce(everyone());
+    expect((await listFarmersByPhone("0911 234 567")).map((f) => f.internal_record_id)).toEqual(["id-0"]);
+
+    // The whole list was read a moment ago and is not asked again; only the search itself is.
+    fetchMock.mockResolvedValueOnce(none());
+    expect((await findEveryFarmer({ searchText: "922334455" })).map((f) => f.internal_record_id)).toEqual(["id-1"]);
+
+    // A name the registry does not find is not looked up by phone.
+    fetchMock.mockResolvedValueOnce(none());
+    await expect(findEveryFarmer({ searchText: "Nobody" })).resolves.toEqual([]);
+    expect(looksLikePhone("+251 91 123")).toBe(true);
+    expect(looksLikePhone("FR-123")).toBe(false);
   });
 
   it("sends an empty search text when the search box is empty", async () => {

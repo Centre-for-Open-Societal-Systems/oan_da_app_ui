@@ -105,7 +105,7 @@ export function VisitDetailsFields({
       {isSchedule && (!preset || preset.level === "high") ? (
         <Banner tone="error">{preset ? `Flagged for ${preset.reason.toLowerCase()} — high priority, aim to schedule within 48 hours.` : "This farmer is flagged as high priority — aim to schedule within 48 hours."}</Banner>
       ) : (
-        <Banner tone="info">The visit is saved to your plan{notifySms ? " and the farmer is notified by SMS" : ""}. Save as draft keeps it on this device only.</Banner>
+        <Banner tone="info">The visit is saved to your plan{notifySms ? " and the farmer is notified by SMS" : ""}.</Banner>
       )}
     </>
   );

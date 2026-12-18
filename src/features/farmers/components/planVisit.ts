@@ -1,6 +1,7 @@
 import { isLatitude, isLongitude } from "@/lib/coords";
 import { todayIso } from "@/lib/utils";
 import { FARMERS } from "../data";
+import { looksLikePhone, phoneDigits } from "../farmersApi";
 import type { Farmer } from "../types";
 import type { PlanAreaScope } from "./planVisitArea";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
@@ -29,13 +30,12 @@ export interface VisitPreset {
   visitType: string;
   level: keyof typeof PRIORITY_BY_LEVEL;
 }
-export const QUICK_FILTERS = ["Registered", "Input voucher redeemed this season"];
 
 /**
- * Outcome shown in place of the form after Plan/Schedule (sent to the visits API) or Save as draft (kept on this device).
+ * Outcome shown in place of the form after Plan/Schedule (sent to the visits API).
  * `farmer` and `visitId` list every farmer / visit of a batch; `count` is the number of farmers.
  */
-export type PlanVisitResult = { kind: "planned" | "draft"; farmer?: string; when: string; visitId?: string; count?: number };
+export type PlanVisitResult = { farmer?: string; when: string; visitId?: string; count?: number };
 
 /** A batch visit plans one visit per farmer, for at most this many farmers at once. */
 export const MAX_BATCH_FARMERS = 5;
@@ -129,6 +129,45 @@ export const farmerMobile = (farmer: Farmer) => farmer.phone?.trim() ?? "";
 /** The farmers the visit's SMS cannot reach (no phone number); none when the SMS is not asked for. */
 export const farmersWithoutMobile = (farmers: Farmer[], notifySms: boolean) => (notifySms ? farmers.filter((f) => !farmerMobile(f)) : []);
 
+/** What a failed visit's Edit works on: the request that was sent, plus the parts of it the form shows in its own shape. */
+export interface VisitEdit {
+  request: BatchVisitItem;
+  location: PlotLocation;
+  advisoryQa: AdvisoryQa[];
+}
+
+/** Opens a sent request for editing. */
+export function toVisitEdit(request: BatchVisitItem): VisitEdit {
+  const qa = (request.advisory_qa ?? []).map((row, i) => ({ id: i + 1, question: row.question, answer: row.answer }));
+  return {
+    request,
+    location: { plotRef: request.plot_ref ?? "", lat: request.location ? String(request.location.lat) : "", lng: request.location ? String(request.location.lng) : "" },
+    advisoryQa: qa.length > 0 ? qa : [{ id: 1, question: "", answer: "" }],
+  };
+}
+
+/**
+ * The request to send again from an edit, or what is wrong with it. The plot, its latitude / longitude, the priority
+ * reason and the Advisory questions are written back as POST /visits takes them; questions go only with an Advisory visit.
+ */
+export function fromVisitEdit({ request, location, advisoryQa }: VisitEdit, now: Date = new Date()): { request?: BatchVisitItem; error?: string } {
+  if (!location.plotRef) return { error: "Pick the plot to visit. A farmer with no registered plot cannot be visited." };
+  const parsed = parseLocation(location);
+  if (parsed.error) return { error: parsed.error };
+  if (isPastTimeToday(request.date, request.time, now)) return { error: "For today, pick the current time or later." };
+  if (request.notify_farmer_sms && !request.farmer_mobile) return { error: "This farmer has no phone number for the SMS." };
+  const next: BatchVisitItem = { ...request, purpose: request.purpose.trim(), plot_ref: location.plotRef };
+  if (parsed.location) next.location = parsed.location;
+  else delete next.location;
+  const reason = next.priority_reason?.trim();
+  if (reason) next.priority_reason = reason;
+  else delete next.priority_reason;
+  const questions = advisoryQa.filter((qa) => qa.question.trim()).map((qa) => ({ question: qa.question.trim(), answer: qa.answer.trim() }));
+  if (next.visit_type === ADVISORY_VISIT && questions.length > 0) next.advisory_qa = questions;
+  else delete next.advisory_qa;
+  return { request: next };
+}
+
 /** A farmer's visit location as typed: the plot (plot_ref) and the plot's latitude / longitude. */
 export interface PlotLocation {
   plotRef: string;
@@ -196,9 +235,15 @@ export function isPastTimeToday(date: string, time: string, now: Date = new Date
 
 export const FORM_ID = "plan-visit-form";
 
-/** Farmers whose name, phone or kebele contains the (lower-cased, trimmed) term; all of them when it is empty. */
-export const matchFarmers = (term: string, choices: Farmer[]) =>
-  term ? choices.filter((f) => `${f.name} ${f.phone} ${f.kebele}`.toLowerCase().includes(term)) : choices;
+/**
+ * Farmers whose name, phone or kebele contains the (lower-cased, trimmed) term; all of them when it is empty. A term of
+ * digits is also matched against the phone number however it is written (+251…, 0…, with spaces).
+ */
+export function matchFarmers(term: string, choices: Farmer[]): Farmer[] {
+  if (!term) return choices;
+  const digits = looksLikePhone(term) ? phoneDigits(term) : "";
+  return choices.filter((f) => `${f.name} ${f.phone} ${f.kebele}`.toLowerCase().includes(term) || (digits !== "" && phoneDigits(f.phone ?? "").includes(digits)));
+}
 
 const isSampleFarmer = (farmer: Farmer) => FARMERS.some((f) => f.id === farmer.id);
 

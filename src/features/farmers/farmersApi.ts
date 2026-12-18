@@ -84,6 +84,52 @@ export async function listFarmers({ searchText, page = 1, pageSize = 50, filterB
   return { items, total, totalPages: res.meta?.number_of_pages ?? Math.max(1, Math.ceil(total / pageSize)) };
 }
 
+/** Rows asked for per call when a whole list is read page by page. */
+export const FARMER_PAGE_SIZE = 50;
+/** A list is read up to this many pages; a longer one is cut there instead of asking without end. */
+const MAX_FARMER_PAGES = 200;
+
+/**
+ * Every farmer matching the search and filters: GET /farmers page by page (FARMER_PAGE_SIZE rows a call) until the last
+ * page. `onPage` gets the farmers read so far after each page, so a list can fill in as it loads; returning false stops
+ * the reading (the screen that asked is gone).
+ */
+export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}, onPage?: (soFar: ApiFarmer[]) => boolean | void): Promise<ApiFarmer[]> {
+  const all: ApiFarmer[] = [];
+  for (let page = 1; page <= MAX_FARMER_PAGES; page++) {
+    const { items, totalPages } = await listFarmers({ searchText, page, pageSize: FARMER_PAGE_SIZE, filterBy });
+    all.push(...items);
+    if (onPage?.([...all]) === false) break;
+    if (items.length === 0 || page >= totalPages) break;
+  }
+  return all;
+}
+
+/** A phone number without its country code or leading 0: "+251 91 123 4567", "0911234567" and "911234567" all give "911234567". */
+export const phoneDigits = (phone: string) => phone.replace(/\D/g, "").replace(/^(251|0)/, "");
+
+/** True for a search text made of digits (with +, spaces, brackets or dashes), i.e. typed like a phone number. */
+export const looksLikePhone = (text: string) => /^[\d\s+()-]+$/.test(text.trim()) && phoneDigits(text) !== "";
+
+/**
+ * The farmers in the caller's area (and the given filters) whose phone number contains the digits typed. The registry's
+ * search does not look at phone numbers, so the list is read page by page and matched here; the number can be typed as
+ * +251…, 0… or without either.
+ */
+export async function listFarmersByPhone(phone: string, filterBy?: FarmerQuery["filterBy"]): Promise<ApiFarmer[]> {
+  const digits = phoneDigits(phone);
+  return (await listEveryFarmer({ filterBy })).filter((f) => phoneDigits(f.primary_phone_number ?? "").includes(digits));
+}
+
+/**
+ * Every farmer a search finds, for a list that is not paged (an export): the registry's search, and for a phone number
+ * it does not find, the farmers with that number.
+ */
+export async function findEveryFarmer({ searchText = "", filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}): Promise<ApiFarmer[]> {
+  const found = await listEveryFarmer({ searchText, filterBy });
+  return found.length > 0 || !looksLikePhone(searchText) ? found : listFarmersByPhone(searchText, filterBy);
+}
+
 /** The text to show for a failed farmer call, following the backend's error table. */
 export function describeFarmerError(err: unknown): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : "Could not load farmers.";
