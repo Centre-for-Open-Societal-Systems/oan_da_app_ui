@@ -47,6 +47,8 @@ interface RowProps {
   onChange: (farmer: Farmer, patch: Partial<PlotLocation>) => void;
   /** Batch: the farmer's name heads their row. */
   showName: boolean;
+  /** Keeps the input ids apart when the same farmer's row is also on the (hidden) form, e.g. "edit". */
+  idPrefix?: string;
 }
 
 const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
@@ -54,7 +56,7 @@ const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.l
 // One farmer's location, all from GET /farmers/{id}/land_details: the plot (required) and that plot's latitude /
 // longitude, read only and as the API gives them. Picking another plot shows the other's. A farmer with no registered
 // plot cannot be visited (usePlanVisit refuses to plan without a plot). A farmer with one plot gets it picked.
-function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
+export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = "visit" }: RowProps) {
   const registryId = farmer.internalId ?? registryCode(farmer);
   const { plots, failed } = useFarmerPlots(registryId);
 
@@ -72,7 +74,7 @@ function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
     if (value.lat !== wantLat || value.lng !== wantLng) onChange(farmer, { lat: wantLat, lng: wantLng });
   }, [plots, wantLat, wantLng, value.lat, value.lng, farmer, onChange]);
 
-  const id = (name: string) => `visit-${name}-${farmer.id}`;
+  const id = (name: string) => `${idPrefix}-${name}-${farmer.id}`;
   const { error } = parseLocation(value);
   const latHint = error || (fromPlot ? "From the plot's land record" : picked ? "This plot has no GPS in its land record" : "From the picked plot");
   const noPlots = !!plots && plots.length === 0;

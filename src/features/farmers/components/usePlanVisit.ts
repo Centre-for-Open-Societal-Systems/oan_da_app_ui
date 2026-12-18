@@ -4,7 +4,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
 import type { VisitItemDetails } from "./VisitItemFields";
-import { apiFarmerToFarmer, describeFarmerError, listFarmerLinks, listFarmers } from "../farmersApi";
+import { apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmerLinks } from "../farmersApi";
 import {
   ADVISORY_VISIT,
   durationMinutes,
@@ -84,14 +84,16 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
 
   // The farmers in the visit's Kebele (exact code, on the server; the caller's own farmers only, as GET /farmers scopes
   // them). `kebele` is the area's Kebele: the DA's own, or the one the Supervisor picked. Kept with the Kebele it was
-  // read for, so a farmer list of another Kebele is never shown.
+  // read for, so a farmer list of another Kebele is never shown. The list is read page by page and fills in as the
+  // pages arrive.
   const [farmerPool, setFarmerPool] = useState<{ kebele: string | null; farmers: Farmer[] } | null>(null);
   const [farmersError, setFarmersError] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    listFarmers({ pageSize: 500, filterBy: kebele ? { kebele_code: { eq: kebele } } : undefined })
-      .then(({ items }) => current && setFarmerPool({ kebele, farmers: items.map(apiFarmerToFarmer) }))
-      .catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
+    listEveryFarmer({ filterBy: kebele ? { kebele_code: { eq: kebele } } : undefined }, (soFar) => {
+      if (current) setFarmerPool({ kebele, farmers: soFar.map(apiFarmerToFarmer) });
+      return current;
+    }).catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
     return () => {
       current = false;
     };
@@ -172,131 +174,126 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
     setView("batch");
   };
 
-  // Save as draft stays on this device; Plan / Schedule goes to POST /visits once per farmer and only succeeds once the
-  // backend has every visit. Farmers whose visit failed stay selected so Plan can be pressed again.
-  const finish = async (kind: PlanVisitResult["kind"]) => {
+  // Plan / Schedule goes to POST /visits (one call; a batch for several farmers) and only succeeds once the backend has
+  // every visit. Farmers whose visit failed stay selected so Plan can be pressed again.
+  const finish = async () => {
     if (submitting) return;
     const when = readWhen();
     // Advisory Q&A is sent with the visit; rows without a question are dropped.
     const items = advisoryQa.filter((qa) => qa.question.trim()).map((qa) => ({ question: qa.question.trim(), answer: qa.answer.trim() }));
     const isAdvisory = visitType === ADVISORY_VISIT && items.length > 0;
 
-    let farmers = selected;
-    let visitIds: string[] = [];
-    if (kind === "planned") {
-      if (selected.length === 0) {
-        setError("Select a farmer first.");
+    if (selected.length === 0) {
+      setError("Select a farmer first.");
+      return;
+    }
+    // The visit's `user` must be the owning DA's Frappe User: their login email for an officer's pick.
+    let owner: Owner;
+    if (isOfficer) {
+      if (!assignee) {
+        setError("Select the development agent this visit is for.");
         return;
       }
-      // The visit's `user` must be the owning DA's Frappe User: their login email for an officer's pick.
-      let owner: Owner;
-      if (isOfficer) {
-        if (!assignee) {
-          setError("Select the development agent this visit is for.");
-          return;
-        }
-        // The DA's portal User from the DA list (or their registry email / own record).
-        let email: string | null;
-        setSubmitting(true);
-        try {
-          email = await agentEmail(assignee);
-        } catch (err) {
-          setError(`${assignee.full_name || assignee.da_id}'s registry record could not be read: ${describeFarmerError(err)}`);
-          return;
-        } finally {
-          setSubmitting(false);
-        }
-        if (!email) {
-          setError(`${assignee.full_name || assignee.da_id} has no portal user or email in the DA registry, so the visit cannot be assigned to them.`);
-          return;
-        }
-        owner = { user: email, daId: assignee.da_id };
-      } else if (user) {
-        owner = { user };
-      } else {
-        setError("Your account could not be read. Sign in again and retry.");
-        return;
-      }
-      // Every farmer needs a registered plot picked (a farmer with none cannot be visited), and the plot's latitude /
-      // longitude must be in range before anything is sent.
-      for (const f of selected) {
-        if (!(locations[f.id] ?? EMPTY_LOCATION).plotRef) {
-          const noPlot = "Pick the plot to visit. A farmer with no registered plot cannot be visited.";
-          setError(selected.length > 1 ? `${f.name}: ${noPlot}` : noPlot);
-          return;
-        }
-        const { error: bad } = parseLocation(locations[f.id] ?? EMPTY_LOCATION);
-        if (bad) {
-          setError(selected.length > 1 ? `${f.name}: ${bad}` : bad);
-          return;
-        }
-      }
-      // The SMS goes to the farmer's phone number (farmer_mobile), as on a gathering: without one it cannot be sent.
-      const noMobile = farmersWithoutMobile(selected, notifySms);
-      if (noMobile.length > 0) {
-        setError(`${joinNames(noMobile.map((f) => f.name))} ${noMobile.length > 1 ? "have" : "has"} no phone number for the SMS. Untick "Notify the farmer by SMS"${selected.length > 1 ? " or remove them" : ""}.`);
-        return;
-      }
-      const details = readVisitDetails();
-      if (isPastTimeToday(details.date, details.time)) {
-        setError("For today, pick the current time or later.");
-        return;
-      }
-      const reason = priorityReason.trim();
-      const requests = selected.map((f) => {
-        const loc = locations[f.id] ?? EMPTY_LOCATION;
-        const { location } = parseLocation(loc);
-        const code = registryCode(f);
-        const mobile = farmerMobile(f);
-        // A farmer's own details (set with "Edit details" on their card) win over the common form below.
-        const own = selected.length > 1 ? overrides[f.id] : undefined;
-        const request: BatchVisitItem = {
-          // A farmer from the farmers API sends its registry id; a sample farmer its mock registry code.
-          farmer_id: code,
-          farmer_name: f.name.trim(),
-          date: details.date,
-          time: details.time,
-          visit_type: visitType,
-          purpose: details.purpose,
-          duration_min: durationMinutes(details.duration),
-          priority,
-          ...(reason && { priority_reason: reason }),
-          ...(loc.plotRef && { plot_ref: loc.plotRef }),
-          ...(location && { location }),
-          notify_farmer_sms: notifySms,
-          ...(mobile && { farmer_mobile: mobile }),
-          ...(isAdvisory && { advisory_qa: items }),
-          client_op_id: selected.length === 1 ? clientOpId : `${clientOpId}-${code}`,
-          ...own,
-        };
-        // The priority reason describes the common priority only.
-        if (own && own.priority !== priority) delete request.priority_reason;
-        // Advisory Q&A from the form goes with any farmer whose own type is Advisory.
-        if (own?.visit_type === ADVISORY_VISIT && items.length > 0) request.advisory_qa = items;
-        else if (own && own.visit_type !== ADVISORY_VISIT) delete request.advisory_qa;
-        return { farmer: f, request };
-      });
-      setError(null);
-
-      // A batch shows every farmer's outcome; a failed farmer can be edited and resubmitted from there.
-      if (selected.length > 1) {
-        setOwner(owner);
-        await send(requests, owner);
-        return;
-      }
-
+      // The DA's portal User from the DA list (or their registry email / own record).
+      let email: string | null;
       setSubmitting(true);
-      const { planned, failed } = await planFarmers(selected, owner, () => requests[0].request);
-      setSubmitting(false);
-      if (failed.length > 0) {
-        setError(`${failed[0].farmer.name}: ${failed[0].reason} Change the details and press Plan again.`);
+      try {
+        email = await agentEmail(assignee);
+      } catch (err) {
+        setError(`${assignee.full_name || assignee.da_id}'s registry record could not be read: ${describeFarmerError(err)}`);
+        return;
+      } finally {
+        setSubmitting(false);
+      }
+      if (!email) {
+        setError(`${assignee.full_name || assignee.da_id} has no portal user or email in the DA registry, so the visit cannot be assigned to them.`);
         return;
       }
-      farmers = planned.map((p) => p.farmer);
-      visitIds = planned.map((p) => p.visit.name).filter(Boolean);
+      owner = { user: email, daId: assignee.da_id };
+    } else if (user) {
+      owner = { user };
+    } else {
+      setError("Your account could not be read. Sign in again and retry.");
+      return;
+    }
+    // Every farmer needs a registered plot picked (a farmer with none cannot be visited), and the plot's latitude /
+    // longitude must be in range before anything is sent.
+    for (const f of selected) {
+      if (!(locations[f.id] ?? EMPTY_LOCATION).plotRef) {
+        const noPlot = "Pick the plot to visit. A farmer with no registered plot cannot be visited.";
+        setError(selected.length > 1 ? `${f.name}: ${noPlot}` : noPlot);
+        return;
+      }
+      const { error: bad } = parseLocation(locations[f.id] ?? EMPTY_LOCATION);
+      if (bad) {
+        setError(selected.length > 1 ? `${f.name}: ${bad}` : bad);
+        return;
+      }
+    }
+    // The SMS goes to the farmer's phone number (farmer_mobile), as on a gathering: without one it cannot be sent.
+    const noMobile = farmersWithoutMobile(selected, notifySms);
+    if (noMobile.length > 0) {
+      setError(`${joinNames(noMobile.map((f) => f.name))} ${noMobile.length > 1 ? "have" : "has"} no phone number for the SMS. Untick "Notify the farmer by SMS"${selected.length > 1 ? " or remove them" : ""}.`);
+      return;
+    }
+    const details = readVisitDetails();
+    if (isPastTimeToday(details.date, details.time)) {
+      setError("For today, pick the current time or later.");
+      return;
+    }
+    const reason = priorityReason.trim();
+    const requests = selected.map((f) => {
+      const loc = locations[f.id] ?? EMPTY_LOCATION;
+      const { location } = parseLocation(loc);
+      const code = registryCode(f);
+      const mobile = farmerMobile(f);
+      // A farmer's own details (set with "Edit details" on their card) win over the common form below.
+      const own = selected.length > 1 ? overrides[f.id] : undefined;
+      const request: BatchVisitItem = {
+        // A farmer from the farmers API sends its registry id; a sample farmer its mock registry code.
+        farmer_id: code,
+        farmer_name: f.name.trim(),
+        date: details.date,
+        time: details.time,
+        visit_type: visitType,
+        purpose: details.purpose,
+        duration_min: durationMinutes(details.duration),
+        priority,
+        ...(reason && { priority_reason: reason }),
+        ...(loc.plotRef && { plot_ref: loc.plotRef }),
+        ...(location && { location }),
+        notify_farmer_sms: notifySms,
+        ...(mobile && { farmer_mobile: mobile }),
+        ...(isAdvisory && { advisory_qa: items }),
+        client_op_id: selected.length === 1 ? clientOpId : `${clientOpId}-${code}`,
+        ...own,
+      };
+      // The priority reason describes the common priority only.
+      if (own && own.priority !== priority) delete request.priority_reason;
+      // Advisory Q&A from the form goes with any farmer whose own type is Advisory.
+      if (own?.visit_type === ADVISORY_VISIT && items.length > 0) request.advisory_qa = items;
+      else if (own && own.visit_type !== ADVISORY_VISIT) delete request.advisory_qa;
+      return { farmer: f, request };
+    });
+    setError(null);
+
+    // A batch shows every farmer's outcome; a failed farmer can be edited and resubmitted from there.
+    if (selected.length > 1) {
+      setOwner(owner);
+      await send(requests, owner);
+      return;
     }
 
-    setResult({ kind, farmer: farmers.length > 0 ? joinNames(farmers.map((f) => f.name)) : undefined, when, visitId: visitIds.join(", ") || undefined, count: farmers.length });
+    setSubmitting(true);
+    const { planned, failed } = await planFarmers(selected, owner, () => requests[0].request);
+    setSubmitting(false);
+    if (failed.length > 0) {
+      setError(`${failed[0].farmer.name}: ${failed[0].reason} Change the details and press Plan again.`);
+      return;
+    }
+    const farmers = planned.map((p) => p.farmer);
+    const visitIds = planned.map((p) => p.visit.name).filter(Boolean);
+    setResult({ farmer: farmers.length > 0 ? joinNames(farmers.map((f) => f.name)) : undefined, when, visitId: visitIds.join(", ") || undefined, count: farmers.length });
   };
 
   // Batch result actions: drop a failed farmer, go back to the form to change the failed farmers' details, or resend.
