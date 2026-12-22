@@ -320,26 +320,6 @@ export async function retryFarmerUpdate(eventId: string): Promise<void> {
   await authRequest(`/da-services/farmers/updates/${encodeURIComponent(eventId)}/retry`, { method: "POST" });
 }
 
-export interface FarmerLink {
-  link_id: string;
-  da_id: string;
-  farmer_id: string;
-  link_type: "Automatic" | "Manual";
-  is_active: boolean;
-  linked_at: string;
-  kebele?: string | null;
-}
-
-/** GET /farmer-links: how each farmer got onto a DA list. */
-export async function listFarmerLinks(q: { daId?: string; farmerId?: string; linkType?: "Automatic" | "Manual"; active?: boolean } = {}): Promise<FarmerLink[]> {
-  const query = new URLSearchParams();
-  if (q.daId) query.set("da_id", q.daId);
-  if (q.farmerId) query.set("farmer_id", q.farmerId);
-  if (q.linkType) query.set("link_type", q.linkType);
-  if (q.active !== undefined) query.set("is_active", q.active ? "1" : "0");
-  return (await authRequest<{ data: FarmerLink[] }>(`/da-services/farmer-links?${query}`)).data;
-}
-
 // ---- Mapping onto the portal's shapes ----
 
 /** "CROP_PRODUCTION" → "Crop production". */

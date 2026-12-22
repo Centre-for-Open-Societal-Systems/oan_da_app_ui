@@ -4,7 +4,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
 import type { VisitItemDetails } from "./VisitItemFields";
-import { apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmerLinks } from "../farmersApi";
+import { apiFarmerToFarmer, describeFarmerError, listEveryFarmer } from "../farmersApi";
 import {
   ADVISORY_VISIT,
   durationMinutes,
@@ -82,23 +82,33 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
   // One id per open form, suffixed per farmer: a retry after a timeout returns the visits already created instead of duplicates.
   const [clientOpId] = useState(newOpId);
 
-  // The farmers in the visit's Kebele (exact code, on the server; the caller's own farmers only, as GET /farmers scopes
-  // them). `kebele` is the area's Kebele: the DA's own, or the one the Supervisor picked. Kept with the Kebele it was
-  // read for, so a farmer list of another Kebele is never shown. The list is read page by page and fills in as the
-  // pages arrive.
+  // A DA plans for themself (their Frappe User); an officer picks the DA whose plan the visit goes to.
+  const user = useAuthStore((s) => s.user?.id);
+  const isOfficer = useAuthStore((s) => s.role) !== "DA";
+  const [assignee, setAssignee] = useState<ApiAgent | null>(null);
+  // The DA list is read by DaPicker itself, only when its field is opened.
+
+  // The farmers in the visit's Kebele, from GET /farmers (exact code, on the server; the caller's own farmers only, as
+  // GET /farmers scopes them). The Kebele is the area's (the DA's own, or the one the officer picked), else the Kebele
+  // of the DA the officer picked. An officer with neither is offered nothing, so nothing is read. Kept with the Kebele
+  // it was read for, so a farmer list of another Kebele is never shown. The list is read page by page and fills in as
+  // the pages arrive.
+  const poolKebele = kebele ?? (isOfficer ? assignee?.kebele?.trim() || null : null);
+  const nothingToRead = isOfficer && !poolKebele;
   const [farmerPool, setFarmerPool] = useState<{ kebele: string | null; farmers: Farmer[] } | null>(null);
   const [farmersError, setFarmersError] = useState<string | null>(null);
   useEffect(() => {
+    if (nothingToRead) return;
     let current = true;
-    listEveryFarmer({ filterBy: kebele ? { kebele_code: { eq: kebele } } : undefined }, (soFar) => {
-      if (current) setFarmerPool({ kebele, farmers: soFar.map(apiFarmerToFarmer) });
+    listEveryFarmer({ filterBy: poolKebele ? { kebele_code: { eq: poolKebele } } : undefined }, (soFar) => {
+      if (current) setFarmerPool({ kebele: poolKebele, farmers: soFar.map(apiFarmerToFarmer) });
       return current;
     }).catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
     return () => {
       current = false;
     };
-  }, [kebele]);
-  const apiFarmers = farmerPool?.kebele === kebele ? farmerPool.farmers : null;
+  }, [poolKebele, nothingToRead]);
+  const apiFarmers = farmerPool?.kebele === poolKebele ? farmerPool.farmers : null;
 
   const isFull = selected.length >= MAX_BATCH_FARMERS;
 
@@ -116,40 +126,20 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
     setSearched(false);
   };
 
-  // A DA plans for themself (their Frappe User); an officer picks the DA whose plan the visit goes to.
-  const user = useAuthStore((s) => s.user?.id);
-  const isOfficer = useAuthStore((s) => s.role) !== "DA";
-  const [assignee, setAssignee] = useState<ApiAgent | null>(null);
-  // The DA list is read by DaPicker itself, only when its field is opened.
-
-  // An officer's farmers are those of the chosen Kebele, and of the chosen DA when one is picked (the DA's list, GET
-  // /farmer-links, active). Nothing is offered until a Kebele or a DA is chosen.
-  const assigneeDaId = isOfficer ? (assignee?.da_id ?? null) : null;
-  const [linkedFarmers, setLinkedFarmers] = useState<{ daId: string; ids: Set<string> } | null>(null);
-  useEffect(() => {
-    if (!assigneeDaId) return;
-    let current = true;
-    listFarmerLinks({ daId: assigneeDaId, active: true })
-      .then((links) => current && setLinkedFarmers({ daId: assigneeDaId, ids: new Set(links.map((l) => l.farmer_id)) }))
-      .catch(() => current && setLinkedFarmers({ daId: assigneeDaId, ids: new Set() }));
-    return () => {
-      current = false;
-    };
-  }, [assigneeDaId]);
-  const linked = assigneeDaId && linkedFarmers?.daId === assigneeDaId ? linkedFarmers.ids : null;
-  // The farmers to pick from: null while loading; an officer's list is the DA's farmers, matched by Farmer-ID or internal id.
-  const pool: Farmer[] | null = !isOfficer
-    ? apiFarmers
-    : !kebele && !assigneeDaId
-      ? []
-      : !assigneeDaId
-        ? apiFarmers
-        : linked && apiFarmers
-          ? apiFarmers.filter((f) => linked.has(f.id) || (!!f.internalId && linked.has(f.internalId)))
-          : null;
+  // The farmers to pick from: null while loading. An officer who has chosen neither a Kebele nor a DA with a Kebele is
+  // offered none.
+  const pool: Farmer[] | null = nothingToRead ? [] : apiFarmers;
   const term = query.trim().toLowerCase();
   const matches = matchFarmers(term, pool ?? []);
-  const emptyText = farmersError ?? (isOfficer && !kebele && !assigneeDaId ? "Choose a Kebele or a development agent first" : pool ? "No farmer assigned" : "Loading farmers…");
+  const emptyText =
+    farmersError ??
+    (nothingToRead
+      ? assignee
+        ? "This development agent has no Kebele. Choose a Kebele to list its farmers"
+        : "Choose a Kebele or a development agent first"
+      : pool
+        ? "No farmer assigned"
+        : "Loading farmers…");
 
   // Sends these farmers' own bodies (one batch call, or a single one for one farmer) and folds the outcome into the
   // batch result. An Advisory visit's questions go with it to the backend, which the farmer's Advisory tab reads.
