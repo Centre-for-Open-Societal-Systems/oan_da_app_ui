@@ -7,12 +7,12 @@ import { authRequest } from "@/features/auth";
 /** A gathering invites at most this many farmers. */
 export const MAX_GATHERING_FARMERS = 20;
 
-/** One invitee: all three fields are required, the server does not look the farmer up. */
+/** One invitee. The server does not look the farmer up; one sent without a phone is invited but gets no SMS. */
 export interface GatheringFarmer {
   /** Farmer ID (`FR-…`). */
   farmer_id: string;
   farmer_name: string;
-  phone: string;
+  phone?: string;
 }
 
 /** Body of POST /v1/da-services/gatherings. */
@@ -39,7 +39,8 @@ export interface PlannedGathering {
   scheduled_at: string;
   title?: string;
   location?: { name?: string; landmark?: string; address?: string };
-  attendees?: { farmer_id: string; farmer_name: string; phone: string; sms_status?: string }[];
+  /** sms_status: Queued, or Skipped for a farmer without a valid mobile number. */
+  attendees?: { farmer_id: string; farmer_name: string; phone?: string | null; sms_status?: string | null }[];
 }
 
 /** POST /v1/da-services/gatherings (201, status Planned). */
