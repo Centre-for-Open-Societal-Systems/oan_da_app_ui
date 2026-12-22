@@ -35,23 +35,6 @@ export interface Agent {
   source: "Bulk import" | "MoA sync" | "DA Registry";
 }
 
-/** A colleague as GET /da-services/experts lists them: work contacts, not a registry record (see features/agents/api). */
-export interface TeamMember {
-  daId: string;
-  fullName: string;
-  kebele: string;
-  woreda: string;
-  region: string;
-  specialisation: string;
-  activeStatus: ActiveStatus;
-  phone: string;
-  email?: string;
-  language?: string;
-  /** Known for the signed-in DA's own registry record only. */
-  farmerCount?: number;
-  joinedAt?: string;
-}
-
 export type IssuanceState = "Generated" | "Queued" | "Exception" | "Failed-retry";
 
 export interface IssuanceEvent {

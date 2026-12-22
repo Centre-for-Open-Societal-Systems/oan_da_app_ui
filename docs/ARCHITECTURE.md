@@ -38,7 +38,7 @@ Colors come from theme tokens in `src/app/globals.css` (`@theme`): `text-ink`, `
 
 ## Personal data in the browser
 
-Form drafts (farmer registration, KPI entry, issues, visit outcomes) go through `src/lib/drafts.ts`. That module uses `sessionStorage` and is wiped on sign-out. Don't write personal data to `localStorage`. The persisted auth store holds only identity and role.
+Form drafts (registry intake forms, KPI entry, issues, visit outcomes) go through `src/lib/drafts.ts`. That module uses `sessionStorage` and is wiped on sign-out. Don't write personal data to `localStorage`. The persisted auth store holds only identity and role.
 
 ## State management: decision pending
 

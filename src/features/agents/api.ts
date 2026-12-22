@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api";
 import { sharedRead } from "@/lib/sharedRead";
 import { useAuthStore } from "@/store/useAuthStore";
 import { teamRowAttendance } from "./attendance";
-import type { ActiveStatus, Agent, ApprovalStatus, FaydaStatus, TeamMember } from "./types";
+import type { ActiveStatus, Agent, ApprovalStatus, FaydaStatus } from "./types";
 
 // DA Registry reads through DA Services (docs/da-registry-integration.md in DA-services-backend). In the
 // backend's "user" mode these calls carry the signed-in user's own staff IAM token to the registry (see
@@ -273,68 +273,6 @@ export function apiAgentToAgent(a: ApiAgent): Agent {
     joinedAt: formatIsoDate(a.joined_at),
     updatedAt: formatIsoStamp(a.fetched_at),
     source: "DA Registry",
-  };
-}
-
-/** One row of GET /da-services/experts. */
-export interface ApiExpert {
-  da_id: string;
-  full_name: string;
-  specialisation?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  language?: string | null;
-  kebele?: string | null;
-  woreda?: string | null;
-  zone?: string | null;
-  region?: string | null;
-  active_status?: string | null;
-}
-
-export interface ListExpertsParams {
-  /** Exact match, case-insensitive, e.g. "Crop production". */
-  specialisation?: string;
-  /** Part of a name, specialisation or DA-ID. */
-  q?: string;
-  limit?: number;
-  start?: number;
-}
-
-/**
- * GET /da-services/experts: the active DAs with a specialisation in the caller's scope (DA and Supervisor: their
- * Woreda), never the caller's own record. For a DA this is their Woreda team.
- */
-export async function listExperts({ specialisation, q, limit = 200, start = 0 }: ListExpertsParams = {}): Promise<{ items: ApiExpert[]; total: number; bySpecialisation: Record<string, number> }> {
-  const res = await authRequest<{ data: ApiExpert[]; meta?: { total?: number; by_specialisation?: Record<string, number> } }>(
-    `/da-services/experts${queryString({ specialisation, q, limit, start })}`,
-  );
-  return { items: res.data ?? [], total: res.meta?.total ?? res.data?.length ?? 0, bySpecialisation: res.meta?.by_specialisation ?? {} };
-}
-
-export function expertToTeamMember(e: ApiExpert): TeamMember {
-  return {
-    daId: e.da_id,
-    fullName: e.full_name || e.da_id,
-    kebele: e.kebele || UNASSIGNED,
-    woreda: e.woreda || "",
-    region: e.region || "",
-    specialisation: e.specialisation || UNASSIGNED,
-    activeStatus: toActiveStatus(e.active_status),
-    phone: e.phone || UNASSIGNED,
-    email: e.email || undefined,
-    language: e.language || undefined,
-  };
-}
-
-/** The signed-in DA's own registry record (the `agent` of /me) as a team row, so it sits first in My Teams. */
-export function agentToTeamMember(a: ApiAgent): TeamMember {
-  return {
-    ...expertToTeamMember(a),
-    kebele: a.kebele_name || a.kebele || UNASSIGNED,
-    woreda: a.woreda_name || a.woreda || "",
-    region: a.region_name || a.region || "",
-    farmerCount: a.farmer_count ?? undefined,
-    joinedAt: a.joined_at ? formatIsoDate(a.joined_at) : undefined,
   };
 }
 

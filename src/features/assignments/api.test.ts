@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { assignAgent, assignFarmer, fetchCoverage, formatAssignmentDate, listAssignments, listFarmerAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
+import { assignAgent, assignFarmer, formatAssignmentDate, listAssignments, listFarmerAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
 import { areaLabel, listGeo } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -60,18 +60,6 @@ describe("assignments api", () => {
     await expect(listGeo({ fieldName: "zone", parent: "ET12" })).resolves.toEqual([zone]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/get_master_data?data_type=geo&field_name=zone&parent=ET12");
-  });
-
-  it("asks for coverage", async () => {
-    fetchMock.mockImplementation(async () => json({ data: {} }));
-
-    await fetchCoverage();
-    await fetchCoverage("ET04-W01");
-
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/v1/da-services/assignments/coverage",
-      "/v1/da-services/assignments/coverage?woreda=ET04-W01",
-    ]);
   });
 
   it("lists the farmer assignments of one DA", async () => {
