@@ -414,14 +414,13 @@ export function AgentsRegistry() {
       <AgentsPageHeader
         actions={
           <div className="flex items-center flex-wrap sm:flex-nowrap gap-2 sm:gap-2.5">
-            {isDA && (
-              <Link
-                href="/advisors"
-                className="inline-flex shrink-0 whitespace-nowrap h-9 sm:h-10 items-center justify-center gap-2 rounded-xl bg-brand-green px-3 sm:px-4 text-[12.5px] sm:text-[13.5px] font-semibold text-white transition-colors hover:bg-brand-green-dark shadow-xs"
-              >
-                Advisors
-              </Link>
-            )}
+            {/* Every role that opens this page may read the advisor directory (DA Advisor read permission). */}
+            <Link
+              href="/advisors"
+              className="inline-flex shrink-0 whitespace-nowrap h-9 sm:h-10 items-center justify-center gap-2 rounded-xl bg-brand-green px-3 sm:px-4 text-[12.5px] sm:text-[13.5px] font-semibold text-white transition-colors hover:bg-brand-green-dark shadow-xs"
+            >
+              Advisors
+            </Link>
             <ExportButton
               icon={false}
               label={exporting ? "Exporting…" : "Export"}

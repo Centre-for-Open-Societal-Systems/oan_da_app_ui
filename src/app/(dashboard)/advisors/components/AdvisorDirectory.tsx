@@ -11,13 +11,14 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { advisorUpdatedDate, type Advisor } from "@/features/communication";
+import { advisorUpdatedDate, defaultAdvisorArea, type Advisor } from "@/features/communication";
 import { Banner } from "@/components/ui/Banner";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { areaFilterOptions } from "@/features/geo";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Expertise Area", "MoA Unit", "Region", "Woreda"]);
 
@@ -57,6 +58,15 @@ export function AdvisorDirectory({
   onAddAdvisor?: () => void;
 }) {
   const [filters, setFilters] = useState<AdvisorFilters>(EMPTY);
+  // The directory opens on the user's own Woreda (else Region) from GET /me. Set once, when the rows arrive; the user
+  // can change or clear it like any other filter.
+  const location = useAuthStore((s) => s.profile?.location);
+  const [defaulted, setDefaulted] = useState(false);
+  if (!defaulted && state === "ready" && advisors.length > 0) {
+    setDefaulted(true);
+    const own = defaultAdvisorArea(location, advisors);
+    if (own) setFilters((prev) => ({ ...prev, [own.key]: new Set([own.value]) }));
+  }
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
