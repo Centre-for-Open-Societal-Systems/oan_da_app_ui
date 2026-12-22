@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeRequest } from "@/features/profile";
-import { decisionFailureReason, decisionOutcome, historyTrail, isOpen, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, valueChanges } from "./approvals";
+import { decisionFailureReason, decisionOutcome, historyTrail, isOpen, outcomeFor, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, toBroadcastApproval, valueChanges } from "./approvals";
 
 // A row of GET /profile/change-requests.
 const pending: ChangeRequest = {
@@ -197,6 +197,28 @@ describe("Kebele assignment in the approvals inbox", () => {
     expect(r.title).toBe("Kebele assignment DA-KAS-2026-0000007");
     expect(r.data).toContainEqual({ label: "Agent", value: "—" });
     expect(r.data).toContainEqual({ label: "Assignment", value: "DA-KAS-2026-0000007" });
+  });
+});
+
+describe("toBroadcastApproval", () => {
+  const action = { name: "wa-1", reference_doctype: "DA Broadcast", reference_name: "DA-BCT-2026-0366753", workflow_state: "Pending", status: "Open", owner: "da1@x", owner_full_name: "Suresh Saheb", creation: "2026-12-21 09:40:00" };
+  const doc = { title: "Vouchers", body: "Collect them tomorrow.", source: "Informational", region: "ET01", zone: "ET0101", woreda: "ET010108", kebele: "ET01010803", recipient_group: "Development Agents", in_app: 1, sms: 0, telegram: 0, approval_status: "Pending", evidence: [{ document_id: "att-1" }] };
+
+  it("shows what the broadcast says and where it goes, decided through the workflow", () => {
+    const r = toBroadcastApproval(action, doc, { ET010108: "Misha", ET01010803: "Abushura" });
+    expect(r).toMatchObject({ id: "DA-BCT-2026-0366753", kind: "Broadcast", title: "Broadcast — Vouchers", place: "Abushura Kebele", status: "Awaiting verification", doctype: "DA Broadcast", woreda: "Misha woreda" });
+    expect(r.data).toContainEqual({ label: "Message", value: "Collect them tomorrow." });
+    expect(r.data).toContainEqual({ label: "Area", value: "Abushura Kebele" });
+    expect(r.data).toContainEqual({ label: "Channels", value: "In-app" });
+    expect(r.data).toContainEqual({ label: "Evidence", value: "1 file" });
+    expect(r.submittedBy.name).toBe("Suresh Saheb");
+    expect(isOpen(r)).toBe(true);
+  });
+
+  it("shows the broadcast id until its document is read, and how a finished one ended", () => {
+    expect(toBroadcastApproval(action, undefined).title).toBe("Broadcast DA-BCT-2026-0366753");
+    const done = toBroadcastApproval({ ...action, status: "Completed" }, { ...doc, kebele: null, woreda: null, zone: null, region: null, approval_status: "Rejected" });
+    expect(done).toMatchObject({ status: "Rejected", place: "Every Region", woreda: "" });
   });
 });
 

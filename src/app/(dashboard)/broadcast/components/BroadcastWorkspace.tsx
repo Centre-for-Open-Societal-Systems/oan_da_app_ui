@@ -163,13 +163,16 @@ export function BroadcastWorkspace() {
     try {
       // The Recipients and Channels as the form holds them go with the send, so the record keeps both.
       const input = { title: title.trim(), body: message.trim(), href: "/notifications", source, recipientGroup: group, channels, files };
-      if (effKebele) await broadcastToKebele({ ...input, kebeleCode: effKebele });
-      else await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
-      // The backend has saved it; its background jobs deliver it.
+      const saved = effKebele
+        ? await broadcastToKebele({ ...input, kebeleCode: effKebele })
+        : await broadcastToArea({ ...input, region: effRegion || undefined, zone: effZone || undefined, woreda: effWoreda || undefined });
+      // The backend has saved it. A DA's waits for the Supervisor; any other is delivered by the background jobs.
       setNotice(
-        toDAs
-          ? `The message is queued. Development Agents in ${area} will receive it shortly.`
-          : `The message is queued. Farmers in ${area} will receive it by SMS.`,
+        saved.approvalStatus === "Pending"
+          ? "The broadcast is submitted for approval. Once your Supervisor approves it, send it from the list below."
+          : toDAs
+            ? `The message is queued. Development Agents in ${area} will receive it shortly.`
+            : `The message is queued. Farmers in ${area} will receive it by SMS.`,
       );
       setTitle(""); setMessage("");
       setFiles([]);

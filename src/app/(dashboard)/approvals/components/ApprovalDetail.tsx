@@ -34,8 +34,9 @@ interface ApprovalDetailProps {
 
 export function ApprovalDetail({ request: selected, trail, trailNote, changes, fields, note, onNoteChange, canDecide, onReview, onApprove }: ApprovalDetailProps) {
   const open = isOpen(selected) && canDecide;
-  // Both kinds are approved or rejected through the workflow; only the wording differs.
+  // Every kind is approved or rejected through the workflow; only the wording differs.
   const isAssignment = selected.kind === "Assignment";
+  const isBroadcast = selected.kind === "Broadcast";
   // A photo or certificate change: View opens the file of that side (old or new) in a dialog on this page.
   const { showFile, showLink, viewer } = useDocumentViewer();
   const [viewing, setViewing] = useState<string | null>(null);
@@ -189,7 +190,7 @@ export function ApprovalDetail({ request: selected, trail, trailNote, changes, f
             value={note}
             disabled={!open}
             onChange={(e) => onNoteChange(e.target.value)}
-            placeholder={isAssignment ? "Add a remark (kept on the assignment)..." : "Add a remark (kept on the request)..."}
+            placeholder={isAssignment ? "Add a remark (kept on the assignment)..." : isBroadcast ? "Add a remark (kept on the broadcast)..." : "Add a remark (kept on the request)..."}
             className="bg-surface disabled:opacity-60"
           />
         </FormField>
@@ -200,7 +201,11 @@ export function ApprovalDetail({ request: selected, trail, trailNote, changes, f
           <svg className="h-4 w-4 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
           </svg>
-          {isAssignment ? "Approve moves the Kebele assignment on in its workflow; Reject needs a reason" : "Approve moves the profile change on in its workflow; Reject needs a reason"}
+          {isAssignment
+            ? "Approve moves the Kebele assignment on in its workflow; Reject needs a reason"
+            : isBroadcast
+              ? "Approve does not send the broadcast: it is sent from the Broadcast page afterwards. Reject needs a reason"
+              : "Approve moves the profile change on in its workflow; Reject needs a reason"}
         </p>
         {decisionButtons}
       </div>

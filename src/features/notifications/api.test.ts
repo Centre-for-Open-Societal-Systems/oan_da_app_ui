@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { broadcastEvent, broadcastToKebele, broadcastToWoreda, fetchBroadcastDocument, listBroadcastRecords, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute } from "./api";
+import { broadcastApprovalLabel, broadcastEvent, broadcastToKebele, broadcastToWoreda, fetchBroadcastDocument, listBroadcastRecords, listNotifications, markAllNotificationsRead, markNotificationRead, notificationRoute, sendApprovedBroadcast } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -61,7 +61,7 @@ describe("notifications api", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/da-services/notifications/broadcast");
     expect(JSON.parse(String(init?.body))).toMatchObject({ woreda: "ET120205" });
-    expect(result).toEqual({ broadcastId: "B-1", recipients: 3, evidence: [] });
+    expect(result).toEqual({ broadcastId: "B-1", recipients: 3, evidence: [], approvalStatus: null });
   });
 
   it("broadcasts to a Kebele by its code", async () => {
@@ -71,7 +71,7 @@ describe("notifications api", () => {
 
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({ kebele: "ET04-W01-K03" });
-    expect(result).toEqual({ broadcastId: "B-2", recipients: 2, evidence: [] });
+    expect(result).toEqual({ broadcastId: "B-2", recipients: 2, evidence: [], approvalStatus: null });
   });
 
   it("sends the recipient group and the channels picked on the form, and leaves them out when not given", async () => {
@@ -120,9 +120,42 @@ describe("broadcast records", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain("/da-services/broadcasts?limit=100&start=0");
     expect(out).toEqual({
       total: 1,
-      items: [{ id: "DA-BCT-2026-0000001", broadcastId: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, deliveryStatus: "Queued", sentByMe: true, at: "2026-12-15T09:00:00", evidence: [{ documentId: "att-1", fileName: "plot.png" }] }],
+      items: [{ id: "DA-BCT-2026-0000001", broadcastId: "DA-BCT-2026-0000001", title: "Vouchers", body: "Collect them.", source: "Informational", scope: "woreda", scopeValue: "ET041006", area: { region: "ET04", zone: "ET0410", woreda: "ET041006", kebele: null }, recipientGroup: "Development Agents", channels: ["in_app"], recipients: 12, deliveryStatus: "Queued", approvalStatus: null, canSend: false, sentByMe: true, at: "2026-12-15T09:00:00", evidence: [{ documentId: "att-1", fileName: "plot.png" }] }],
     });
     expect(broadcastEvent(out.items[0])).toBe("broadcast:DA-BCT-2026-0000001");
+  });
+
+  it("reads the approval state and whether the user may send it", async () => {
+    const row = { id: "B-2", broadcast_id: "B-2", title: "T", body: null, source: null, region: null, zone: null, woreda: null, kebele: "ET01010803", recipient_group: "Development Agents", channels: ["in_app"], recipients: 1, delivery_status: null, approval_status: "Approved", can_send: true, sent_by_me: true, at: "2026-12-21T09:00:00" };
+    fetchMock.mockResolvedValueOnce(json(200, { data: [row, { ...row, id: "B-3", approval_status: "Pending", can_send: false }], meta: { total: 2 } }));
+    const { items } = await listBroadcastRecords();
+    expect(items.map((b) => [b.approvalStatus, b.canSend, b.deliveryStatus])).toEqual([["Approved", true, null], ["Pending", false, null]]);
+  });
+});
+
+describe("broadcast approval", () => {
+  it("says a DA's new broadcast is pending", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { message: "Broadcast submitted for approval.", data: { broadcast_id: "B-9", recipients: 1, approval_status: "Pending", delivery_status: null, can_send: false, evidence: [] } }));
+    expect((await broadcastToKebele({ title: "Title", body: "Message", kebeleCode: "ET01010803" })).approvalStatus).toBe("Pending");
+  });
+
+  it("sends an approved broadcast with a POST to its send link", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { data: { broadcast_id: "DA-BCT 1", recipients: 4, approval_status: "Approved", delivery_status: "Queued", can_send: false, evidence: [] } }));
+    const sent = await sendApprovedBroadcast("DA-BCT 1");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/v1/da-services/notifications/broadcast/DA-BCT%201/send");
+    expect(init?.method).toBe("POST");
+    expect(sent).toEqual({ broadcastId: "DA-BCT 1", recipients: 4, approvalStatus: "Approved", deliveryStatus: "Queued", canSend: false });
+  });
+
+  it("labels a broadcast that has not gone out, and nothing once it is sent", () => {
+    expect(broadcastApprovalLabel({ approvalStatus: "Pending", deliveryStatus: null, canSend: false })).toBe("Pending approval");
+    expect(broadcastApprovalLabel({ approvalStatus: "Rejected", deliveryStatus: null, canSend: false })).toBe("Rejected");
+    expect(broadcastApprovalLabel({ approvalStatus: "Approved", deliveryStatus: null, canSend: true })).toBe("Ready to send");
+    // Approved but not this user's to send, already sent, or from before approvals: the list shows what it did before.
+    expect(broadcastApprovalLabel({ approvalStatus: "Approved", deliveryStatus: null, canSend: false })).toBeNull();
+    expect(broadcastApprovalLabel({ approvalStatus: "Approved", deliveryStatus: "Queued", canSend: false })).toBeNull();
+    expect(broadcastApprovalLabel({ approvalStatus: null, deliveryStatus: null, canSend: false })).toBeNull();
   });
 });
 
