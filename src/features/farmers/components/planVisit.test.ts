@@ -101,15 +101,7 @@ describe("matchFarmers", () => {
   const farmers = [f("a", "Abebe Kebede", "+251911234567", "Gedo"), f("b", "Chaltu Dinkesa", "+251922334455", "Lume"), f("c", "No Phone", "", "Gedo")];
   const ids = (term: string) => matchFarmers(term, farmers).map((x) => x.id);
 
-  it("finds a farmer by phone number however it is typed", () => {
-    expect(ids("0911234567")).toEqual(["a"]);
-    expect(ids("911234567")).toEqual(["a"]);
-    expect(ids("+251911234567")).toEqual(["a"]);
-    expect(ids("+251 91 123 4567")).toEqual(["a"]);
-    expect(ids("0922")).toEqual(["b"]);
-  });
-
-  it("still finds by name and kebele, and lists everyone for an empty term", () => {
+  it("finds by name and kebele, and lists everyone for an empty term", () => {
     expect(ids("chaltu")).toEqual(["b"]);
     expect(ids("gedo")).toEqual(["a", "c"]);
     expect(ids("")).toEqual(["a", "b", "c"]);

@@ -106,13 +106,6 @@ export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery
   return all;
 }
 
-// Phone numbers as typed in Plan a Visit's farmer search, which narrows the farmers already loaded on the form.
-/** A phone number without its country code or leading 0: "+251 91 123 4567", "0911234567" and "911234567" all give "911234567". */
-export const phoneDigits = (phone: string) => phone.replace(/\D/g, "").replace(/^(251|0)/, "");
-
-/** True for a search text made of digits (with +, spaces, brackets or dashes), i.e. typed like a phone number. */
-export const looksLikePhone = (text: string) => /^[\d\s+()-]+$/.test(text.trim()) && phoneDigits(text) !== "";
-
 /** The text to show for a failed farmer call, following the backend's error table. */
 export function describeFarmerError(err: unknown): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : "Could not load farmers.";

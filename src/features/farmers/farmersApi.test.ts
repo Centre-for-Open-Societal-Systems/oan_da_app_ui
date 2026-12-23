@@ -11,7 +11,6 @@ import {
   fetchFarmerLandDetails,
   fetchFarmerVisits,
   listEveryFarmer,
-  looksLikePhone,
   FARMER_PAGE_SIZE,
   listFarmers,
   profileToFarmer,
@@ -114,11 +113,6 @@ describe("farmer calls", () => {
 
     await expect(listEveryFarmer({}, () => false)).resolves.toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("tells a phone number from other search text", () => {
-    expect(looksLikePhone("+251 91 123")).toBe(true);
-    expect(looksLikePhone("FR-123")).toBe(false);
   });
 
   it("sends an empty search text when the search box is empty", async () => {

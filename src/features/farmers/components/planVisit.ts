@@ -1,7 +1,6 @@
 import { isLatitude, isLongitude } from "@/lib/coords";
 import { todayIso } from "@/lib/utils";
 import { FARMERS } from "../data";
-import { looksLikePhone, phoneDigits } from "../farmersApi";
 import type { Farmer } from "../types";
 import type { PlanAreaScope } from "./planVisitArea";
 import { planVisit, planVisitsBatch, type BatchVisitItem, type PlannedVisit } from "../visitsApi";
@@ -255,15 +254,9 @@ export function isPastTimeToday(date: string, time: string, now: Date = new Date
 
 export const FORM_ID = "plan-visit-form";
 
-/**
- * Farmers whose name, phone or kebele contains the (lower-cased, trimmed) term; all of them when it is empty. A term of
- * digits is also matched against the phone number however it is written (+251…, 0…, with spaces).
- */
-export function matchFarmers(term: string, choices: Farmer[]): Farmer[] {
-  if (!term) return choices;
-  const digits = looksLikePhone(term) ? phoneDigits(term) : "";
-  return choices.filter((f) => `${f.name} ${f.phone} ${f.kebele}`.toLowerCase().includes(term) || (digits !== "" && phoneDigits(f.phone ?? "").includes(digits)));
-}
+/** Farmers whose name, phone or kebele contains the (lower-cased, trimmed) term; all of them when it is empty. */
+export const matchFarmers = (term: string, choices: Farmer[]) =>
+  term ? choices.filter((f) => `${f.name} ${f.phone} ${f.kebele}`.toLowerCase().includes(term)) : choices;
 
 const isSampleFarmer = (farmer: Farmer) => FARMERS.some((f) => f.id === farmer.id);
 
