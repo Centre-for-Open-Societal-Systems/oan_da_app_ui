@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { fetchMyTeamTree, listWholeTeam, type ApiAgent, type TeamTreeNode } from "@/features/agents";
 import { useAuthStore, type AuthUser } from "@/store/useAuthStore";
 
-// GET /rbac-assignments names each user (and who assigned the role) by their portal User id only. Their names come from
+// Screens hold users by their portal User id only. Their names come from
 // the registry the Admin can read: GET /agents/my-team (every DA Registry record, staff included, with its user / email /
 // DA-ID) and the DA Hierarchy tree (GET /agents/my-team/tree, each node's user and full name). The signed-in user is
 // named too: "Assigned by" is the Frappe User who made the assignment, most often this Admin.

@@ -97,7 +97,6 @@ const woredaQ = woreda ? `woreda=${encodeURIComponent(woreda)}` : "";
 await check("GET D/dashboard/summary", `${D}/dashboard/summary?${daQ}`, { needs: [daId] });
 await check("GET D/dashboard/today", `${D}/dashboard/today?${daQ}`, { needs: [daId] });
 await check("GET D/reports/activity", `${D}/reports/activity?${daQ}`, { needs: [daId] });
-await check("GET D/assignments/coverage", `${D}/assignments/coverage?${woredaQ}`, { needs: [woreda] });
 await check("GET D/assignments/me", `${D}/assignments/me`);
 await check("GET D/master/areas", `${D}/master/areas`);
 await check("GET D/master/kebeles", `${D}/master/kebeles?${woredaQ}`, { needs: [woreda] });
@@ -123,9 +122,6 @@ await check("GET D/grievances/{ticketId}", `${D}/grievances/${ticketId}`, { need
 await check("GET D/grievances/{ticketId}/timeline", `${D}/grievances/${ticketId}/timeline`, { needs: [ticketId] });
 
 // v2
-const rbac = await check("GET D/rbac-assignments", `${D}/rbac-assignments?limit=5`);
-const assignmentId = firstId(rbac, "name", "id", "assignment_id");
-await check("GET D/rbac-assignments/{id}", `${D}/rbac-assignments/${assignmentId}`, { needs: [assignmentId] });
 await check("GET D/profile/me", `${D}/profile/me`);
 const changes = await check("GET D/profile/change-requests", `${D}/profile/change-requests?limit=5`);
 const realRequestId = firstId(changes, "name", "id", "request_id");

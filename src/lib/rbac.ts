@@ -147,7 +147,6 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/government-calendar", title: "Government Calendar" },
   { prefix: "/lifecycle", title: "Lifecycle Management" },
   { prefix: "/feedback", title: "Internal Feedback" },
-  { prefix: "/farmers/new", title: "Farmer Registration" },
   { prefix: "/farmers/crop-report", title: "Crop Sown Survey" },
   { prefix: "/farmers/livestock-report", title: "Livestock Survey" },
   { prefix: "/farmers/", title: "Farmer Profile" },
