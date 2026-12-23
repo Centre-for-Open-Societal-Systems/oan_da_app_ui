@@ -30,3 +30,19 @@ export const advisorUpdatedDate = (a: Advisor) => a.updatedAt.split(",")[0];
 
 /** Second half of the "Directory status" line on the advisor page. */
 export const advisorStatusNote = (a: Advisor) => (a.status === "Active" ? "available in directory" : a.availability.toLowerCase());
+
+/**
+ * The area filter the directory opens with: the user's own Woreda (GET /me), else their own Region, by name as the
+ * advisors hold it. Null when /me gives neither (an Admin) or no advisor is listed there, so the list is not left empty.
+ */
+export function defaultAdvisorArea(
+  location: { region?: { name: string } | null; woreda?: { name: string } | null } | null | undefined,
+  advisors: Pick<Advisor, "region" | "woreda">[],
+): { key: "region" | "woreda"; value: string } | null {
+  const same = (a: string, b: string | undefined) => !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  for (const key of ["woreda", "region"] as const) {
+    const value = advisors.find((a) => same(a[key], location?.[key]?.name))?.[key];
+    if (value) return { key, value };
+  }
+  return null;
+}

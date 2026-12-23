@@ -38,7 +38,9 @@ export function AdvisorsWorkspace() {
 
   return (
     <div className="flex w-full flex-col gap-4">
+      {/* The DA and the Supervisor have no Advisors item in the sidebar: they come from their team page. */}
       {role === "DA" && <BackLink href="/my-teams" />}
+      {role === "Supervisor" && <BackLink href="/agents" />}
       {notice && <Banner tone="success" onDismiss={() => setNotice(null)}>{notice}</Banner>}
       {state === "error" && error && <Banner tone="error">{error}</Banner>}
       <AdvisorDirectory
