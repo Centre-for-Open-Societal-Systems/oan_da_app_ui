@@ -36,7 +36,10 @@ describe("toTodaysVisit", () => {
   it("reads the arrival state and note from the visit", () => {
     expect(toTodaysVisit(visit({ physical_status: "Physical Visit Complete" })).state).toBe("done");
     expect(toTodaysVisit(visit({ farmer_confirmation: "Confirmed", confirmation_note: "after 2 pm" }))).toMatchObject({ state: "confirmed", note: "Confirmed · after 2 pm" });
-    expect(toTodaysVisit(visit({ farmer_confirmation: "Unknown" }))).toMatchObject({ state: "tentative", note: "Not confirmed yet" });
+    // No confirmation from the API: no note is made up.
+    expect(toTodaysVisit(visit({ farmer_confirmation: "Unknown" }))).toMatchObject({ state: "tentative", note: "" });
+    expect(toTodaysVisit(visit({ farmer_confirmation: null })).note).toBe("");
+    expect(toTodaysVisit(visit({ farmer_confirmation: "Declined" })).note).toBe("Declined");
   });
 });
 

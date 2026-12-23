@@ -65,10 +65,11 @@ const arrivalState = (v: ApiVisit): ArrivalState => {
   return v.farmer_confirmation === "Confirmed" ? "confirmed" : "tentative";
 };
 
+// Only what the API says: a visit with no farmer confirmation (none sent, or "Unknown") has no note.
 const arrivalNote = (v: ApiVisit) => {
   if (v.physical_status === "Missed" || v.physical_status === "In progress") return v.physical_status;
-  const confirmation = v.farmer_confirmation && v.farmer_confirmation !== "Unknown" ? v.farmer_confirmation : "Not confirmed yet";
-  return v.confirmation_note ? `${confirmation} · ${v.confirmation_note}` : confirmation;
+  const confirmation = v.farmer_confirmation && v.farmer_confirmation !== "Unknown" ? v.farmer_confirmation : "";
+  return [confirmation, v.confirmation_note].filter(Boolean).join(" · ");
 };
 
 export const toTodaysVisit = (v: ApiVisit): TodaysVisit => ({

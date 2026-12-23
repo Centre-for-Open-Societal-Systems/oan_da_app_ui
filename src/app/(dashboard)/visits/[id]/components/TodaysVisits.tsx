@@ -92,7 +92,7 @@ export function TodaysVisits({ daId, onlyUsers, reload, canAct, canStart, onStar
                   {v.state === "done" && (
                     <span className="w-fit rounded-full border border-brand-border bg-brand-mint px-3 py-0.5 text-[12.5px] font-medium text-brand-green">Done</span>
                   )}
-                  <span className={cn("w-fit rounded-full border px-3 py-1 text-[12.5px] font-medium sm:ml-auto sm:shrink-0", style.pill)}>{v.note}</span>
+                  {v.note && <span className={cn("w-fit rounded-full border px-3 py-1 text-[12.5px] font-medium sm:ml-auto sm:shrink-0", style.pill)}>{v.note}</span>}
                   {v.gathering && v.completable && gatherings.canComplete && (
                     <CompleteGatheringButton busy={gatherings.completingId === v.id} onClick={() => gatherings.onComplete(v)} className="py-1" />
                   )}
