@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAreaNames } from "@/features/geo";
 import { listAttendanceDays, listWholeTeam, loadAgentCodeLists, nameAgentCodes, type AgentCodeLists, type ApiAgent, type ApiAttendanceDay } from "@/features/agents";
 import { EMPTY_SOURCE, type AttendanceAgent, type AttendanceSource } from "./attendanceData";
 
@@ -31,6 +32,22 @@ export function toAttendanceAgent(api: ApiAgent, lists: AgentCodeLists = { educa
     areas: { region: a.region ?? null, zone: a.zone ?? null, woreda: a.woreda ?? null, kebele: a.kebele ?? null },
     areaNames: { region: a.region_name ?? null, zone: a.zone_name ?? null, woreda: a.woreda_name ?? null, kebele: a.kebele_name ?? null },
   };
+}
+
+/** The API gave this DA's Kebele no name: `kebele_name` is empty, or repeats the code. */
+const unnamedKebele = (a: AttendanceAgent) => !a.areaNames?.kebele || a.areaNames.kebele === a.areas?.kebele;
+
+/**
+ * The DAs with their Kebele by name. A row the API did not name carries the code: `names` (code → name, from the geo
+ * lookup) gives its name, "Data Not Found" for a code the geo Master Data does not hold. A row the API named, or a
+ * code not read yet, stays as it is.
+ */
+export function withKebeleNames(agents: AttendanceAgent[], names: Record<string, string>): AttendanceAgent[] {
+  return agents.map((a) => {
+    const code = a.areas?.kebele;
+    const name = code && unnamedKebele(a) ? names[code] : undefined;
+    return name ? { ...a, kebele: name } : a;
+  });
 }
 
 // ---- Area filters (Region, Zone, Woreda, Kebele) ----
@@ -122,7 +139,14 @@ export interface TeamAttendance {
 
 /** The team (narrowed to the picked areas) and its attendance for the dates on screen. */
 export function useTeamAttendance(from: string, to: string, filters: AreaFilters = NO_AREA_FILTERS): TeamAttendance {
-  const team = useTeam();
+  const loaded = useTeam();
+  // Kebeles the API did not name, each with its Woreda: the lookup reads a Woreda's Kebeles when it is passed with them.
+  const codes = useMemo(
+    () => (loaded?.agents ?? []).flatMap((a) => (unnamedKebele(a) ? [a.areas?.woreda, a.areas?.kebele] : [])),
+    [loaded],
+  );
+  const names = useAreaNames(codes);
+  const team = useMemo(() => loaded && { ...loaded, agents: withKebeleNames(loaded.agents, names) }, [loaded, names]);
   const agents = useMemo(() => (team?.agents ?? []).filter((a) => inAreas(a, filters)), [team, filters]);
   const areas = useMemo(() => apiAreaFilters(filters), [filters]);
   const { days, failed } = useDays(agents, from, to, areas);
