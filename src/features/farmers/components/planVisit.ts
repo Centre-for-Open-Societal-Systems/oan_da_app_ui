@@ -126,6 +126,22 @@ export async function planFarmers(
 /** The farmer's phone number as the visit's `farmer_mobile`: "" when the farmer has none. */
 export const farmerMobile = (farmer: Farmer) => farmer.phone?.trim() ?? "";
 
+/** Mobile numbers typed on the form for farmers the list has none for, by farmer id. */
+export type TypedMobiles = Record<string, string>;
+
+/** A typed mobile number without its spaces and dashes. */
+const cleanMobile = (value: string) => value.trim().replace(/[\s-]/g, "");
+
+/** What is wrong with a typed mobile number, or null. It is optional: an empty one is fine. */
+export function mobileProblem(value: string): string | null {
+  const v = cleanMobile(value);
+  if (!v) return null;
+  return /^\+?\d{9,15}$/.test(v) ? null : "Enter a valid mobile number, e.g. +251911234567.";
+}
+
+/** The number the visit's SMS goes to: the farmer's own from the list, else the one typed on the form; "" with neither. */
+export const visitMobile = (farmer: Farmer, typed: TypedMobiles = {}) => farmerMobile(farmer) || cleanMobile(typed[farmer.id] ?? "");
+
 /** The farmers the visit's SMS cannot reach (no phone number); none when the SMS is not asked for. */
 export const farmersWithoutMobile = (farmers: Farmer[], notifySms: boolean) => (notifySms ? farmers.filter((f) => !farmerMobile(f)) : []);
 
@@ -141,7 +157,7 @@ export function toVisitEdit(request: BatchVisitItem): VisitEdit {
   const qa = (request.advisory_qa ?? []).map((row, i) => ({ id: i + 1, question: row.question, answer: row.answer }));
   return {
     request,
-    location: { plotRef: request.plot_ref ?? "", lat: request.location ? String(request.location.lat) : "", lng: request.location ? String(request.location.lng) : "" },
+    location: { plotRef: request.plot_ref ?? "", ...(request.plot_name && { plotName: request.plot_name }), lat: request.location ? String(request.location.lat) : "", lng: request.location ? String(request.location.lng) : "" },
     advisoryQa: qa.length > 0 ? qa : [{ id: 1, question: "", answer: "" }],
   };
 }
@@ -157,6 +173,8 @@ export function fromVisitEdit({ request, location, advisoryQa }: VisitEdit, now:
   if (isPastTimeToday(request.date, request.time, now)) return { error: "For today, pick the current time or later." };
   if (request.notify_farmer_sms && !request.farmer_mobile) return { error: "This farmer has no phone number for the SMS." };
   const next: BatchVisitItem = { ...request, purpose: request.purpose.trim(), plot_ref: location.plotRef };
+  if (location.plotName) next.plot_name = location.plotName;
+  else delete next.plot_name;
   if (parsed.location) next.location = parsed.location;
   else delete next.location;
   const reason = next.priority_reason?.trim();
@@ -171,6 +189,8 @@ export function fromVisitEdit({ request, location, advisoryQa }: VisitEdit, now:
 /** A farmer's visit location as typed: the plot (plot_ref) and the plot's latitude / longitude. */
 export interface PlotLocation {
   plotRef: string;
+  /** The picked plot as the list shows it, sent as plot_name. */
+  plotName?: string;
   lat: string;
   lng: string;
 }
@@ -275,6 +295,24 @@ export interface PlanArea {
 
 export const EMPTY_PLAN_AREA: PlanArea = { region: "", zone: "", woreda: "", kebele: "" };
 
+/** The area codes POST /visits requires. */
+export interface VisitGeoCodes {
+  region_code: string;
+  zone_code: string;
+  woreda_code: string;
+  kebele_code: string;
+}
+
+/**
+ * The visit's area codes: the form's area (the user's own levels and the ones they picked), with any level it leaves
+ * empty taken from the DA the visit is for. Null when a level is still missing, since the backend takes all four or none.
+ */
+export function visitGeoCodes(area: PlanArea, agent?: { region?: string | null; zone?: string | null; woreda?: string | null; kebele?: string | null } | null): VisitGeoCodes | null {
+  const code = (level: keyof PlanArea) => area[level]?.trim() || agent?.[level]?.trim() || "";
+  const codes = { region_code: code("region"), zone_code: code("zone"), woreda_code: code("woreda"), kebele_code: code("kebele") };
+  return Object.values(codes).every(Boolean) ? codes : null;
+}
+
 /** The levels that sit under each level: picking a level clears them, since their options change. */
 const LEVELS_BELOW: Record<keyof PlanArea, (keyof PlanArea)[]> = {
   region: ["zone", "woreda", "kebele"],
@@ -307,4 +345,27 @@ export function applyLocked(area: PlanArea, locked: PlanAreaScope["locked"]): Pl
     if (own) next[level] = own.id;
   }
   return next;
+}
+
+/** What each farmer's visit has of its own in a batch: when, how long and what for. The visit type is common. */
+export interface FarmerVisitDetails {
+  /** "2026-10-16" */
+  date: string;
+  /** "10:30" */
+  time: string;
+  duration_min: number;
+  purpose: string;
+}
+
+/** A farmer's details as their card starts: today, the current time, 45 minutes and no purpose yet. */
+export const newFarmerVisitDetails = (): FarmerVisitDetails => ({ date: todayIso(), time: nowHm(), duration_min: 45, purpose: "" });
+
+/** What is missing or wrong in one farmer's details, or null when the visit can be planned with them. */
+export function farmerDetailsProblem(d: FarmerVisitDetails, now: Date = new Date()): string | null {
+  if (!d.purpose.trim()) return "Enter the purpose of the visit.";
+  if (!d.date) return "Choose a date.";
+  if (d.date < todayIso(now)) return "You cannot select past date for visit.";
+  if (!d.time) return "Choose a time.";
+  if (isPastTimeToday(d.date, d.time, now)) return "For today, pick the current time or later.";
+  return null;
 }

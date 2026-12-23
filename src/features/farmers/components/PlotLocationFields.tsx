@@ -41,6 +41,12 @@ const plotLabels = (plots: Plot[]) => {
   return texts.map((t, i) => (!t ? `Plot ${i + 1}` : texts.indexOf(t) !== texts.lastIndexOf(t) ? `${t} (Plot ${i + 1})` : t));
 };
 
+/** The picked plot as the list shows it (sent as plot_name); undefined when no plot is picked. */
+const plotNameOf = (plots: Plot[] | null, code: string) => {
+  const at = (plots ?? []).findIndex((p) => p.code === code);
+  return at < 0 || !plots ? undefined : plotLabels(plots)[at];
+};
+
 interface RowProps {
   farmer: Farmer;
   value: PlotLocation;
@@ -61,7 +67,7 @@ export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = 
   const { plots, failed } = useFarmerPlots(registryId);
 
   useEffect(() => {
-    if (plots?.length === 1 && !value.plotRef) onChange(farmer, { plotRef: plots[0].code });
+    if (plots?.length === 1 && !value.plotRef) onChange(farmer, { plotRef: plots[0].code, plotName: plotLabels(plots)[0] });
   }, [plots, value.plotRef, farmer, onChange]);
 
   // Latitude / longitude are the picked plot's, from its land record; empty with no plot picked.
@@ -91,7 +97,7 @@ export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = 
           hint={noPlots ? (failed ? "The farmer's plots could not be loaded, so a visit cannot be planned." : "This farmer has no registered plot, so a visit cannot be planned.") : "From the farmer's registered plots"}
           hintTone={noPlots ? "error" : "muted"}
         >
-          <Select id={id("plot")} className="h-10" value={value.plotRef} onChange={(e) => onChange(farmer, { plotRef: e.target.value })} disabled={!plots || plots.length === 0}>
+          <Select id={id("plot")} className="h-10" value={value.plotRef} onChange={(e) => onChange(farmer, { plotRef: e.target.value, plotName: plotNameOf(plots, e.target.value) })} disabled={!plots || plots.length === 0}>
             <option value="">{placeholder}</option>
             {plots &&
               plotLabels(plots).map((label, i) => (

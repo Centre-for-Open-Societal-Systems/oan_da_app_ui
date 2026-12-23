@@ -11,8 +11,9 @@ import { DaPicker } from "./DaPicker";
 import { PlanVisitBatchResult } from "./PlanVisitBatchResult";
 import { FarmerPicker } from "./FarmerPicker";
 import { FarmerSearch } from "./FarmerSearch";
+import { FarmerVisitFields } from "./FarmerVisitFields";
 import { SelectedFarmerCard } from "./SelectedFarmerCard";
-import { ADVISORY_VISIT, FORM_ID, MAX_BATCH_FARMERS, type VisitPreset } from "./planVisit";
+import { ADVISORY_VISIT, EMPTY_LOCATION, FORM_ID, MAX_BATCH_FARMERS, type VisitPreset } from "./planVisit";
 import { PlanAreaFields, usePlanArea } from "./PlanAreaFields";
 import { PlanGatheringFields, PlanGatheringSuccess } from "./PlanGatheringFields";
 import { PlanVisitSuccess } from "./PlanVisitSuccess";
@@ -48,7 +49,7 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
   const initial = farmers ?? (farmer ? [farmer] : []);
   // The visit's area: the levels the user sees and their own (locked) levels, from their role and /me.
   const planArea = usePlanArea();
-  const v = usePlanVisit(initial, preset, planArea.area.kebele || null);
+  const v = usePlanVisit(initial, preset, planArea.area.kebele || null, planArea.area);
   const g = usePlanGathering(initial, { isOfficer: v.isOfficer, assignee: v.assignee });
   // More farmers than a visit takes: open on the gathering tab.
   const tooManyForVisit = initial.length > MAX_BATCH_FARMERS;
@@ -56,6 +57,19 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
   const isGathering = allowGathering && tab === "gathering";
 
   const isSchedule = mode === "schedule";
+  // A batch: each farmer's own date, time, duration, purpose, location and mobile number sit on their card.
+  const isBatch = v.selected.length > 1;
+  const farmerDetails = (f: Farmer) => (
+    <FarmerVisitFields
+      farmer={f}
+      details={v.detailsOf(f)}
+      onDetailsChange={v.setDetails}
+      location={v.locations[f.id] ?? EMPTY_LOCATION}
+      onLocationChange={v.setLocation}
+      mobile={v.mobiles[f.id] ?? ""}
+      onMobileChange={v.setMobile}
+    />
+  );
   const showBatch = v.view === "batch" && !!v.batch;
   const done = isGathering ? !!g.result : !!v.result || showBatch;
   const title = isGathering ? "Plan a Gathering" : isSchedule ? "Schedule Visit" : "Plan a Visit";
@@ -176,10 +190,15 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
         </Banner>
       )}
       {v.result && (
-        <PlanVisitSuccess result={v.result} visitType={v.visitType} isSchedule={isSchedule} notifySms={v.notifySms} questionCount={v.visitType === ADVISORY_VISIT ? v.advisoryQa.filter((qa) => qa.question.trim()).length : 0} />
+        <PlanVisitSuccess result={v.result} visitType={v.visitType} isSchedule={isSchedule} notifySms={v.notifySms && v.noSms.length === 0} questionCount={v.visitType === ADVISORY_VISIT ? v.advisoryQa.filter((qa) => qa.question.trim()).length : 0} />
       )}
       {showBatch && !v.result && (
-        <PlanVisitBatchResult rows={v.batch!} notifySms={v.notifySms} onDiscard={v.discard} onResubmit={v.resubmit} submitting={v.submitting} />
+        <PlanVisitBatchResult rows={v.batch!} notifySms={v.notifySms && v.noSms.length === 0} onDiscard={v.discard} onResubmit={v.resubmit} submitting={v.submitting} />
+      )}
+      {(v.result || showBatch) && v.noSms.length > 0 && (
+        <p id="visit-no-sms" className="mt-3 text-center text-[13px] text-orange-800">
+          No SMS for {v.noSms.join(", ")} (no phone number). The SMS goes only to farmers with a number.
+        </p>
       )}
       {/* Kept mounted (hidden) under a result so "Change details" / "Retry failed" reuse the values entered. */}
       <form
@@ -197,7 +216,7 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
               Farmer <span className="text-danger">*</span>
             </p>
             <ul className="flex flex-col gap-2">
-              {v.selected.map((f) => <SelectedFarmerCard key={f.id} farmer={f} />)}
+              {v.selected.map((f) => <SelectedFarmerCard key={f.id} farmer={f}>{isBatch ? farmerDetails(f) : null}</SelectedFarmerCard>)}
             </ul>
           </div>
         ) : (
@@ -213,14 +232,13 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
           query={v.query}
           showCount={v.searched && !!v.term}
           onClearSearch={() => v.changeQuery("")}
-          overrides={v.overrides}
-          onDetailsChange={v.setOverride}
-          readCommon={v.commonDetails}
+          renderDetails={farmerDetails}
         />
         </>
         )}
+        {isBatch && <p className="text-[13px] text-muted">The visit type below is the same for every farmer. Date, time, duration, purpose and location are set on each farmer above.</p>}
         <VisitTypePicker value={v.visitType} onChange={v.setVisitType} />
-        <VisitDetailsFields selected={v.selected} preset={preset} isSchedule={isSchedule}           locations={v.locations}
+        <VisitDetailsFields selected={v.selected} preset={preset} isSchedule={isSchedule} batch={isBatch} locations={v.locations}
           onLocationChange={v.setLocation}
           priority={v.priority}
           onPriorityChange={v.setPriority}
@@ -228,6 +246,8 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
           onPriorityReasonChange={v.setPriorityReason}
           notifySms={v.notifySms}
           onNotifySmsChange={v.setNotifySms}
+          mobiles={v.mobiles}
+          onMobileChange={v.setMobile}
         />
       </form>
       </div>

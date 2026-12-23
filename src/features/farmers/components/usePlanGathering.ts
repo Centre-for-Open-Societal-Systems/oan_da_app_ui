@@ -114,7 +114,8 @@ export function usePlanGathering(initial: Farmer[], { isOfficer, assignee }: { i
         user: owner,
         title: details.title.trim(),
         ...(details.purpose.trim() && { purpose: details.purpose.trim() }),
-        scheduled_at: `${details.date} ${details.time}:00`,
+        scheduled_date: details.date,
+        scheduled_time: details.time,
         location: {
           name: details.venue.trim(),
           ...(details.landmark.trim() && { landmark: details.landmark.trim() }),
