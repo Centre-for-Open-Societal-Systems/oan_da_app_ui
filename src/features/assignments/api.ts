@@ -47,24 +47,6 @@ export interface GeoArea {
   sort_order: number;
 }
 
-export interface KebeleCoverage {
-  kebele: string;
-  kebele_name: string;
-  woreda: string;
-  agents: number;
-  agent_ids: string[];
-  farmers: number;
-  /** Farmer Registry link pending; null until then. */
-  households: number | null;
-  coverage: "Full" | "Agent on leave" | "Flagged" | "Uncovered";
-}
-
-export interface CoverageResponse {
-  woreda: string;
-  kebeles: KebeleCoverage[];
-  summary: { kebeles: number; full: number; uncovered: number; flagged: number; agent_on_leave: number };
-}
-
 /** One stored assignment decision (history rows, and the answer to an assign). */
 export interface AssignmentRecord {
   name: string;
@@ -88,12 +70,6 @@ export interface AssignmentRecord {
 export async function listAssignments(p: { woreda?: string; q?: string; limit?: number; start?: number } = {}): Promise<{ rows: ApiAssignmentRow[]; total: number; summary: AssignmentSummary }> {
   const res = await authRequest<{ data: ApiAssignmentRow[]; meta: { total: number; summary: AssignmentSummary } }>(`/da-services/assignments${queryString({ limit: 500, ...p })}`);
   return { rows: res.data, total: res.meta.total, summary: res.meta.summary };
-}
-
-/** GET /assignments/coverage: one tile per Kebele of the Woreda (a Supervisor's own when left out). */
-export async function fetchCoverage(woreda?: string): Promise<CoverageResponse> {
-  const res = await authRequest<{ data: CoverageResponse }>(`/da-services/assignments/coverage${queryString({ woreda })}`);
-  return res.data;
 }
 
 /**
@@ -174,7 +150,7 @@ export interface FarmerAssignmentRecord extends Omit<FarmerAssignmentRequest, "a
 }
 
 /**
- * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike POST /farmer-links it
+ * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike the old farmer link it
  * works whatever the agent's association mode; 409 when the farmer is already assigned to that agent.
  */
 export async function assignFarmer(body: FarmerAssignmentRequest): Promise<FarmerAssignmentRecord> {

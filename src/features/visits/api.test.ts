@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, formatVisitTime, listFarmerAdvisory, listLatestVisits, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
+import { canActOnVisit, canAddEvidence, canCancel, canLogOutcome, canReschedule, canStartVisit, cancelVisit, evidenceProblem, fetchActivityReport, fetchVisit, followUpSkippedText, formatVisitTime, listFarmerAdvisory, listLatestVisits, listVisits, rescheduleVisit, startVisit, submitVisitOutcome, toVisitRecord, uploadVisitEvidence, type ApiVisit } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -44,6 +44,16 @@ describe("listVisits", () => {
 
     await expect(listVisits({ date: "2026-10-16" })).resolves.toEqual({ items: [apiVisit], total: 1 });
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/visits?date=2026-10-16");
+  });
+
+  it("builds scheduled_at from the backend's scheduled_date and scheduled_time", async () => {
+    const { scheduled_at: _gone, ...row } = apiVisit;
+    void _gone;
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ ...row, scheduled_date: "2026-12-17", scheduled_time: "22:58:00" }, row], meta: { total: 2 } })));
+
+    const { items } = await listVisits();
+    expect(items.map((v) => v.scheduled_at)).toEqual(["2026-12-17T22:58:00", null]);
+    expect(toVisitRecord(items[0])).toMatchObject({ time: "22:58", scheduledDate: "2026-12-17" });
   });
 
   it("passes da_id and leaves it out when there is none", async () => {
@@ -224,7 +234,7 @@ describe("visit detail and outcome", () => {
 
   it("submits the outcome with the next action", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { ...apiVisit, physical_status: "Physical Visit Complete", ui_status: "Completed" } })));
-    const body = { observed: "Rust on lower leaves", advice_given: "Spray fungicide", next_action: { type: "Follow-up visit" as const, note: "Check rust", date: "2026-10-22" }, client_op_id: "op-2" };
+    const body = { observed: "Rust on lower leaves", advice_given: "Spray fungicide", next_action: { type: "Follow-up visit" as const, note: "Check rust", date: "2026-10-22", time: "14:15" }, client_op_id: "op-2" };
 
     await expect(submitVisitOutcome("DA-VIS-1", body)).resolves.toMatchObject({ ui_status: "Completed" });
 
@@ -283,14 +293,24 @@ describe("listFarmerAdvisory", () => {
 describe("reschedule, cancel and weekly report", () => {
   const ok = (data: unknown) => new Response(JSON.stringify({ data }));
 
-  it("reschedules with date, time and reason and returns the new visit", async () => {
+  it("returns why a follow-up visit was skipped, with the text for the DA", async () => {
+    const follow_up_skipped = { conflicting_visit_id: "DA-VIS-2026-0381308", conflicting_visit_type: "Services", conflicting_visit_status: "Planned", blocked_specializations: ["Services"], plot_ref: "PLOT-F3" };
+    fetchMock.mockResolvedValueOnce(ok({ ...apiVisit, physical_status: "Physical Visit Complete", follow_up_task: "DA-TSK-1", follow_up_visit: null, follow_up_skipped }));
+
+    const closed = await submitVisitOutcome("DA-VIS-1", { observed: "x", next_action: { type: "Follow-up visit", date: "2026-11-17", time: "14:15" }, client_op_id: "op-9" });
+    expect(closed.follow_up_skipped).toEqual(follow_up_skipped);
+    expect(followUpSkippedText(closed.follow_up_skipped!)).toBe("The follow-up visit was not scheduled: visit DA-VIS-2026-0381308 (Services, Planned) already covers this plot. The follow-up task was created.");
+    expect(followUpSkippedText({ conflicting_visit_id: "DA-VIS-7" })).toBe("The follow-up visit was not scheduled: visit DA-VIS-7 already covers this plot. The follow-up task was created.");
+  });
+
+  it("reschedules with scheduled_date, scheduled_time and reason and returns the new visit", async () => {
     fetchMock.mockResolvedValueOnce(ok({ ...apiVisit, name: "DA-VIS-NEW" }));
 
     await expect(rescheduleVisit("DA-VIS-1", { date: "2026-10-18", time: "11:00", reason: "Farmer unavailable" })).resolves.toMatchObject({ name: "DA-VIS-NEW" });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/da-services/visits/DA-VIS-1/reschedule");
-    expect(JSON.parse(init!.body as string)).toEqual({ date: "2026-10-18", time: "11:00", reason: "Farmer unavailable" });
+    expect(JSON.parse(init!.body as string)).toEqual({ scheduled_date: "2026-10-18", scheduled_time: "11:00", reason: "Farmer unavailable" });
   });
 
   it("cancels with a reason", async () => {

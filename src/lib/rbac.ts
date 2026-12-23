@@ -93,7 +93,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Broadcast", href: "/broadcast", roles: ["DA", "Supervisor", "Executive", "CommsOfficer", "Admin"], part: 1 },
       // The Supervisor broadcasts to their Woreda from Broadcast. The Communications Officer's rail is Dashboard,
       // Knowledge Base and Broadcast only.
-      // Admin maintains the directory; DAs open it from My Teams.
+      // Admin maintains the directory; DAs and Supervisors open it from the Advisors button of their team page.
       { title: "Advisors", href: "/advisors", roles: ["Executive", "Admin"], part: 1 },
     ],
   },
@@ -147,7 +147,6 @@ export const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/government-calendar", title: "Government Calendar" },
   { prefix: "/lifecycle", title: "Lifecycle Management" },
   { prefix: "/feedback", title: "Internal Feedback" },
-  { prefix: "/farmers/new", title: "Farmer Registration" },
   { prefix: "/farmers/crop-report", title: "Crop Sown Survey" },
   { prefix: "/farmers/livestock-report", title: "Livestock Survey" },
   { prefix: "/farmers/", title: "Farmer Profile" },

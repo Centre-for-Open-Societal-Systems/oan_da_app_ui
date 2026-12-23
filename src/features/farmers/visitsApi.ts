@@ -1,7 +1,11 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
+import { toSchedule } from "@/lib/schedule";
 
-/** Body of POST /v1/da-services/visits. A DA plans for themself; an officer must also send `da_id`. */
+/**
+ * A visit to plan, as the form holds it. A DA plans for themself; an officer must also send `da_id`. POST /visits takes
+ * `date` and `time` as scheduled_date and scheduled_time (see toWire).
+ */
 export interface PlanVisitRequest {
   farmer_id: string;
   /** The farmer's display name as the UI shows it; required, stored as sent (no registry lookup on the backend). */
@@ -16,10 +20,21 @@ export interface PlanVisitRequest {
   visit_type: string;
   purpose: string;
   duration_min: number;
+  /** Optional on the backend (null when left out); the form always has one. */
   priority: "Low" | "Medium" | "High";
   priority_reason?: string;
-  /** The farmer's plot the visit is for: a plot_id from GET /farmers/{id}/plots (as on the Holdings tab). */
-  plot_ref?: string;
+  /**
+   * The farmer's plot the visit is for (a plot id from the farmer's land details). Required: a second open visit for
+   * the same farmer and plot with an overlapping specialization is refused (409).
+   */
+  plot_ref: string;
+  /** The plot as the form shows it, stored as sent. */
+  plot_name?: string;
+  /** The visit's area: one Region / Zone / Woreda / Kebele chain inside the caller's own area. All four are required. */
+  region_code: string;
+  zone_code: string;
+  woreda_code: string;
+  kebele_code: string;
   location?: { lat: number; lng: number };
   notify_farmer_sms: boolean;
   /** The farmer's phone number as the farmers list shows it; the backend requires it when `notify_farmer_sms` is true. */
@@ -40,14 +55,23 @@ export interface PlannedVisit {
   farmer_name?: string | null;
   visit_type: string;
   physical_status: string;
-  scheduled_at: string;
+  /** "2026-10-16" */
+  scheduled_date?: string | null;
+  /** "10:30:00" */
+  scheduled_time?: string | null;
   duration_min: number;
-  priority: string;
+  priority?: string | null;
 }
 
-/** POST /v1/da-services/visits (201). */
+/** A visit as POST /visits takes it: the form's date and time under the backend's names. */
+const toWire = <T extends { date: string; time: string }>({ date, time, ...rest }: T) => ({ ...rest, ...toSchedule(date, time) });
+
+/**
+ * POST /v1/da-services/visits (201). A second open visit for the same farmer and plot with an overlapping
+ * specialization is refused with 409; its message names the visit already planned.
+ */
 export async function planVisit(body: PlanVisitRequest): Promise<PlannedVisit> {
-  const res = await authRequest<{ data: PlannedVisit }>("/da-services/visits", { method: "POST", body });
+  const res = await authRequest<{ data: PlannedVisit }>("/da-services/visits", { method: "POST", body: toWire(body) });
   return res.data;
 }
 
@@ -81,7 +105,7 @@ const toBatchResult = (data: RawBatch): PlanVisitsBatchResult => ({
  */
 export async function planVisitsBatch(body: PlanVisitsBatchRequest): Promise<PlanVisitsBatchResult> {
   try {
-    const res = await authRequest<{ data: RawBatch }>("/da-services/visits", { method: "POST", body });
+    const res = await authRequest<{ data: RawBatch }>("/da-services/visits", { method: "POST", body: { ...body, visits: body.visits.map(toWire) } });
     return toBatchResult(res.data);
   } catch (err) {
     const data = err instanceof ApiError && err.status === 400 ? (err.body as { data?: RawBatch } | null)?.data : undefined;

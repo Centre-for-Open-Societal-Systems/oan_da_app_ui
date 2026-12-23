@@ -2,11 +2,17 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { FormField } from "@/components/ui/FormField";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
 import type { Farmer } from "../types";
 import type { BatchVisitItem } from "../visitsApi";
 import { FarmerAvatar } from "./FarmerAvatar";
-import { registryCode, type BatchRow } from "./planVisit";
+import { AdvisoryQaFields } from "./AdvisoryQaFields";
+import { ADVISORY_VISIT, fromVisitEdit, PRIORITY_LEVELS, registryCode, toVisitEdit, type BatchRow, type PlotLocation, type VisitEdit } from "./planVisit";
+import { PlotLocationRow } from "./PlotLocationFields";
 import { VisitItemFields } from "./VisitItemFields";
 
 interface PlanVisitBatchResultProps {
@@ -23,13 +29,20 @@ interface PlanVisitBatchResultProps {
 const visits = (n: number) => `${n} visit${n === 1 ? "" : "s"}`;
 
 // Outcome of a batch plan: one row per farmer, planned (visit id) or failed (the backend's reason) with Edit /
-// Discard. Edit opens that farmer's own details in the row; Resubmit sends only them.
+// Discard. Edit opens everything that was sent for that farmer in the row (visit type, date, time, duration, purpose,
+// priority, plot, SMS and the Advisory questions); Resubmit sends only them.
 export function PlanVisitBatchResult({ rows, onDiscard, onResubmit, submitting, notifySms = true }: PlanVisitBatchResultProps) {
   const failed = rows.filter((r) => r.reason);
   const done = rows.length - failed.length;
-  const [editing, setEditing] = useState<{ farmerId: string; request: BatchVisitItem } | null>(null);
+  const [editing, setEditing] = useState<({ farmerId: string } & VisitEdit) | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const patch = (change: Partial<BatchVisitItem>) => setEditing((e) => e && { ...e, request: { ...e.request, ...change } });
+  const patchLocation = (_farmer: Farmer, change: Partial<PlotLocation>) => setEditing((e) => e && { ...e, location: { ...e.location, ...change } });
+  const closeEdit = () => {
+    setEditing(null);
+    setEditError(null);
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -78,7 +91,10 @@ export function PlanVisitBatchResult({ rows, onDiscard, onResubmit, submitting, 
                       {r.request && (
                         <button
                           type="button"
-                          onClick={() => setEditing({ farmerId: r.farmer.id, request: r.request! })}
+                          onClick={() => {
+                            setEditing({ farmerId: r.farmer.id, ...toVisitEdit(r.request!) });
+                            setEditError(null);
+                          }}
                           disabled={submitting}
                           className="h-7 rounded-md border border-brand-green bg-white px-2.5 text-[12.5px] font-semibold text-brand-green transition-colors hover:bg-brand-wash disabled:opacity-50"
                         >
@@ -103,13 +119,34 @@ export function PlanVisitBatchResult({ rows, onDiscard, onResubmit, submitting, 
                   className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-white p-3"
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    await onResubmit(r.farmer, editing.request);
-                    setEditing(null);
+                    const { request, error } = fromVisitEdit(editing);
+                    if (!request) return setEditError(error ?? "Check the details.");
+                    await onResubmit(r.farmer, request);
+                    closeEdit();
                   }}
                 >
                   <VisitItemFields idPrefix={`edit-${r.farmer.id}`} value={editing.request} onChange={patch} />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <FormField label="Priority" htmlFor={`edit-${r.farmer.id}-priority`}>
+                      <Select id={`edit-${r.farmer.id}-priority`} className="h-9" value={editing.request.priority} onChange={(e) => patch({ priority: e.target.value as BatchVisitItem["priority"] })}>
+                        {PRIORITY_LEVELS.map((p) => <option key={p}>{p}</option>)}
+                      </Select>
+                    </FormField>
+                    <FormField label="Priority reason" htmlFor={`edit-${r.farmer.id}-priority-reason`} className="sm:col-span-2">
+                      <Input id={`edit-${r.farmer.id}-priority-reason`} className="h-9" placeholder="e.g. Overdue by 4 days" maxLength={140} value={editing.request.priority_reason ?? ""} onChange={(e) => patch({ priority_reason: e.target.value })} />
+                    </FormField>
+                  </div>
+                  <PlotLocationRow farmer={r.farmer} value={editing.location} onChange={patchLocation} showName={false} idPrefix="edit" />
+                  {editing.request.visit_type === ADVISORY_VISIT && (
+                    <AdvisoryQaFields idPrefix={`edit-${r.farmer.id}-qa`} items={editing.advisoryQa} onChange={(advisoryQa) => setEditing((e) => e && { ...e, advisoryQa })} />
+                  )}
+                  <label className={cn("flex items-center gap-2.5 text-[13.5px]", editing.request.farmer_mobile ? "cursor-pointer text-ink" : "cursor-not-allowed text-muted")}>
+                    <Checkbox checked={editing.request.notify_farmer_sms} disabled={!editing.request.farmer_mobile} onChange={(e) => patch({ notify_farmer_sms: e.target.checked })} />
+                    Notify the farmer by SMS{editing.request.farmer_mobile ? "" : " (no phone number)"}
+                  </label>
+                  {editError && <p role="alert" className="text-[12.5px] text-danger">{editError}</p>}
                   <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setEditing(null)} disabled={submitting}>
+                    <Button type="button" variant="outline" size="sm" onClick={closeEdit} disabled={submitting}>
                       Cancel
                     </Button>
                     <Button type="submit" variant="brand" size="sm" disabled={submitting}>

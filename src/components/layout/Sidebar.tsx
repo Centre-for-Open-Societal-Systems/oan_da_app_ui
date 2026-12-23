@@ -155,7 +155,7 @@ export function Sidebar() {
   }, [pathname, closeMobile]);
 
   // Nested routes (/farmers/123, /visits/5/outcome, /agents/daid) keep their parent link active. The longest
-  // matching href wins so /farmers/new can't be claimed by a shorter sibling.
+  // matching href wins so /farmers/crop-report can't be claimed by a shorter sibling.
   const items = groups.flatMap((g) => g.items);
   const bestMatch = (path: string) =>
     items.filter((item) => path === item.href || path.startsWith(item.href + "/")).sort((a, b) => b.href.length - a.href.length)[0]?.href;

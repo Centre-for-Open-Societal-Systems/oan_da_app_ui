@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { fetchFarmerUpdateStatus, listFarmerLinks, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
+import { fetchFarmerUpdateStatus, retryFarmerUpdate, updateFarmer } from "@/features/farmers";
 import { retryGrievanceSync } from "@/features/grievances";
 import { changedFields, changeRows, describeChangeRequestError, describeProfileError, fetchAgentProfile, fetchMyProfile, fetchProfileDocument, isPendingChange, listChangeRequests, profileFieldLabel, fetchRegistryDocument, requestAction, requestSection, submitChangeRequest, submitChangeRequestGroups, uploadFileName, uploadProfileDocument, type ChangeRequest, type ChangeRequestGroup } from "./api";
 
@@ -301,15 +301,6 @@ describe("farmer updates and links", () => {
     await retryFarmerUpdate("E-1");
 
     expect(call(0)).toEqual({ url: "/v1/da-services/farmers/updates/E-1/retry", method: "POST" });
-  });
-
-  it("lists farmer links", async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { data: [] }));
-
-    await listFarmerLinks({ daId: "DA-000001", active: true });
-
-    const query = new URL(call(0).url, "http://x").searchParams;
-    expect(Object.fromEntries(query)).toEqual({ da_id: "DA-000001", is_active: "1" });
   });
 });
 

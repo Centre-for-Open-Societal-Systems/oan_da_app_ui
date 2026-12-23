@@ -7,14 +7,14 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { FormField } from "@/components/ui/FormField";
 import { Select } from "@/components/ui/Select";
-import { addFarmersToSegment, describeAddResult, listBeneficiarySegments, segmentTitle, type ApiSegment } from "@/features/beneficiaries";
+import { addFarmersToSegment, describeAddResult, EligibilityChecklist, hasEligibility, listBeneficiarySegments, NO_CRITERIA_TEXT, type ApiSegment } from "@/features/beneficiaries";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -37,7 +37,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { RowAction } from "@/components/ui/RowAction";
 import { Banner } from "@/components/ui/Banner";
 import { fileDate, type CsvColumn } from "@/lib/download";
-import { downloadTable, formatLabel } from "@/lib/export";
+import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
 import { useAreaFilter } from "@/features/geo";
 
@@ -45,7 +45,8 @@ import { useAreaFilter } from "@/features/geo";
 // that page's, not the list's.
 const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
-const SEARCH_PLACEHOLDER = "Search name, Farmer-ID or phone…";
+// The registry's search looks at the name and the Farmer-ID.
+const SEARCH_PLACEHOLDER = "Search name or Farmer-ID…";
 
 // The visible table columns (Farmer Details split into name / email / phone).
 const EXPORT_COLUMNS: CsvColumn<Farmer>[] = [
@@ -75,11 +76,16 @@ export function FarmersTable() {
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
   const [segmentId, setSegmentId] = useState("");
   const [addingToSegment, setAddingToSegment] = useState(false);
+  // The eligibility checklist of the selected farmers, over the package choice.
+  const [checking, setChecking] = useState(false);
+  const segment = segments?.find((s) => s.name === segmentId);
+  const hasCriteria = hasEligibility(segment);
   const role = useAuthStore((s) => s.role);
   const isDA = role === "DA";
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
   // server, so they cover every page; the Status filter only narrows the page on screen.
   const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
@@ -121,12 +127,15 @@ export function FarmersTable() {
     };
   }, [isAddOpen, segments]);
 
-  const addToBeneficiaries = async () => {
-    if (!segmentId) return;
+  const addToBeneficiaries = async (farmers: Farmer[]) => {
+    if (!segment) return;
     setAddingToSegment(true);
-    const result = await addFarmersToSegment(selectedFarmers, segmentId);
+    const result = await addFarmersToSegment(farmers, segment);
     setAddingToSegment(false);
-    const { tone, text } = describeAddResult(result, segmentTitle(segments ?? [], segmentId));
+    setChecking(false);
+    // Read again on the next open: a package's criteria may have changed meanwhile.
+    setSegments(null);
+    const { tone, text } = describeAddResult(result, segment.title || segment.name);
     setNoticeTone(tone);
     setNotice(
       <>
@@ -139,6 +148,24 @@ export function FarmersTable() {
   };
 
   const rows = applyFilters(source, filters);
+
+  // Every farmer matching the search and filters (every page of GET /farmers), not only the page on screen.
+  const exportAll = async (format: ExportFormat) => {
+    setExporting(true);
+    setNotice(null);
+    try {
+      const all = await nameFarmerAreas((await listEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
+      const exported = applyFilters(all, filters);
+      downloadTable(format, `farmers-report-${fileDate()}`, exported, EXPORT_COLUMNS, "Farmers report");
+      setNoticeTone("success");
+      setNotice(`Exported all ${exported.length} farmer${exported.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
+    } catch (err) {
+      setNoticeTone("error");
+      setNotice(`The farmers could not be exported: ${describeFarmerError(err)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
   const activeFilterCount = countActiveFilters(filters) + area.activeCount;
   const allSelected = rows.length > 0 && rows.every((f) => selected.has(f.id));
 
@@ -161,13 +188,10 @@ export function FarmersTable() {
       <FarmersPageHeader
         actions={
           <ExportButton
-            disabled={rows.length === 0}
+            label={exporting ? "Exporting…" : undefined}
+            disabled={exporting || rows.length === 0}
             className="flex-1 sm:flex-initial w-full sm:w-[225px] sm:h-10 sm:px-4 sm:text-[14px] text-[13px]"
-            onExport={(format) => {
-              downloadTable(format, `farmers-report-${fileDate()}`, rows, EXPORT_COLUMNS, "Farmers report");
-              setNoticeTone("success");
-              setNotice(`Exported ${rows.length} farmer${rows.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
-            }}
+            onExport={(format) => void exportAll(format)}
           />
         }
       />
@@ -301,7 +325,7 @@ export function FarmersTable() {
                 <tr>
                   <td colSpan={8} className="px-4 py-6">
                     {source.length === 0 && area.activeCount === 0 ? (
-                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name, a Farmer-ID or a phone number." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
+                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name or a Farmer-ID." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
                     ) : (
                       <EmptyState title="No farmers match the selected filters" hint="Clear a filter or try a different search." />
                     )}
@@ -374,19 +398,19 @@ export function FarmersTable() {
 
         <Modal
           isOpen={isAddOpen}
-          onClose={() => !addingToSegment && setIsAddOpen(false)}
+          onClose={() => !checking && setIsAddOpen(false)}
           title="Add to Model Farmers"
           subtitle={`${selectedFarmers.length} farmer${selectedFarmers.length === 1 ? "" : "s"} selected`}
           footer={
             <>
-              <Button variant="outline" onClick={() => setIsAddOpen(false)} disabled={addingToSegment}>Cancel</Button>
-              <Button variant="brand" onClick={() => void addToBeneficiaries()} disabled={!segmentId || addingToSegment}>{addingToSegment ? "Adding…" : "Add"}</Button>
+              <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
+              <Button variant="brand" onClick={() => setChecking(true)} disabled={!hasCriteria || selectedFarmers.length === 0}>Check eligibility</Button>
             </>
           }
         >
           <div className="flex flex-col gap-4">
             {segmentsError && <Banner tone="error" title="Packages could not be loaded">{segmentsError}</Banner>}
-            <FormField label="Package" htmlFor="bulk-segment" required hint="The farmer's kebele, woreda, zone and region are taken from their Farmer Registry record.">
+            <FormField label="Package" htmlFor="bulk-segment" required hint={segment && !hasCriteria ? NO_CRITERIA_TEXT : "The farmer's kebele, woreda, zone and region are taken from their Farmer Registry record."} hintTone={segment && !hasCriteria ? "error" : "muted"}>
               <Select id="bulk-segment" value={segmentId} onChange={(e) => setSegmentId(e.target.value)} disabled={!segments}>
                 {!segments && <option value="">{segmentsError ? "No packages" : "Loading packages…"}</option>}
                 {(segments ?? []).map((s) => <option key={s.name} value={s.name}>{s.title || s.name}</option>)}
@@ -406,6 +430,9 @@ export function FarmersTable() {
             </div>
           </div>
         </Modal>
+        {checking && segment && (
+          <EligibilityChecklist farmers={selectedFarmers} segment={segment} saving={addingToSegment} onClose={() => setChecking(false)} onDone={(farmers) => void addToBeneficiaries(farmers)} />
+        )}
       </Card>
     </div>
   );

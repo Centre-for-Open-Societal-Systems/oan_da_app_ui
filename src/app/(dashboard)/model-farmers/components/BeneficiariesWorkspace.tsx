@@ -27,9 +27,14 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } f
 import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
+  CriteriaDialog,
+  criteriaOf,
   describeAddResult,
+  EligibilityChecklist,
   listBeneficiarySegments,
   listFarmerBeneficiaries,
+  NO_CRITERIA_TEXT,
+  hasEligibility,
   segmentLook,
   segmentTitle,
   type ApiFarmerBeneficiary,
@@ -85,6 +90,8 @@ interface Row {
   assignedBy: string;
   /** The link's `user` as sent (login id), shown on hover. */
   assignedById: string;
+  /** The package's criteria as confirmed when the farmer was added. */
+  confirmedCriteria: string[];
 }
 
 interface BeneficiaryFilters extends FilterSelection {
@@ -160,6 +167,11 @@ export function BeneficiariesWorkspace() {
   // Bumped on each open, so the area picker starts afresh.
   const [addKey, setAddKey] = useState(0);
   const [adding, setAdding] = useState(false);
+  // Add form, last step: the eligibility checklist of the picked farmers, over the form.
+  const [checking, setChecking] = useState(false);
+  // The package whose criteria, and the Model Farmer whose eligibility record, is open to read.
+  const [criteriaFor, setCriteriaFor] = useState<ApiSegment | null>(null);
+  const [recordFor, setRecordFor] = useState<Row | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
   const [reload, setReload] = useState(0);
   const userNames = useUserNames();
@@ -310,6 +322,7 @@ export function BeneficiariesWorkspace() {
         linkedAt: formatDate(b.creation),
         assignedBy: userNames.get(b.user.toLowerCase()) ?? readableUser(b.user),
         assignedById: b.user,
+        confirmedCriteria: criteriaOf(b.confirmed_criteria),
       };
     });
   }, [links, lookedUpNames, areaNames, userNames]);
@@ -412,17 +425,19 @@ export function BeneficiariesWorkspace() {
     setAddOpen(true);
   };
 
-  const add = async () => {
+  const add = async (farmers: Farmer[]) => {
     const { region, zone, woreda, kebele } = addArea;
     // The area is the one chosen; with none (Administrator, farmers found by ID) each farmer's own area is read from their record.
     const area = region && zone && woreda && kebele ? { region: region.code, zone: zone.code, woreda: woreda.code, kebele: kebele.code } : undefined;
-    if (addFarmers.size === 0 || !addSegment || (!area && !isAdmin)) return;
+    if (!activePackageObj || (!area && !isAdmin)) return;
     setAdding(true);
-    const result = await addFarmersToSegment(selectedFarmersList, addSegment, area);
+    const result = await addFarmersToSegment(farmers, activePackageObj, area);
     setAdding(false);
+    setChecking(false);
     setAddOpen(false);
     setNotice(describeAddResult(result, titleOf(addSegment)));
-    if (result.added.length) setReload((n) => n + 1);
+    // Also after a refusal: the package's criteria may have changed meanwhile, so they are read again.
+    setReload((n) => n + 1);
   };
 
   // Same look as the My Teams table: S. No., the person (avatar, name, ID underneath), the Kebele with its Woreda
@@ -483,7 +498,7 @@ export function BeneficiariesWorkspace() {
       className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
       cell: (b) => (
         <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-          <RowMenu openOnHover label={`Actions for ${b.name}`} items={[{ label: "View", icon: MENU_ICONS.view, href: farmerHref(b) }]} />
+          <RowMenu openOnHover label={`Actions for ${b.name}`} items={[{ label: "View", icon: MENU_ICONS.view, href: farmerHref(b) }, { label: "Eligibility record", icon: MENU_ICONS.view, onSelect: () => setRecordFor(b) }]} />
         </div>
       ),
     },
@@ -552,13 +567,13 @@ export function BeneficiariesWorkspace() {
             const look = segmentLook(i);
             const style = SEGMENT_STYLE[look.tone]!;
             return (
+              <div key={s.name} className="relative flex">
               <button
-                key={s.name}
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleSegment(s.name)}
                 className={cn(
-                  "group relative flex flex-col justify-between rounded-xl border border-l-4 border-line p-4 text-left shadow-xs transition-all hover:shadow-md cursor-pointer",
+                  "group relative flex w-full flex-col justify-between rounded-xl border border-l-4 border-line p-4 text-left shadow-xs transition-all hover:shadow-md cursor-pointer",
                   style.card,
                   active ? "ring-2 ring-brand-green/80 shadow-md bg-white" : "hover:-translate-y-0.5",
                 )}
@@ -597,7 +612,7 @@ export function BeneficiariesWorkspace() {
                 </div>
 
                 {/* Bottom status / click hint bar */}
-                <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-2.5 text-xs">
+                <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-2.5 pr-24 text-xs">
                   <span className={cn("inline-flex items-center gap-1 font-medium text-[11.5px]", active ? "text-brand-green font-semibold" : "text-muted group-hover:text-ink")}>
                     {active ? (
                       <>
@@ -617,6 +632,11 @@ export function BeneficiariesWorkspace() {
                   )}
                 </div>
               </button>
+              {/* Beside the card's button, not inside it: a button cannot hold another one. */}
+              <button type="button" onClick={() => setCriteriaFor(s)} className="absolute bottom-4 right-4 text-[11.5px] font-semibold text-brand-green hover:underline">
+                View criteria
+              </button>
+              </div>
             );
           })}
           </div>
@@ -708,7 +728,7 @@ export function BeneficiariesWorkspace() {
 
       <Modal
         isOpen={addOpen}
-        onClose={() => !adding && setAddOpen(false)}
+        onClose={() => !checking && setAddOpen(false)}
         title="Add Model Farmer"
         subtitle="Choose the area, then its farmers and the package"
         size="lg"
@@ -725,31 +745,16 @@ export function BeneficiariesWorkspace() {
         }
         footer={
           <>
-            <Button variant="outline" onClick={() => setAddOpen(false)} disabled={adding}>
+            <Button variant="outline" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
             <Button
               variant="brand"
-              onClick={() => void add()}
-              disabled={addFarmers.size === 0 || !addSegment || (!addKebele && !isAdmin) || adding}
-              className="gap-2 shadow-sm"
+              onClick={() => setChecking(true)}
+              disabled={addFarmers.size === 0 || !hasEligibility(activePackageObj) || (!addKebele && !isAdmin)}
+              className="shadow-sm"
             >
-              {adding ? (
-                <>
-                  <Spinner className="h-4 w-4" />
-                  <span>Adding…</span>
-                </>
-              ) : (
-                <>
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
-                  <span>
-                    {addFarmers.size > 1 ? `Add ${addFarmers.size} Model Farmers` : addFarmers.size === 1 ? "Add 1 Model Farmer" : "Add Model Farmer"}
-                  </span>
-                </>
-              )}
+              Check eligibility{addFarmers.size > 0 ? ` (${addFarmers.size})` : ""}
             </Button>
           </>
         }
@@ -1036,6 +1041,7 @@ export function BeneficiariesWorkspace() {
                     <p className="mt-0.5 text-muted leading-relaxed">
                       {activePackageObj.short_desc || "No package description provided."}
                     </p>
+                    {!hasEligibility(activePackageObj) && <p className="mt-1 font-medium text-danger">{NO_CRITERIA_TEXT}</p>}
                   </div>
                 </div>
               )}
@@ -1043,6 +1049,22 @@ export function BeneficiariesWorkspace() {
           </FormField>
         </div>
       </Modal>
+
+      {checking && activePackageObj && (
+        <EligibilityChecklist farmers={selectedFarmersList} segment={activePackageObj} saving={adding} onClose={() => setChecking(false)} onDone={(farmers) => void add(farmers)} />
+      )}
+      {criteriaFor && (
+        <CriteriaDialog title="Eligibility criteria" subtitle={criteriaFor.title || criteriaFor.name} criteria={criteriaOf(criteriaFor.eligibility_criteria)} emptyText={NO_CRITERIA_TEXT} segment={criteriaFor} onClose={() => setCriteriaFor(null)} />
+      )}
+      {recordFor && (
+        <CriteriaDialog
+          title="Eligibility record"
+          subtitle={`${recordFor.name} · ${titleOf(recordFor.segment)} · Added by ${recordFor.assignedBy} on ${recordFor.linkedAt}`}
+          criteria={recordFor.confirmedCriteria}
+          emptyText="Added before eligibility criteria were introduced."
+          onClose={() => setRecordFor(null)}
+        />
+      )}
     </>
   );
 }

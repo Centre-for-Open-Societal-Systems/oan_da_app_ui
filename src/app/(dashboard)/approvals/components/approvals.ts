@@ -352,6 +352,72 @@ export function toAssignmentApproval(action: WorkflowAction, doc: Record<string,
   };
 }
 
+const BROADCAST_AREA_LEVELS = [
+  ["kebele", "Kebele"],
+  ["woreda", "Woreda"],
+  ["zone", "Zone"],
+  ["region", "Region"],
+] as const;
+const BROADCAST_CHANNELS = [
+  ["in_app", "In-app"],
+  ["sms", "SMS"],
+  ["telegram", "Telegram"],
+] as const;
+
+/**
+ * A DA's broadcast waiting for the Supervisor (a GET /approvals Workflow Action on a DA Broadcast) in the queue's
+ * shape. What it says and where it goes come from the document of GET /approvals/{doctype}/{name} (`doc`) once it is
+ * read. Approving does not send it: the DA, the Supervisor or an Admin sends it from the Broadcast page afterwards.
+ */
+export function toBroadcastApproval(action: WorkflowAction, doc: Record<string, unknown> | undefined, areaNames: Record<string, string> = {}): ApprovalRequest {
+  const name = (code: string | null) => (code ? (areaNames[code] ?? code) : "—");
+  const title = docText(doc, "title");
+  // The lowest level filled is where it goes; none is every Region.
+  const level = BROADCAST_AREA_LEVELS.find(([field]) => docText(doc, field));
+  const area = level ? `${name(docText(doc, level[0]))} ${level[1]}` : "Every Region";
+  const woredaCode = docText(doc, "woreda");
+  const channels = BROADCAST_CHANNELS.filter(([field]) => Number(doc?.[field]) === 1).map(([, label]) => label);
+  const files = Array.isArray(doc?.evidence) ? doc.evidence.length : 0;
+  const by = action.owner_full_name || action.owner || "—";
+  const state = docText(doc, "approval_status") ?? action.workflow_state ?? "Pending";
+  const open = action.status === "Open";
+  const status: ApprovalRequest["status"] = open ? "Awaiting verification" : state === "Approved" || state === "Rejected" ? state : "Decided";
+  const decidedBy = action.completed_by ? `by ${action.completed_by}${action.completed_by_role ? ` (${action.completed_by_role})` : ""}` : "Decided";
+  return {
+    id: action.reference_name,
+    kind: "Broadcast",
+    title: title ? `Broadcast — ${title}` : `Broadcast ${action.reference_name}`,
+    place: doc ? area : state,
+    kebele: name(docText(doc, "kebele")),
+    woreda: woredaCode ? `${name(woredaCode)} woreda` : "",
+    woredaCode: woredaCode ?? undefined,
+    submittedAt: formatDateTime(action.creation),
+    submittedBy: { name: by, agentId: "—", initials: initialsOf(by) },
+    status,
+    data: [
+      { label: "Title", value: title ?? "—" },
+      { label: "Message", value: docText(doc, "body") ?? "—" },
+      { label: "Recipients", value: docText(doc, "recipient_group") ?? "—" },
+      { label: "Area", value: doc ? area : "—" },
+      { label: "Channels", value: channels.join(", ") || "—" },
+      { label: "Signal source", value: docText(doc, "source") ?? "—" },
+      { label: "Evidence", value: files ? `${files} file${files === 1 ? "" : "s"}` : "None" },
+      { label: "Approval", value: state },
+      { label: "Broadcast", value: action.reference_name },
+    ],
+    trail: open
+      ? [
+          { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
+          { label: state, detail: "Waiting for your approval", at: "Current", current: true },
+        ]
+      : [
+          { label: "Submitted", detail: `by ${by}`, at: formatDateTime(action.creation) },
+          { label: status === "Decided" ? "Decided" : status, detail: decidedBy, at: formatDateTime(action.modified), current: true },
+        ],
+    doctype: action.reference_doctype,
+  };
+}
+
 /**
  * The audit trail from the document's workflow history (GET /approvals/{doctype}/{name}), oldest first: each state
  * change and each remark with who and when. A profile change keeps its DA Registry steps after it; while the caller

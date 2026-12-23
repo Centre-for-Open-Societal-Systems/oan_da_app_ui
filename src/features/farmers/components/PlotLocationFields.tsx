@@ -41,12 +41,20 @@ const plotLabels = (plots: Plot[]) => {
   return texts.map((t, i) => (!t ? `Plot ${i + 1}` : texts.indexOf(t) !== texts.lastIndexOf(t) ? `${t} (Plot ${i + 1})` : t));
 };
 
+/** The picked plot as the list shows it (sent as plot_name); undefined when no plot is picked. */
+const plotNameOf = (plots: Plot[] | null, code: string) => {
+  const at = (plots ?? []).findIndex((p) => p.code === code);
+  return at < 0 || !plots ? undefined : plotLabels(plots)[at];
+};
+
 interface RowProps {
   farmer: Farmer;
   value: PlotLocation;
   onChange: (farmer: Farmer, patch: Partial<PlotLocation>) => void;
   /** Batch: the farmer's name heads their row. */
   showName: boolean;
+  /** Keeps the input ids apart when the same farmer's row is also on the (hidden) form, e.g. "edit". */
+  idPrefix?: string;
 }
 
 const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
@@ -54,12 +62,12 @@ const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.l
 // One farmer's location, all from GET /farmers/{id}/land_details: the plot (required) and that plot's latitude /
 // longitude, read only and as the API gives them. Picking another plot shows the other's. A farmer with no registered
 // plot cannot be visited (usePlanVisit refuses to plan without a plot). A farmer with one plot gets it picked.
-function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
+export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = "visit" }: RowProps) {
   const registryId = farmer.internalId ?? registryCode(farmer);
   const { plots, failed } = useFarmerPlots(registryId);
 
   useEffect(() => {
-    if (plots?.length === 1 && !value.plotRef) onChange(farmer, { plotRef: plots[0].code });
+    if (plots?.length === 1 && !value.plotRef) onChange(farmer, { plotRef: plots[0].code, plotName: plotLabels(plots)[0] });
   }, [plots, value.plotRef, farmer, onChange]);
 
   // Latitude / longitude are the picked plot's, from its land record; empty with no plot picked.
@@ -72,7 +80,7 @@ function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
     if (value.lat !== wantLat || value.lng !== wantLng) onChange(farmer, { lat: wantLat, lng: wantLng });
   }, [plots, wantLat, wantLng, value.lat, value.lng, farmer, onChange]);
 
-  const id = (name: string) => `visit-${name}-${farmer.id}`;
+  const id = (name: string) => `${idPrefix}-${name}-${farmer.id}`;
   const { error } = parseLocation(value);
   const latHint = error || (fromPlot ? "From the plot's land record" : picked ? "This plot has no GPS in its land record" : "From the picked plot");
   const noPlots = !!plots && plots.length === 0;
@@ -89,7 +97,7 @@ function PlotLocationRow({ farmer, value, onChange, showName }: RowProps) {
           hint={noPlots ? (failed ? "The farmer's plots could not be loaded, so a visit cannot be planned." : "This farmer has no registered plot, so a visit cannot be planned.") : "From the farmer's registered plots"}
           hintTone={noPlots ? "error" : "muted"}
         >
-          <Select id={id("plot")} className="h-10" value={value.plotRef} onChange={(e) => onChange(farmer, { plotRef: e.target.value })} disabled={!plots || plots.length === 0}>
+          <Select id={id("plot")} className="h-10" value={value.plotRef} onChange={(e) => onChange(farmer, { plotRef: e.target.value, plotName: plotNameOf(plots, e.target.value) })} disabled={!plots || plots.length === 0}>
             <option value="">{placeholder}</option>
             {plots &&
               plotLabels(plots).map((label, i) => (
