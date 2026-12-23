@@ -108,8 +108,27 @@ function useDays(agents: AttendanceAgent[], from: string, to: string, areas: Par
   return { days: current?.days ?? null, failed: current?.failed ?? 0 };
 }
 
+/** The DA that `query` names (a DA-ID, or part of a name), else every DA: the page's selection until the user picks. */
+export function defaultSelection(agents: AttendanceAgent[], query?: string): Set<string> {
+  const q = query?.trim().toLowerCase();
+  const found = q ? agents.find((a) => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q)) : undefined;
+  return new Set(found ? [found.id] : agents.map((a) => a.id));
+}
+
+/** Which DAs the page is showing, so only their attendance is read. */
+export interface AttendanceSelection {
+  /** The DAs the user picked; null until they pick. */
+  picked: Set<string> | null;
+  /** ?agent=: the DA the page opens on. */
+  initialAgent?: string;
+  /** Read every DA whatever the selection (the export can take any of them). */
+  everyone?: boolean;
+}
+
 export interface TeamAttendance {
   source: AttendanceSource;
+  /** The DAs on screen: the user's pick, else the one ?agent= names, else all. */
+  selectedAgentIds: Set<string>;
   /** The whole team, before the area filters (for counts and the filters' options). */
   teamSize: number;
   team: AttendanceAgent[];
@@ -120,27 +139,35 @@ export interface TeamAttendance {
   failed: number;
 }
 
-/** The team (narrowed to the picked areas) and its attendance for the dates on screen. */
-export function useTeamAttendance(from: string, to: string, filters: AreaFilters = NO_AREA_FILTERS): TeamAttendance {
+/**
+ * The team (narrowed to the picked areas) and the attendance of the DAs on screen for the dates on screen: one DA
+ * selected reads one DA's punches, "Select all agents" reads everyone's.
+ */
+export function useTeamAttendance(from: string, to: string, filters: AreaFilters = NO_AREA_FILTERS, selection: AttendanceSelection = EVERYONE): TeamAttendance {
   const team = useTeam();
   const agents = useMemo(() => (team?.agents ?? []).filter((a) => inAreas(a, filters)), [team, filters]);
   const areas = useMemo(() => apiAreaFilters(filters), [filters]);
-  const { days, failed } = useDays(agents, from, to, areas);
+  const { picked, initialAgent, everyone } = selection;
+  const selectedAgentIds = useMemo(() => picked ?? defaultSelection(agents, initialAgent), [picked, agents, initialAgent]);
+  const shown = useMemo(() => (everyone ? agents : agents.filter((a) => selectedAgentIds.has(a.id))), [everyone, agents, selectedAgentIds]);
+  const { days, failed } = useDays(shown, from, to, areas);
   const source = useMemo<AttendanceSource>(
     () => ({ agents, day: (agentId, iso) => days?.get(`${agentId}|${iso}`) }),
     [agents, days],
   );
   return {
     source,
+    selectedAgentIds,
     teamSize: team?.agents.length ?? 0,
     team: team?.agents ?? NO_AGENTS,
-    loading: !team || (agents.length > 0 && !days),
+    loading: !team || (shown.length > 0 && !days),
     error: team?.error ?? null,
     failed,
   };
 }
 
 const NO_AGENTS: AttendanceAgent[] = [];
+const EVERYONE: AttendanceSelection = { picked: null, everyone: true };
 
 const AttendanceSourceContext = createContext<AttendanceSource>(EMPTY_SOURCE);
 
