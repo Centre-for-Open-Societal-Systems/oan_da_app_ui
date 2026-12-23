@@ -6,6 +6,7 @@ import {
   fetchGrievanceOptions,
   fetchGrievanceSummary,
   fetchGrievanceTimeline,
+  listEveryGrievance,
   listGrievances,
   selfSubmitter,
   toEthiopianMobile,
@@ -69,6 +70,38 @@ beforeEach(() => {
   useAuthStore.getState().signIn({ id: "u", name: "u", email: "u" }, "DA", { accessToken: "t", refreshToken: "r", expiresAt: Date.now() + 600_000 });
 });
 
+describe("listEveryGrievance", () => {
+  const page = (rows: number, total: number) => json({ data: { items: Array.from({ length: rows }, (_, i) => ({ ticket_number: `T-${i}`, status: "In Progress" })), pagination: { total_count: total } } });
+
+  it("reads page after page until the service's total is reached, with no limit of its own", async () => {
+    // 1,250 tickets: twelve full pages of 100 and one of 50.
+    fetchMock.mockImplementation(async (url) => {
+      const n = Number(new URL(String(url), "http://x").searchParams.get("page"));
+      return page(n <= 12 ? 100 : 50, 1250);
+    });
+
+    await expect(listEveryGrievance({ status: "In Progress" })).resolves.toHaveLength(1250);
+
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+    const last = new URL(String(fetchMock.mock.calls[12][0]), "http://x").searchParams;
+    expect([last.get("page"), last.get("page_size"), last.get("status")]).toEqual(["13", "100", "In Progress"]);
+  });
+
+  it("stops at an empty page even when the total says there is more", async () => {
+    fetchMock.mockResolvedValueOnce(page(100, 500)).mockResolvedValueOnce(page(0, 500));
+
+    await expect(listEveryGrievance()).resolves.toHaveLength(100);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("makes one call when everything fits on the first page", async () => {
+    fetchMock.mockResolvedValueOnce(page(19, 19));
+
+    await expect(listEveryGrievance()).resolves.toHaveLength(19);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("grievances api", () => {
   it("reads options, summary, a page of tickets, one ticket and its timeline", async () => {
     fetchMock
@@ -94,7 +127,7 @@ describe("grievances api", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/v1/da-services/grievances/options",
       "/v1/da-services/grievances/summary",
-      "/v1/da-services/grievances?page=1&page_size=100&sort_by=created_at&sort_order=desc&status=In+Progress",
+      "/v1/da-services/grievances?page=1&page_size=100&sort_by=creation&sort_order=desc&status=In+Progress",
       "/v1/da-services/grievances/GRV-000001",
       "/v1/da-services/grievances/GRV-000001/timeline",
     ]);
