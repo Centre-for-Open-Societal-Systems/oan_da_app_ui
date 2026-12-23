@@ -93,7 +93,7 @@ export function LeaveTypesTab({ rows, onAdd, onEdit }: { rows: LeaveTypeRow[]; o
   return (
     <TableCard title="All Leaves" placeholder="Search by Leave type, Counts..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAdd}>Add leave type</Button>}>
       <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="leave types" minWidth="900px" emptyTitle="No leave types match these filters" emptyHint="Clear a filter or search for another leave type." />
-      <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), counts: next.counts ?? new Set(), who: next.who ?? new Set(), status: next.status ?? new Set() })} />
+      <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), counts: next.counts ?? new Set(), who: next.who ?? new Set(), status: next.status ?? new Set() })} />
     </TableCard>
   );
 }
@@ -164,7 +164,7 @@ export function RulesTab({ rows, onAdd, onEdit }: { rows: RuleRow[]; onAdd: () =
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
       <TableCard title="All Rules" placeholder="Search Leave type, Counts..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAdd}>Add rule</Button>}>
         <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="rules" minWidth="780px" paginate={false} emptyTitle="No rules match these filters" emptyHint="Clear a filter or search for another rule." />
-        <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), condition: next.condition ?? new Set(), when: next.when ?? new Set(), scope: next.scope ?? new Set() })} />
+        <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), condition: next.condition ?? new Set(), when: next.when ?? new Set(), scope: next.scope ?? new Set() })} />
       </TableCard>
       <TryOnAgent />
     </div>
@@ -214,7 +214,7 @@ export function OverridesTab({ rows, region, onChange }: { rows: OverrideRow[]; 
   return (
     <TableCard title="All Regional Override" placeholder="Search by setting, federal base..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)}>
       <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="settings" minWidth="760px" paginate={false} emptyTitle="No settings match these filters" emptyHint="Clear a filter or search for another setting." />
-      <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ setting: next.setting ?? new Set(), change: next.change ?? new Set() })} />
+      <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ setting: next.setting ?? new Set(), change: next.change ?? new Set() })} />
     </TableCard>
   );
 }
@@ -266,7 +266,7 @@ export function ChainsTab() {
     <div className="flex flex-col gap-4">
       <TableCard title="All Approval Chains" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)}>
         <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="chains" minWidth="760px" paginate={false} emptyTitle="No chains match these filters" emptyHint="Clear a filter or search for another leave type." />
-        <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), delegation: next.delegation ?? new Set() })} />
+        <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ type: next.type ?? new Set(), delegation: next.delegation ?? new Set() })} />
       </TableCard>
       <div className="flex flex-wrap gap-3">
         <Note>Approver replies within 3 days, then it moves to their delegate</Note>
@@ -321,7 +321,7 @@ export function AssignTab({ assigned, onAssign }: { assigned: boolean; onAssign:
       {assigned && <Banner tone="success" title={`Policy assigned to ${agents.length} agents`}>Their allowances are being worked out from the rules.</Banner>}
       <TableCard title="All Agents" placeholder="Search by leave type, length..." query={query} onQuery={setQuery} activeCount={countActive(filters)} onFilters={() => setIsFiltersOpen(true)} action={<Button variant="brand" className="h-10" onClick={onAssign} disabled={agents.length === 0}>Assign policy to {agents.length} agents</Button>}>
         <DataTable columns={columns} rows={shown} rowKey={(a) => a.id} itemLabel="agents" minWidth="840px" emptyTitle={agents.length === 0 ? "No data yet" : "No agents match these filters"} emptyHint={agents.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or search for another agent."} />
-        <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ name: next.name ?? new Set(), kebele: next.kebele ?? new Set(), designation: next.designation ?? new Set() })} />
+        <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ name: next.name ?? new Set(), kebele: next.kebele ?? new Set(), designation: next.designation ?? new Set() })} />
       </TableCard>
       <Banner tone="success">Allowances are recalculated each Hamle 1 and whenever a rule changes. Agents see how their days were worked out.</Banner>
     </div>

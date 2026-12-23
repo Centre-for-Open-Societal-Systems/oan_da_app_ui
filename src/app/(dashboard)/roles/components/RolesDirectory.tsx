@@ -125,6 +125,7 @@ export function RolesDirectory() {
         </div>
         <DataTable itemLabel="roles" columns={columns} rows={rows} rowKey={(r) => r.id} minWidth="700px" paginate={false} emptyTitle="No roles match" emptyHint="Clear a filter or try a different search." />
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}

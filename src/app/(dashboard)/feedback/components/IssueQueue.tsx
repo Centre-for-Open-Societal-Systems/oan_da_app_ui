@@ -210,6 +210,7 @@ export function IssueQueue() {
         </div>
 
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
