@@ -87,17 +87,16 @@ export async function listFarmers({ searchText, page = 1, pageSize = 50, filterB
 
 /** Rows asked for per call when a whole list is read page by page. */
 export const FARMER_PAGE_SIZE = 50;
-/** A list is read up to this many pages; a longer one is cut there instead of asking without end. */
-const MAX_FARMER_PAGES = 200;
 
 /**
- * Every farmer matching the search and filters: GET /farmers page by page (FARMER_PAGE_SIZE rows a call) until the last
- * page. `onPage` gets the farmers read so far after each page, so a list can fill in as it loads; returning false stops
- * the reading (the screen that asked is gone).
+ * Every farmer matching the search and filters: GET /farmers page by page (FARMER_PAGE_SIZE rows a call) until the API
+ * says there is no page left (its number_of_pages is reached, or a page comes back empty). There is no limit on how
+ * many farmers are read: whatever the API holds is returned. `onPage` gets the farmers read so far after each page, so
+ * a list can fill in as it loads; returning false stops the reading (the screen that asked is gone).
  */
 export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}, onPage?: (soFar: ApiFarmer[]) => boolean | void): Promise<ApiFarmer[]> {
   const all: ApiFarmer[] = [];
-  for (let page = 1; page <= MAX_FARMER_PAGES; page++) {
+  for (let page = 1; ; page++) {
     const { items, totalPages } = await listFarmers({ searchText, page, pageSize: FARMER_PAGE_SIZE, filterBy });
     all.push(...items);
     if (onPage?.([...all]) === false) break;

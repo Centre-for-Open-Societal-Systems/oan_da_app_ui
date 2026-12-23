@@ -108,6 +108,29 @@ describe("farmer calls", () => {
     expect(new URL(String(fetchMock.mock.calls[2][0]), "http://x").searchParams.get("filter_by")).toBe('{"kebele_code":{"eq":"ET01"}}');
   });
 
+  it("reads as many pages as the API has, with no limit of its own", async () => {
+    const PAGES = 260; // 13,000 farmers at 50 a page
+    fetchMock.mockImplementation(async (url) => {
+      const n = Number(new URL(String(url), "http://x").searchParams.get("current_page"));
+      return json({ data: [{ ...row, internal_record_id: `id-${n}` }], meta: { number_of_items: PAGES, number_of_pages: PAGES } });
+    });
+
+    const all = await listEveryFarmer();
+
+    expect(all).toHaveLength(PAGES);
+    expect(all.at(-1)?.internal_record_id).toBe(`id-${PAGES}`);
+    expect(fetchMock).toHaveBeenCalledTimes(PAGES);
+  });
+
+  it("stops at an empty page even when the API's page count says there is more", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [row], meta: { number_of_items: 5, number_of_pages: 5 } }))
+      .mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 5, number_of_pages: 5 } }));
+
+    await expect(listEveryFarmer()).resolves.toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("stops reading a list when the caller says so", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { number_of_items: 3, number_of_pages: 3 } }));
 
