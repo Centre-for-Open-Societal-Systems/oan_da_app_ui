@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, findEveryFarmer, listFarmers, listFarmersByPhone, looksLikePhone, nameFarmerAreas, type ApiFarmer, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -45,7 +45,8 @@ import { useAreaFilter } from "@/features/geo";
 // that page's, not the list's.
 const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
-const SEARCH_PLACEHOLDER = "Search name, Farmer-ID or phone…";
+// The registry's search looks at the name and the Farmer-ID.
+const SEARCH_PLACEHOLDER = "Search name or Farmer-ID…";
 
 // The visible table columns (Farmer Details split into name / email / phone).
 const EXPORT_COLUMNS: CsvColumn<Farmer>[] = [
@@ -85,25 +86,11 @@ export function FarmersTable() {
   // server, so they cover every page; the Status filter only narrows the page on screen.
   const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
   const { filterBy } = area;
-  // The farmers a phone number search found, kept for the other pages of the same search.
-  const phoneMatches = useRef<{ key: string; items: ApiFarmer[] } | null>(null);
   const list = useServerPagination<Farmer>({
     filterKey: area.filterKey,
     describeError: describeFarmerError,
-    load: async ({ searchText, page, pageSize }) => {
-      let { items, total, totalPages } = await listFarmers({ searchText, page, pageSize, filterBy });
-      // The registry's search does not look at phone numbers: a number it does not find is matched against the phone
-      // numbers of the farmers in scope, and paged here.
-      if (total === 0 && looksLikePhone(searchText)) {
-        const key = JSON.stringify([searchText, filterBy]);
-        if (phoneMatches.current?.key !== key) phoneMatches.current = { key, items: await listFarmersByPhone(searchText, filterBy) };
-        const all = phoneMatches.current.items;
-        total = all.length;
-        totalPages = Math.max(1, Math.ceil(total / pageSize));
-        items = all.slice((page - 1) * pageSize, page * pageSize);
-      }
-      return { rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages };
-    },
+    load: ({ searchText, page, pageSize }) =>
+      listFarmers({ searchText, page, pageSize, filterBy }).then(async ({ items, total, totalPages }) => ({ rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages })),
   });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
   const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
@@ -160,7 +147,7 @@ export function FarmersTable() {
     setExporting(true);
     setNotice(null);
     try {
-      const all = await nameFarmerAreas((await findEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
+      const all = await nameFarmerAreas((await listEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
       const exported = applyFilters(all, filters);
       downloadTable(format, `farmers-report-${fileDate()}`, exported, EXPORT_COLUMNS, "Farmers report");
       setNoticeTone("success");
@@ -331,7 +318,7 @@ export function FarmersTable() {
                 <tr>
                   <td colSpan={8} className="px-4 py-6">
                     {source.length === 0 && area.activeCount === 0 ? (
-                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name, a Farmer-ID or a phone number." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
+                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name or a Farmer-ID." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
                     ) : (
                       <EmptyState title="No farmers match the selected filters" hint="Clear a filter or try a different search." />
                     )}

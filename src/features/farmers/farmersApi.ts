@@ -47,7 +47,7 @@ export interface ApiFarmer {
 export const apiFarmerId = (f: ApiFarmer) => f.functional_record_id || f.internal_record_id;
 
 export interface FarmerQuery {
-  /** Name, Farmer-ID or phone, as typed in the search box; empty lists every farmer in scope. */
+  /** Name or Farmer-ID, as typed in the search box (the registry's search does not look at phone numbers); empty lists every farmer in scope. */
   searchText?: string;
   /** 1-based. */
   page?: number;
@@ -105,30 +105,12 @@ export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery
   return all;
 }
 
+// Phone numbers as typed in Plan a Visit's farmer search, which narrows the farmers already loaded on the form.
 /** A phone number without its country code or leading 0: "+251 91 123 4567", "0911234567" and "911234567" all give "911234567". */
 export const phoneDigits = (phone: string) => phone.replace(/\D/g, "").replace(/^(251|0)/, "");
 
 /** True for a search text made of digits (with +, spaces, brackets or dashes), i.e. typed like a phone number. */
 export const looksLikePhone = (text: string) => /^[\d\s+()-]+$/.test(text.trim()) && phoneDigits(text) !== "";
-
-/**
- * The farmers in the caller's area (and the given filters) whose phone number contains the digits typed. The registry's
- * search does not look at phone numbers, so the list is read page by page and matched here; the number can be typed as
- * +251…, 0… or without either.
- */
-export async function listFarmersByPhone(phone: string, filterBy?: FarmerQuery["filterBy"]): Promise<ApiFarmer[]> {
-  const digits = phoneDigits(phone);
-  return (await listEveryFarmer({ filterBy })).filter((f) => phoneDigits(f.primary_phone_number ?? "").includes(digits));
-}
-
-/**
- * Every farmer a search finds, for a list that is not paged (an export): the registry's search, and for a phone number
- * it does not find, the farmers with that number.
- */
-export async function findEveryFarmer({ searchText = "", filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}): Promise<ApiFarmer[]> {
-  const found = await listEveryFarmer({ searchText, filterBy });
-  return found.length > 0 || !looksLikePhone(searchText) ? found : listFarmersByPhone(searchText, filterBy);
-}
 
 /** The text to show for a failed farmer call, following the backend's error table. */
 export function describeFarmerError(err: unknown): string {

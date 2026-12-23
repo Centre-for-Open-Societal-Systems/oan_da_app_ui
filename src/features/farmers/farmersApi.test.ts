@@ -11,8 +11,6 @@ import {
   fetchFarmerLandDetails,
   fetchFarmerVisits,
   listEveryFarmer,
-  listFarmersByPhone,
-  findEveryFarmer,
   looksLikePhone,
   FARMER_PAGE_SIZE,
   listFarmers,
@@ -118,21 +116,7 @@ describe("farmer calls", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("finds farmers by phone number when the registry's search does not", async () => {
-    const phones = ["+251911234567", "+251922334455", null];
-    const everyone = () => json({ data: phones.map((p, i) => ({ ...row, internal_record_id: `id-${i}`, primary_phone_number: p })), meta: { number_of_items: 3, number_of_pages: 1 } });
-    const none = () => json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } });
-
-    fetchMock.mockResolvedValueOnce(everyone());
-    expect((await listFarmersByPhone("0911 234 567")).map((f) => f.internal_record_id)).toEqual(["id-0"]);
-
-    // The whole list was read a moment ago and is not asked again; only the search itself is.
-    fetchMock.mockResolvedValueOnce(none());
-    expect((await findEveryFarmer({ searchText: "922334455" })).map((f) => f.internal_record_id)).toEqual(["id-1"]);
-
-    // A name the registry does not find is not looked up by phone.
-    fetchMock.mockResolvedValueOnce(none());
-    await expect(findEveryFarmer({ searchText: "Nobody" })).resolves.toEqual([]);
+  it("tells a phone number from other search text", () => {
     expect(looksLikePhone("+251 91 123")).toBe(true);
     expect(looksLikePhone("FR-123")).toBe(false);
   });
