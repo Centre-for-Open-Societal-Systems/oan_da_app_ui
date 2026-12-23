@@ -33,6 +33,8 @@ interface AdvancedFiltersDrawerProps {
   onApply: (next: FilterSelection, range: { from: string; to: string }) => void;
   /** Hide the Date Range block on pages whose rows have no date to filter. */
   showDateRange?: boolean;
+  /** The Date Range in force, shown each time the drawer opens; for a page that can also clear the range elsewhere. */
+  range?: { from: string; to: string };
   /** Tidies the selections after each change, e.g. drops the Kebeles of a Woreda that was just unticked. */
   normalize?: (selections: FilterSelection) => FilterSelection;
   /** The selections being edited (not yet applied), for fields whose options depend on another field. */
@@ -75,7 +77,7 @@ function rangeFor(quick: QuickRange): { from: string; to: string } {
   return { from: toISODate(start), to: toISODate(today) };
 }
 
-export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onApply, showDateRange = true, normalize, onDraftChange }: AdvancedFiltersDrawerProps) {
+export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onApply, showDateRange = true, range, normalize, onDraftChange }: AdvancedFiltersDrawerProps) {
   // Unique per drawer so pages with two tables (two drawers) do not repeat element ids.
   const uid = useId();
   const [mounted, setMounted] = useState(false);
@@ -97,7 +99,12 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
-      setDraft((prev) => ({ ...prev, selections: cloneSelection(fields, filters) }));
+      setDraft((prev) => ({
+        ...prev,
+        selections: cloneSelection(fields, filters),
+        // A page that passes its range sees it here again; a quick range stays lit only while its dates still hold.
+        ...(range && (range.from !== prev.from || range.to !== prev.to) ? { from: range.from, to: range.to, quickRange: null } : {}),
+      }));
     }
   }
 
