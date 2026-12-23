@@ -27,14 +27,16 @@ beforeEach(() => {
 describe("planVisit", () => {
   it("posts the visit and returns the stored record", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { name: "DA-VIS-0001", physical_status: "Planned" } }), { status: 201 }));
-    const body = { farmer_id: "FRM-000103", farmer_name: "Lelise Gudeta", user: "u", date: "2026-10-16", time: "10:30", visit_type: "Advisory", purpose: "Input advisory", duration_min: 60, priority: "High" as const, notify_farmer_sms: true, client_op_id: "op-1" };
+    const body = { farmer_id: "FRM-000103", farmer_name: "Lelise Gudeta", user: "u", date: "2026-10-16", time: "10:30", visit_type: "Advisory", purpose: "Input advisory", duration_min: 60, priority: "High" as const, plot_ref: "PLOT-1", plot_name: "2 ha · Maize", region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010105", notify_farmer_sms: true, client_op_id: "op-1" };
 
     await expect(planVisit(body)).resolves.toMatchObject({ name: "DA-VIS-0001" });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/da-services/visits");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(init!.body as string)).toEqual(body);
+    // The form's date and time go out as scheduled_date and scheduled_time; `date` / `time` are no longer accepted.
+    const { date, time, ...rest } = body;
+    expect(JSON.parse(init!.body as string)).toEqual({ ...rest, scheduled_date: date, scheduled_time: time });
   });
 });
 

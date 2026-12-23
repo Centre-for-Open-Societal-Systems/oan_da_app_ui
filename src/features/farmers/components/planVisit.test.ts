@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { applyLocked, EMPTY_PLAN_AREA, farmerMobile, farmersWithoutMobile, fromVisitEdit, isPastTimeToday, joinNames, matchFarmers, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer, toVisitEdit } from "./planVisit";
+import { applyLocked, EMPTY_PLAN_AREA, farmerDetailsProblem, farmerMobile, farmersWithoutMobile, fromVisitEdit, mobileProblem, newFarmerVisitDetails, visitMobile, isPastTimeToday, joinNames, matchFarmers, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer, toVisitEdit, visitGeoCodes } from "./planVisit";
 import { visitAreaScope } from "./planVisitArea";
 import { addAreaRows, resetAreaNames } from "@/features/masterData";
 
@@ -75,6 +75,27 @@ describe("farmerMobile", () => {
   });
 });
 
+describe("a mobile number typed for a farmer without one", () => {
+  const farmer = (id: string, phone?: string) => ({ id, name: id, phone }) as unknown as Farmer;
+
+  it("is optional, and must be a real number when given", () => {
+    expect(mobileProblem("")).toBeNull();
+    expect(mobileProblem("   ")).toBeNull();
+    expect(mobileProblem("+251911234567")).toBeNull();
+    expect(mobileProblem("0911 234 567")).toBeNull();
+    expect(mobileProblem("0911-234-567")).toBeNull();
+    expect(mobileProblem("12345")).toMatch(/valid mobile number/);
+    expect(mobileProblem("abc0911234567")).toMatch(/valid mobile number/);
+  });
+
+  it("is used only when the list has no number for the farmer, without its spaces and dashes", () => {
+    expect(visitMobile(farmer("a", "+251911000001"), { a: "+251922000002" })).toBe("+251911000001");
+    expect(visitMobile(farmer("b"), { b: " 0911 234-567 " })).toBe("0911234567");
+    expect(visitMobile(farmer("c"), {})).toBe("");
+    expect(visitMobile(farmer("c"))).toBe("");
+  });
+});
+
 describe("matchFarmers", () => {
   const f = (id: string, name: string, phone: string, kebele: string) => ({ id, name, phone, kebele }) as Farmer;
   const farmers = [f("a", "Abebe Kebede", "+251911234567", "Gedo"), f("b", "Chaltu Dinkesa", "+251922334455", "Lume"), f("c", "No Phone", "", "Gedo")];
@@ -96,7 +117,7 @@ describe("matchFarmers", () => {
 });
 
 describe("a failed visit's edit", () => {
-  const sent = { farmer_id: "FR-1", farmer_name: "Abebe", date: "2026-11-20", time: "10:00", visit_type: "Advisory", purpose: " Advice ", duration_min: 45, priority: "High" as const, priority_reason: "Overdue", plot_ref: "plot-1", location: { lat: 9.01, lng: 38.75 }, notify_farmer_sms: true, farmer_mobile: "+251911234567", advisory_qa: [{ question: "When to sow?", answer: "June" }], client_op_id: "op-1" };
+  const sent = { farmer_id: "FR-1", farmer_name: "Abebe", date: "2026-11-20", time: "10:00", visit_type: "Advisory", purpose: " Advice ", duration_min: 45, priority: "High" as const, priority_reason: "Overdue", plot_ref: "plot-1", region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010105", location: { lat: 9.01, lng: 38.75 }, notify_farmer_sms: true, farmer_mobile: "+251911234567", advisory_qa: [{ question: "When to sow?", answer: "June" }], client_op_id: "op-1" };
   const now = new Date("2026-11-01T08:00:00");
 
   it("opens what was sent and sends it back unchanged", () => {
@@ -141,13 +162,18 @@ describe("planFarmers", () => {
     expect(sent.visits.map((v) => v.farmer_mobile)).toEqual(["+251911000001", "+251911000002"]);
   });
 
-  const item = (f: Farmer) => ({ farmer_id: f.id, farmer_name: f.name, date: "2026-11-20", time: "10:00", visit_type: "Crop Survey", purpose: "", duration_min: 45, priority: "Medium" as const, notify_farmer_sms: true, client_op_id: `op-${f.id}` });
+  const item = (f: Farmer) => ({ farmer_id: f.id, farmer_name: f.name, date: "2026-11-20", time: "10:00", visit_type: "Crop Survey", purpose: "", duration_min: 45, priority: "Medium" as const, plot_ref: `plot-${f.id}`, region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010105", notify_farmer_sms: true, client_op_id: `op-${f.id}` });
+  /** The item as POST /visits receives it: date and time under the backend's names. */
+  const wire = (f: Farmer) => {
+    const { date, time, ...rest } = item(f);
+    return { ...rest, scheduled_date: date, scheduled_time: time };
+  };
   const reply = (body: unknown, status = 201) => new Response(JSON.stringify(body), { status });
 
   it("sends the single-visit body for one farmer", async () => {
     fetchMock.mockResolvedValueOnce(reply({ data: { name: "V-a", farmer_id: "a" } }));
     const out = await planFarmers([farmer("a")], { user: "da@example.com" }, item);
-    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ ...item(farmer("a")), user: "da@example.com" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ ...wire(farmer("a")), user: "da@example.com" });
     expect(out.planned.map((p) => p.visit.name)).toEqual(["V-a"]);
   });
 
@@ -155,7 +181,7 @@ describe("planFarmers", () => {
     fetchMock.mockResolvedValueOnce(reply({ data: { created: [{ name: "V-a", farmer_id: "a" }, { name: "V-c", farmer_id: "c" }], failed: [{ status: "failed", error: "Farmer not in your scope", code: "validation", request: { farmer_id: "b" } }], summary: {} } }));
     const out = await planFarmers([farmer("a"), farmer("b"), farmer("c")], { user: "da@example.com" }, item);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ user: "da@example.com", visits: ["a", "b", "c"].map((id) => item(farmer(id))) });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ user: "da@example.com", visits: ["a", "b", "c"].map((id) => wire(farmer(id))) });
     expect(out.planned.map((p) => p.visit.name)).toEqual(["V-a", "V-c"]);
     expect(out.failed).toEqual([{ farmer: farmer("b"), reason: "Farmer not in your scope" }]);
   });
@@ -245,6 +271,51 @@ describe("plan area", () => {
   it("sends only the chosen levels as DA filters", () => {
     expect(planAreaFilters(EMPTY_PLAN_AREA)).toEqual({});
     expect(planAreaFilters({ region: "ET04", zone: "", woreda: "ET04-W01", kebele: "" })).toEqual({ region: ["ET04"], woreda: ["ET04-W01"] });
+  });
+});
+
+describe("a farmer's own details in a batch", () => {
+  // Friday 20 Nov 2026, 10:00 local time.
+  const now = new Date(2026, 10, 20, 10, 0);
+  const ok = { date: "2026-11-21", time: "09:00", duration_min: 45, purpose: "Check the crop" };
+
+  it("starts from today, the current time and 45 minutes, with no purpose", () => {
+    expect(newFarmerVisitDetails()).toMatchObject({ duration_min: 45, purpose: "" });
+    expect(newFarmerVisitDetails().date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(newFarmerVisitDetails().time).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("needs a purpose, a date and a time", () => {
+    expect(farmerDetailsProblem(ok, now)).toBeNull();
+    expect(farmerDetailsProblem({ ...ok, purpose: "  " }, now)).toBe("Enter the purpose of the visit.");
+    expect(farmerDetailsProblem({ ...ok, date: "" }, now)).toBe("Choose a date.");
+    expect(farmerDetailsProblem({ ...ok, time: "" }, now)).toBe("Choose a time.");
+  });
+
+  it("refuses a past date, and a time already past today", () => {
+    expect(farmerDetailsProblem({ ...ok, date: "2026-11-19" }, now)).toBe("You cannot select past date for visit.");
+    expect(farmerDetailsProblem({ ...ok, date: "2026-11-20", time: "08:00" }, now)).toBe("For today, pick the current time or later.");
+    expect(farmerDetailsProblem({ ...ok, date: "2026-11-20", time: "10:30" }, now)).toBeNull();
+  });
+});
+
+describe("visitGeoCodes", () => {
+  const area = { region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: "ET04010105" };
+
+  it("sends the four codes of the form's area", () => {
+    expect(visitGeoCodes(area)).toEqual({ region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010105" });
+  });
+
+  it("takes a level the form leaves empty from the DA the visit is for", () => {
+    const agent = { region: "ET04", zone: "ET0401", woreda: "ET040101", kebele: " ET04010107 " };
+    expect(visitGeoCodes({ ...area, kebele: "" }, agent)?.kebele_code).toBe("ET04010107");
+    expect(visitGeoCodes(EMPTY_PLAN_AREA, agent)).toEqual({ region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010107" });
+  });
+
+  it("is null while a level is still missing, since the backend takes all four or none", () => {
+    expect(visitGeoCodes({ ...area, kebele: "" })).toBeNull();
+    expect(visitGeoCodes({ ...area, kebele: "" }, { region: "ET04", kebele: null })).toBeNull();
+    expect(visitGeoCodes(EMPTY_PLAN_AREA, null)).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 import { isLatLng } from "@/lib/coords";
+import { withScheduledAt } from "@/lib/schedule";
 import { labelOfCode } from "./cropSownSpecApply";
 import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
 
@@ -179,7 +180,10 @@ export async function resolveFarmerInternalId(id: string): Promise<string> {
 /** One row of GET /farmers/{id}/visits, newest first. */
 export interface ApiFarmerVisit {
   name: string;
+  /** Built from scheduled_date + scheduled_time when the row is read. */
   scheduled_at: string | null;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
   physical_status: string;
   visit_type: string;
   outcome: string | null;
@@ -189,7 +193,7 @@ export interface ApiFarmerVisit {
 
 export async function fetchFarmerVisits(farmerId: string, { limit = 50, start = 0 } = {}): Promise<{ items: ApiFarmerVisit[]; total: number }> {
   const res = await authRequest<{ data: { visits: ApiFarmerVisit[]; total: number } }>(`${farmerPath(farmerId, "visits")}?${new URLSearchParams({ limit: String(limit), start: String(start) })}`);
-  return { items: res.data.visits, total: res.data.total };
+  return { items: res.data.visits.map(withScheduledAt), total: res.data.total };
 }
 
 /** One land plot from GET /farmers/{id}/plots (Farmer Registry). Still used by the Crop Report form; the profile reads land_details. */

@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { scheduledAt, type ApiSchedule } from "@/lib/schedule";
 
 // Farmer gatherings on DA Services (backend docs/gatherings-frontend.md): a DA invites 1-20 farmers to one meeting.
 // The server stamps the address and region / zone / woreda / kebele from the DA's kebele assignment, so the page sends
@@ -21,8 +22,10 @@ export interface PlanGatheringRequest {
   user: string;
   title: string;
   purpose?: string;
-  /** Site-local "2026-11-20 09:00:00", no offset. */
-  scheduled_at: string;
+  /** Site-local "2026-11-20". */
+  scheduled_date: string;
+  /** Site-local "09:00". */
+  scheduled_time: string;
   location: { name: string; landmark?: string; lat?: number; lng?: number };
   farmers: GatheringFarmer[];
   /** Default true. SMS rows are queued; the gateway is not wired yet. */
@@ -36,17 +39,23 @@ export interface PlannedGathering {
   /** Gathering id. */
   name: string;
   status: string;
+  /** Built from scheduled_date + scheduled_time when the answer is read. */
   scheduled_at: string;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
   title?: string;
   location?: { name?: string; landmark?: string; address?: string };
   /** sms_status: Queued, or Skipped for a farmer without a valid mobile number. */
   attendees?: { farmer_id: string; farmer_name: string; phone?: string | null; sms_status?: string | null }[];
 }
 
+/** A gathering as the screens read it: `scheduled_at` built from the backend's scheduled_date + scheduled_time. */
+const readGathering = <T extends ApiSchedule>(g: T): T & { scheduled_at: string } => ({ ...g, scheduled_at: scheduledAt(g) ?? "" });
+
 /** POST /v1/da-services/gatherings (201, status Planned). */
 export async function planGathering(body: PlanGatheringRequest): Promise<PlannedGathering> {
   const res = await authRequest<{ data: PlannedGathering }>("/da-services/gatherings", { method: "POST", body });
-  return res.data;
+  return readGathering(res.data);
 }
 
 /** One row of GET /v1/da-services/gatherings: the gathering plus the visit-shaped keys the Visit Planner reads. */
@@ -58,8 +67,12 @@ export interface ApiGathering {
   purpose?: string | null;
   /** Planned / Completed / Cancelled. */
   status: string;
-  /** "2026-11-20T09:00:00", server local time. */
+  /** "2026-11-20T09:00:00", server local time: built from scheduled_date + scheduled_time when the row is read. */
   scheduled_at: string;
+  /** "2026-11-20", as the backend stores it. */
+  scheduled_date?: string | null;
+  /** "09:00:00", as the backend stores it. */
+  scheduled_time?: string | null;
   /** The portal User the gathering is planned for (its DA); a DA's planner shows only their own. */
   user?: string | null;
   da_id?: string | null;
@@ -95,7 +108,7 @@ export async function listGatherings(q: GatheringQuery = {}): Promise<ApiGatheri
     query.delete("to");
   }
   const res = await authRequest<{ data: ApiGathering[] | null }>(`/da-services/gatherings?${query}`);
-  return res.data ?? [];
+  return (res.data ?? []).map(readGathering);
 }
 
 /** GET /gatherings/{id}: the gathering with its invitees (list rows carry none). */
@@ -108,11 +121,11 @@ export interface ApiGatheringDetail extends ApiGathering {
 /** GET /v1/da-services/gatherings/{id}: one gathering with its attendees. */
 export async function fetchGathering(id: string): Promise<ApiGatheringDetail> {
   const res = await authRequest<{ data: ApiGatheringDetail }>(`/da-services/gatherings/${encodeURIComponent(id)}`);
-  return res.data;
+  return readGathering(res.data);
 }
 
 /** POST /v1/da-services/gatherings/{id}/complete: Planned -> Completed (400 when already Completed or Cancelled). */
 export async function completeGathering(id: string): Promise<ApiGathering> {
   const res = await authRequest<{ data: ApiGathering }>(`/da-services/gatherings/${encodeURIComponent(id)}/complete`, { method: "POST" });
-  return res.data;
+  return readGathering(res.data);
 }

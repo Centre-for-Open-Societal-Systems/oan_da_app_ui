@@ -1,11 +1,11 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { Farmer } from "../types";
 import { FarmerAvatar } from "./FarmerAvatar";
 import { MAX_BATCH_FARMERS, registryCode } from "./planVisit";
 import { SelectedFarmerCard } from "./SelectedFarmerCard";
-import type { VisitItemDetails } from "./VisitItemFields";
 
 interface FarmerPickerProps {
   /** The picked farmers, at most MAX_BATCH_FARMERS: one visit is planned for each. */
@@ -22,15 +22,13 @@ interface FarmerPickerProps {
   /** True once a search ran for the current (non-empty) term — shows the match count. */
   showCount: boolean;
   onClearSearch: () => void;
-  /** Batch: each farmer's own visit details (by farmer id), set with "Edit details" on their card. */
-  overrides?: Record<string, VisitItemDetails>;
-  onDetailsChange?: (farmer: Farmer, details: VisitItemDetails | null) => void;
-  readCommon?: () => VisitItemDetails;
+  /** Batch: the farmer's own visit details (date, time, duration, purpose, location), shown on their card. */
+  renderDetails?: (farmer: Farmer) => ReactNode;
 }
 
 // The picked farmers, then the farmer list (narrowed by the search) with a checkbox per row: tick up to
 // MAX_BATCH_FARMERS of them for a batch visit.
-export function FarmerPicker({ selected, onToggle, onRemove, isFull, matches, emptyText, query, showCount, onClearSearch, overrides, onDetailsChange, readCommon }: FarmerPickerProps) {
+export function FarmerPicker({ selected, onToggle, onRemove, isFull, matches, emptyText, query, showCount, onClearSearch, renderDetails }: FarmerPickerProps) {
   const isPicked = (f: Farmer) => selected.some((s) => s.id === f.id);
 
   return (
@@ -46,14 +44,12 @@ export function FarmerPicker({ selected, onToggle, onRemove, isFull, matches, em
 
       {selected.length > 0 && (
         <ul className="flex flex-col gap-2">
-          {selected.map((f) =>
+          {selected.map((f) => (
             // Own details only make sense in a batch; a single farmer simply uses the form below.
-            selected.length > 1 && onDetailsChange ? (
-              <SelectedFarmerCard key={f.id} farmer={f} onRemove={onRemove} details={overrides?.[f.id]} onDetailsChange={onDetailsChange} readCommon={readCommon} />
-            ) : (
-              <SelectedFarmerCard key={f.id} farmer={f} onRemove={onRemove} />
-            ),
-          )}
+            <SelectedFarmerCard key={f.id} farmer={f} onRemove={onRemove}>
+              {selected.length > 1 && renderDetails ? renderDetails(f) : null}
+            </SelectedFarmerCard>
+          ))}
         </ul>
       )}
 

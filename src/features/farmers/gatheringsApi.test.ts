@@ -25,9 +25,10 @@ beforeEach(() => {
 
 describe("listGatherings", () => {
   it("sends from and to together with da_id", async () => {
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ name: "G-1" }], meta: { total: 1 } })));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ name: "G-1", scheduled_date: "2026-11-24", scheduled_time: "09:00:00" }], meta: { total: 1 } })));
     const rows = await listGatherings({ from: "2026-11-23", to: "2026-11-29", da_id: "DA-1" });
-    expect(rows).toEqual([{ name: "G-1" }]);
+    // The backend sends the date and the time apart; the planner reads them as one scheduled_at.
+    expect(rows).toEqual([{ name: "G-1", scheduled_date: "2026-11-24", scheduled_time: "09:00:00", scheduled_at: "2026-11-24T09:00:00" }]);
     const url = new URL(String(fetchMock.mock.calls[0][0]), "http://x");
     expect(url.pathname).toMatch(/\/da-services\/gatherings$/);
     expect(Object.fromEntries(url.searchParams)).toEqual({ from: "2026-11-23", to: "2026-11-29", da_id: "DA-1" });

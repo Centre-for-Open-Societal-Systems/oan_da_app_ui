@@ -3,14 +3,15 @@ import type { Farmer } from "../types";
 import { useAuthStore } from "@/store/useAuthStore";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
-import type { VisitItemDetails } from "./VisitItemFields";
 import { apiFarmerToFarmer, describeFarmerError, listEveryFarmer } from "../farmersApi";
 import {
   ADVISORY_VISIT,
   durationMinutes,
   EMPTY_LOCATION,
   farmerMobile,
-  farmersWithoutMobile,
+  mobileProblem,
+  visitMobile,
+  type TypedMobiles,
   formatWhen,
   parseLocation,
   type PlotLocation,
@@ -32,6 +33,12 @@ import {
   type PlanVisitResult,
   type PriorityLevel,
   type VisitPreset,
+  EMPTY_PLAN_AREA,
+  farmerDetailsProblem,
+  newFarmerVisitDetails,
+  type FarmerVisitDetails,
+  visitGeoCodes,
+  type PlanArea,
 } from "./planVisit";
 
 type Owner = { user: string; daId?: string };
@@ -40,7 +47,7 @@ type Owner = { user: string; daId?: string };
 const newOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 // Farmer search / selection (up to MAX_BATCH_FARMERS farmers), visit type and outcome state for the plan-visit form.
-export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined, kebele: string | null = null) {
+export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined, kebele: string | null = null, area: PlanArea = EMPTY_PLAN_AREA) {
   const [selected, setSelected] = useState<Farmer[]>(() => initial.slice(0, MAX_BATCH_FARMERS));
   // Priority and its reason are asked on the form; a Priority-list preset fills them in, others start at Medium.
   const [priority, setPriority] = useState<PriorityLevel>(preset ? splitPriority(PRIORITY_BY_LEVEL[preset.level]).level : "Medium");
@@ -57,26 +64,28 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
   // Every farmer's outcome of a batch plan, kept across retries; "batch" shows it in place of the form.
   const [batch, setBatch] = useState<BatchRow[] | null>(null);
   const [view, setView] = useState<"form" | "batch">("form");
-  // Farmers in a batch with details of their own (by farmer id); the others use the common form.
-  const [overrides, setOverrides] = useState<Record<string, VisitItemDetails>>({});
-  const setOverride = (farmer: Farmer, details: VisitItemDetails | null) =>
-    setOverrides((prev) => {
-      const next = { ...prev };
-      if (details) next[farmer.id] = details;
-      else delete next[farmer.id];
-      return next;
-    });
+  // Batch: each farmer's own date, time, duration and purpose (by farmer id), filled in on their card. Only the visit
+  // type (with the priority and the SMS choice) is common to the batch. A farmer not yet touched starts from the
+  // values the form opened with.
+  const [ownDetails, setOwnDetails] = useState<Record<string, FarmerVisitDetails>>({});
+  const [startDetails] = useState(newFarmerVisitDetails);
+  const detailsOf = useCallback((farmer: Farmer) => ownDetails[farmer.id] ?? startDetails, [ownDetails, startDetails]);
+  const setDetails = useCallback(
+    (farmer: Farmer, patch: Partial<FarmerVisitDetails>) => setOwnDetails((prev) => ({ ...prev, [farmer.id]: { ...(prev[farmer.id] ?? startDetails), ...patch } })),
+    [startDetails],
+  );
   // Each farmer's plot reference and latitude / longitude (by farmer id), sent as plot_ref and location.
   const [locations, setLocations] = useState<Record<string, PlotLocation>>({});
   const setLocation = useCallback(
     (farmer: Farmer, patch: Partial<PlotLocation>) => setLocations((prev) => ({ ...prev, [farmer.id]: { ...(prev[farmer.id] ?? EMPTY_LOCATION), ...patch } })),
     [],
   );
-  /** The common form's current values, the starting point of a farmer's own details. */
-  const commonDetails = (): VisitItemDetails => {
-    const d = readVisitDetails();
-    return { visit_type: visitType, priority, date: d.date, time: d.time, duration_min: durationMinutes(d.duration), purpose: d.purpose };
-  };
+  // A mobile number typed for a farmer the list has none for (by farmer id). Optional: without one the visit is still
+  // planned and that farmer gets no SMS, as on a gathering.
+  const [mobiles, setMobiles] = useState<TypedMobiles>({});
+  const setMobile = useCallback((farmer: Farmer, value: string) => setMobiles((prev) => ({ ...prev, [farmer.id]: value })), []);
+  // Farmers of the last plan who got no SMS because they have no number.
+  const [noSms, setNoSms] = useState<string[]>([]);
   // Whose plan the batch went to, reused when a failed farmer is resubmitted from the result.
   const [owner, setOwner] = useState<Owner | null>(null);
   // One id per open form, suffixed per farmer: a retry after a timeout returns the visits already created instead of duplicates.
@@ -220,14 +229,34 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
         return;
       }
     }
-    // The SMS goes to the farmer's phone number (farmer_mobile), as on a gathering: without one it cannot be sent.
-    const noMobile = farmersWithoutMobile(selected, notifySms);
-    if (noMobile.length > 0) {
-      setError(`${joinNames(noMobile.map((f) => f.name))} ${noMobile.length > 1 ? "have" : "has"} no phone number for the SMS. Untick "Notify the farmer by SMS"${selected.length > 1 ? " or remove them" : ""}.`);
+    // The SMS goes to the farmer's phone number (farmer_mobile): their own, else the one typed here. A farmer with
+    // neither is still planned and gets no SMS, as on a gathering. A typed number must be a valid one.
+    for (const f of selected) {
+      const bad = farmerMobile(f) ? null : mobileProblem(mobiles[f.id] ?? "");
+      if (bad) {
+        setError(selected.length > 1 ? `${f.name}: ${bad}` : bad);
+        return;
+      }
+    }
+    // The visit's Region / Zone / Woreda / Kebele: the form's area, else the picked DA's own. The backend needs all four.
+    const geo = visitGeoCodes(area, isOfficer ? assignee : null);
+    if (!geo) {
+      setError("Choose the Region, Zone, Woreda and Kebele of the visit.");
       return;
     }
+    // One farmer: the form's own date, time, duration and purpose. A batch: each farmer's, from their card.
+    const isBatch = selected.length > 1;
+    if (isBatch) {
+      for (const f of selected) {
+        const bad = farmerDetailsProblem(detailsOf(f));
+        if (bad) {
+          setError(`${f.name}: ${bad}`);
+          return;
+        }
+      }
+    }
     const details = readVisitDetails();
-    if (isPastTimeToday(details.date, details.time)) {
+    if (!isBatch && isPastTimeToday(details.date, details.time)) {
       setError("For today, pick the current time or later.");
       return;
     }
@@ -236,36 +265,33 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
       const loc = locations[f.id] ?? EMPTY_LOCATION;
       const { location } = parseLocation(loc);
       const code = registryCode(f);
-      const mobile = farmerMobile(f);
-      // A farmer's own details (set with "Edit details" on their card) win over the common form below.
-      const own = selected.length > 1 ? overrides[f.id] : undefined;
+      const mobile = visitMobile(f, mobiles);
+      const own = isBatch ? detailsOf(f) : null;
       const request: BatchVisitItem = {
         // A farmer from the farmers API sends its registry id; a sample farmer its mock registry code.
         farmer_id: code,
         farmer_name: f.name.trim(),
-        date: details.date,
-        time: details.time,
+        date: own?.date ?? details.date,
+        time: own?.time ?? details.time,
         visit_type: visitType,
-        purpose: details.purpose,
-        duration_min: durationMinutes(details.duration),
+        purpose: own ? own.purpose.trim() : details.purpose,
+        duration_min: own?.duration_min ?? durationMinutes(details.duration),
         priority,
         ...(reason && { priority_reason: reason }),
-        ...(loc.plotRef && { plot_ref: loc.plotRef }),
+        plot_ref: loc.plotRef,
+        ...(loc.plotName && { plot_name: loc.plotName }),
+        ...geo,
         ...(location && { location }),
-        notify_farmer_sms: notifySms,
+        // The backend needs farmer_mobile with an SMS, so a farmer without a number is planned without one.
+        notify_farmer_sms: notifySms && !!mobile,
         ...(mobile && { farmer_mobile: mobile }),
         ...(isAdvisory && { advisory_qa: items }),
         client_op_id: selected.length === 1 ? clientOpId : `${clientOpId}-${code}`,
-        ...own,
       };
-      // The priority reason describes the common priority only.
-      if (own && own.priority !== priority) delete request.priority_reason;
-      // Advisory Q&A from the form goes with any farmer whose own type is Advisory.
-      if (own?.visit_type === ADVISORY_VISIT && items.length > 0) request.advisory_qa = items;
-      else if (own && own.visit_type !== ADVISORY_VISIT) delete request.advisory_qa;
       return { farmer: f, request };
     });
     setError(null);
+    setNoSms(notifySms ? selected.filter((f) => !visitMobile(f, mobiles)).map((f) => f.name) : []);
 
     // A batch shows every farmer's outcome; a failed farmer can be edited and resubmitted from there.
     if (selected.length > 1) {
@@ -311,5 +337,5 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
     await send(rows, owner);
   };
 
-  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, locations, setLocation, overrides, setOverride, commonDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, result, finish, submitting, error };
+  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, mobiles, setMobile, noSms, locations, setLocation, detailsOf, setDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, result, finish, submitting, error };
 }
