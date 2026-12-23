@@ -87,7 +87,7 @@ export function ApprovalsWorkspace() {
           </Card>
         ) : (
           <Card className="shadow-card">
-            <EmptyState title={a.statusFilter === "Open" ? "Queue is clear" : "No requests"} hint={a.statusFilter === "Open" ? "No profile changes or Kebele assignments are waiting for your decision." : "No requests match this tab and status."} />
+            <EmptyState title={a.statusFilter === "Open" ? "Queue is clear" : "No requests"} hint={a.statusFilter === "Open" ? "No profile changes, Kebele assignments or broadcasts are waiting for your decision." : "No requests match this tab and status."} />
           </Card>
         )}
       </div>

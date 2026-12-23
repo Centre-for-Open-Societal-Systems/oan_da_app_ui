@@ -89,6 +89,8 @@ export type BroadcastChannel = "in_app" | "sms" | "telegram";
 export type BroadcastRecipientGroup = "Development Agents" | "Farmers";
 /** How far the backend's background jobs are with a broadcast. */
 export type BroadcastDeliveryStatus = "Queued" | "Sending" | "Completed" | "Failed";
+/** A DA's broadcast waits for the Supervisor (Pending); any other sender's is Approved as it is created. */
+export type BroadcastApprovalStatus = "Pending" | "Approved" | "Rejected";
 
 /** The most files one broadcast takes (backend MAX_BROADCAST_EVIDENCE_FILES). */
 export const BROADCAST_EVIDENCE_MAX_FILES = 5;
@@ -130,11 +132,26 @@ export interface BroadcastRecord {
   recipients: number;
   /** null on a broadcast recorded before the backend kept a status. */
   deliveryStatus: BroadcastDeliveryStatus | null;
+  /** null on a backend from before broadcasts were approved. */
+  approvalStatus: BroadcastApprovalStatus | null;
+  /** true when the signed-in user may send it now: approved, not sent yet, and theirs to send (owner, the owner's Supervisor or an Admin). */
+  canSend: boolean;
   /** true when the signed-in user sent it. */
   sentByMe: boolean;
   at: string;
   /** The files sent with it; empty when there are none. */
   evidence: BroadcastEvidence[];
+}
+
+/**
+ * Where a broadcast that has not gone out stands: waiting for the Supervisor, rejected, or approved and waiting for
+ * the signed-in user's Send. null once it is sent (delivery has a status), and for one the user cannot send.
+ */
+export function broadcastApprovalLabel(b: Pick<BroadcastRecord, "approvalStatus" | "deliveryStatus" | "canSend">): "Pending approval" | "Rejected" | "Ready to send" | null {
+  if (b.deliveryStatus) return null;
+  if (b.approvalStatus === "Pending") return "Pending approval";
+  if (b.approvalStatus === "Rejected") return "Rejected";
+  return b.canSend ? "Ready to send" : null;
 }
 
 /** The `event` of the notification a recipient got for this broadcast. */
@@ -165,6 +182,8 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
     channels: BroadcastChannel[];
     recipients: number;
     delivery_status: BroadcastDeliveryStatus | null;
+    approval_status?: BroadcastApprovalStatus | null;
+    can_send?: boolean | null;
     sent_by_me: boolean;
     at: string;
     evidence?: EvidenceRow[] | null;
@@ -184,6 +203,8 @@ export async function listBroadcastRecords({ limit = 100, start = 0 } = {}): Pro
       channels: r.channels,
       recipients: r.recipients,
       deliveryStatus: r.delivery_status || null,
+      approvalStatus: r.approval_status || null,
+      canSend: r.can_send === true,
       sentByMe: r.sent_by_me,
       at: r.at,
       evidence: evidenceOf(r.evidence),
@@ -198,6 +219,31 @@ export interface BroadcastResult {
   recipients: number;
   /** The files the backend stored with it. */
   evidence: BroadcastEvidence[];
+  /** "Pending" for a DA's broadcast: saved, and sent only after the Supervisor approves it. */
+  approvalStatus: BroadcastApprovalStatus | null;
+}
+
+/** POST /notifications/broadcast and its /send answer in the same shape. */
+interface BroadcastSaved {
+  broadcast_id: string;
+  recipients: number;
+  approval_status?: BroadcastApprovalStatus | null;
+  delivery_status?: BroadcastDeliveryStatus | null;
+  can_send?: boolean | null;
+  evidence?: EvidenceRow[] | null;
+}
+
+/** A broadcast after its Send: how far the delivery is, and that it cannot be sent again. */
+export type SentBroadcast = Pick<BroadcastRecord, "broadcastId" | "recipients" | "approvalStatus" | "deliveryStatus" | "canSend">;
+
+/**
+ * POST /notifications/broadcast/{broadcast_id}/send: sends an approved broadcast, once. For its owner, the owner's
+ * Supervisor or an Admin; anyone else is a 403, one not approved or already sent a 400. When someone other than the
+ * owner sends it, the backend tells the owner it is live.
+ */
+export async function sendApprovedBroadcast(broadcastId: string): Promise<SentBroadcast> {
+  const { data } = await authRequest<{ data: BroadcastSaved }>(`/da-services/notifications/broadcast/${encodeURIComponent(broadcastId)}/send`, { method: "POST" });
+  return { broadcastId: data.broadcast_id, recipients: data.recipients, approvalStatus: data.approval_status || null, deliveryStatus: data.delivery_status || null, canSend: data.can_send === true };
 }
 
 interface BroadcastInput {
@@ -214,14 +260,12 @@ interface BroadcastInput {
 }
 
 /**
- * Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it.
+ * Every call is a new broadcast. The backend saves it and answers at once; its background jobs deliver it. A DA's is
+ * saved as Pending instead and delivered only after the Supervisor approves it and it is sent (sendApprovedBroadcast).
  * Without files the body is JSON. With files it is multipart: the same fields as form fields (`channels` as a JSON
  * list) and each file as a `files` part.
  */
 async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scopeValue: string | null): Promise<BroadcastResult> {
-  interface Resp {
-    data: { broadcast_id: string; recipients: number; evidence?: EvidenceRow[] | null };
-  }
   const fields: Record<string, string | string[] | undefined> = {
     title: input.title,
     body: input.body ?? "",
@@ -242,8 +286,8 @@ async function sendBroadcast(input: BroadcastInput, scope: BroadcastScope, scope
     for (const file of files) form.append("files", file);
     body = form;
   }
-  const res = await authRequest<Resp>("/da-services/notifications/broadcast", { method: "POST", body });
-  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients, evidence: evidenceOf(res.data.evidence) };
+  const res = await authRequest<{ data: BroadcastSaved }>("/da-services/notifications/broadcast", { method: "POST", body });
+  return { broadcastId: res.data.broadcast_id, recipients: res.data.recipients, evidence: evidenceOf(res.data.evidence), approvalStatus: res.data.approval_status || null };
 }
 
 /**

@@ -150,7 +150,7 @@ export interface FarmerAssignmentRecord extends Omit<FarmerAssignmentRequest, "a
 }
 
 /**
- * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike POST /farmer-links it
+ * POST /farmer-assignments: assign one farmer to an agent posted to the farmer's Kebele. Unlike the old farmer link it
  * works whatever the agent's association mode; 409 when the farmer is already assigned to that agent.
  */
 export async function assignFarmer(body: FarmerAssignmentRequest): Promise<FarmerAssignmentRecord> {

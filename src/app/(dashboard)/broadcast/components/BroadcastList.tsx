@@ -9,13 +9,14 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { AdvancedFiltersButton } from "@/components/ui/AdvancedFiltersButton";
 import { AdvancedFiltersDrawer } from "@/components/ui/AdvancedFiltersDrawer";
-import { Pill } from "@/components/ui/Pill";
+import { Banner } from "@/components/ui/Banner";
+import { Pill, type PillTone } from "@/components/ui/Pill";
 import { RowAction } from "@/components/ui/RowAction";
 import { useDocumentViewer } from "@/components/ui/DocumentViewer";
 import { useAuthStore } from "@/store/useAuthStore";
 import { matchesQuery } from "@/lib/search";
 import { useAreaFilter, useAreaNames, useGeoChildren } from "@/features/geo";
-import { broadcastEvent, fetchBroadcastDocument, listBroadcastRecords, listBroadcasts, markNotificationRead, type BroadcastEvidence, type BroadcastRecord } from "@/features/notifications";
+import { broadcastApprovalLabel, broadcastEvent, fetchBroadcastDocument, listBroadcastRecords, listBroadcasts, markNotificationRead, sendApprovedBroadcast, type BroadcastEvidence, type BroadcastRecord } from "@/features/notifications";
 import type { AppNotification } from "@/components/layout/NotificationsPanel";
 
 // One page at the API's maximum; the table searches and pages it client-side.
@@ -30,8 +31,13 @@ type Row = BroadcastRecord & { notification: AppNotification | null };
 
 // The sender sees how far the delivery is: Queued, Sending or Failed, and Sent once it is completed.
 const sentStatus = (r: Row) => (!r.deliveryStatus || r.deliveryStatus === "Completed" ? "Sent" : r.deliveryStatus);
-const statusOf = (r: Row) => (r.sentByMe ? sentStatus(r) : !r.notification ? null : r.notification.read ? "Read" : "New");
+// One that has not gone out says where it stands first: Pending approval, Rejected or Ready to send.
+const statusOf = (r: Row) => broadcastApprovalLabel(r) ?? (r.sentByMe ? sentStatus(r) : !r.notification ? null : r.notification.read ? "Read" : "New");
 const unread = (r: Row) => statusOf(r) === "New";
+const STATUS_TONE: Record<string, PillTone> = { Failed: "red", Rejected: "red", "Pending approval": "amber", "Ready to send": "purple", New: "green", Read: "slate" };
+const toneOf = (r: Row): PillTone => STATUS_TONE[statusOf(r) ?? ""] ?? (r.sentByMe ? "blue" : "slate");
+// A broadcast of the user's own is "Sent" only once it went out; before that it is only created.
+const whenLabel = (r: Row) => (broadcastApprovalLabel(r) ? "Created" : r.sentByMe ? "Sent" : "Received");
 
 function dateLabel(at: string): string {
   const d = new Date(at);
@@ -63,6 +69,32 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
     } catch (err) {
       setViewError(err instanceof Error ? err.message : "Could not open the file. Try again.");
     }
+  };
+  // Send of an approved broadcast, from its dialog: asked once more first, since it cannot be taken back.
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendNotice, setSendNotice] = useState<string | null>(null);
+  const send = async (r: Row) => {
+    setSendError(null);
+    setSending(true);
+    try {
+      const sent = await sendApprovedBroadcast(r.broadcastId);
+      const patch = { approvalStatus: sent.approvalStatus ?? r.approvalStatus, deliveryStatus: sent.deliveryStatus ?? ("Queued" as const), canSend: false, recipients: sent.recipients || r.recipients };
+      setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((b) => (b.id === r.id ? { ...b, ...patch } : b)) } : prev));
+      setOpened((prev) => (prev?.id === r.id ? { ...prev, ...patch } : prev));
+      setSendNotice(r.recipientGroup === "Farmers" ? "The broadcast is queued. The farmers will receive it by SMS." : "The broadcast is queued. The Development Agents will receive it shortly.");
+    } catch (err) {
+      // The backend's reason: not approved yet, already sent, or not this user's to send.
+      setSendError(err instanceof Error && err.message ? err.message : "Could not send the broadcast. Try again.");
+    } finally {
+      setSending(false);
+      setConfirmSend(false);
+    }
+  };
+  const close = () => {
+    if (sending) return;
+    setOpened(null);
   };
   const key = `${refreshKey}:${reload}`;
 
@@ -127,6 +159,9 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
   const open = (r: Row) => {
     setOpened(r);
     setViewError(null);
+    setConfirmSend(false);
+    setSendError(null);
+    setSendNotice(null);
     const notification = r.notification;
     if (!notification || notification.read) return;
     setLoaded((prev) => (prev ? { ...prev, rows: prev.rows.map((b) => (b.id === r.id ? { ...b, notification: { ...notification, read: true } } : b)) } : prev));
@@ -175,7 +210,7 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
       key: "status",
       header: "Status",
       className: "w-[12%] min-w-[90px]",
-      cell: (r) => (statusOf(r) ? <Pill tone={statusOf(r) === "Failed" ? "red" : r.sentByMe ? "blue" : unread(r) ? "green" : "slate"}>{statusOf(r)}</Pill> : <span className="text-muted">—</span>),
+      cell: (r) => (statusOf(r) ? <Pill tone={toneOf(r)}>{statusOf(r)}</Pill> : <span className="text-muted">—</span>),
     },
     {
       key: "at",
@@ -243,17 +278,45 @@ export function BroadcastList({ refreshKey = 0 }: { refreshKey?: number }) {
       {opened && (
         <Modal
           isOpen
-          onClose={() => setOpened(null)}
+          onClose={close}
           title={opened.title}
           subtitle={[
-            `${opened.sentByMe ? "Sent" : "Received"} ${dateLabel(opened.at)}`,
+            `${whenLabel(opened)} ${dateLabel(opened.at)}`,
             reachOf(opened),
             opened.recipientGroup,
             opened.channels.map((c) => CHANNEL_LABEL[c]).join(", "),
             opened.source,
           ].filter(Boolean).join(" · ")}
-          footer={<Button variant="brand" onClick={() => setOpened(null)}>Close</Button>}
+          footer={
+            !opened.canSend ? (
+              <Button variant="brand" onClick={close}>Close</Button>
+            ) : confirmSend ? (
+              <>
+                <span className="mr-auto text-[13px] text-ink-soft">Send it to {reachOf(opened)}? It cannot be taken back.</span>
+                <Button variant="outline" disabled={sending} onClick={() => setConfirmSend(false)}>Cancel</Button>
+                <Button variant="brand" disabled={sending} onClick={() => void send(opened)}>{sending ? "Sending…" : "Send now"}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={close}>Close</Button>
+                <Button variant="brand" onClick={() => setConfirmSend(true)}>Send broadcast</Button>
+              </>
+            )
+          }
         >
+          {sendNotice && <Banner tone="success" className="mb-3">{sendNotice}</Banner>}
+          {sendError && <Banner tone="error" title="Broadcast not sent" className="mb-3">{sendError}</Banner>}
+          {!sendNotice && broadcastApprovalLabel(opened) === "Pending approval" && (
+            <Banner tone="warning" title="Pending approval" className="mb-3">
+              {opened.sentByMe ? "Your Supervisor has to approve it. Once approved, you can send it from here." : "A Supervisor approves or rejects it in Approvals. It is sent only after that."}
+            </Banner>
+          )}
+          {broadcastApprovalLabel(opened) === "Rejected" && (
+            <Banner tone="error" title="Rejected" className="mb-3">The Supervisor rejected this broadcast. It is not sent.</Banner>
+          )}
+          {!sendError && broadcastApprovalLabel(opened) === "Ready to send" && (
+            <Banner tone="info" title="Approved, not sent yet" className="mb-3">It reaches {reachOf(opened)} once it is sent.</Banner>
+          )}
           <p className="whitespace-pre-line text-[14px] leading-relaxed text-ink [overflow-wrap:anywhere]">{opened.body || "No message."}</p>
           {opened.evidence.length > 0 && (
             <div className="mt-4 border-t border-line-soft pt-3">

@@ -1,8 +1,8 @@
-// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests) and Kebele assignments
-// (GET /approvals), both decided through the Workflow APIs, see app/(dashboard)/approvals.
+// Shape of a row in the approval queue: DA profile changes (GET /profile/change-requests), Kebele assignments and DA
+// broadcasts (GET /approvals), all decided through the Workflow APIs, see app/(dashboard)/approvals.
 import type { PillTone } from "@/components/ui/Pill";
 
-export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization";
+export type ApprovalKind = "Onboarding" | "Profile change" | "Assignment" | "Specialization" | "Broadcast";
 /**
  * "Awaiting verification": waiting for the signed-in user's decision. "Pending": waiting for someone else's.
  * "Decided": a finished workflow action whose outcome the list does not tell (its history does).
@@ -49,10 +49,11 @@ export interface ApprovalRequest {
   doctype: string;
 }
 
-export type ApprovalTab = "all" | "profile" | "assignment";
+export type ApprovalTab = "all" | "profile" | "assignment" | "broadcast";
 
 export const APPROVAL_TABS: { key: ApprovalTab; label: string; kinds: ApprovalKind[] | null }[] = [
   { key: "all", label: "All", kinds: null },
   { key: "profile", label: "Profile changes", kinds: ["Profile change", "Specialization"] },
   { key: "assignment", label: "Assignments", kinds: ["Assignment"] },
+  { key: "broadcast", label: "Broadcasts", kinds: ["Broadcast"] },
 ];

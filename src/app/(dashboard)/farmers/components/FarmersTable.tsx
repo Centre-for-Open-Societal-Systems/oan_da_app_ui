@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -37,7 +37,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { RowAction } from "@/components/ui/RowAction";
 import { Banner } from "@/components/ui/Banner";
 import { fileDate, type CsvColumn } from "@/lib/download";
-import { downloadTable, formatLabel } from "@/lib/export";
+import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
 import { useAreaFilter } from "@/features/geo";
 
@@ -45,7 +45,8 @@ import { useAreaFilter } from "@/features/geo";
 // that page's, not the list's.
 const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
-const SEARCH_PLACEHOLDER = "Search name, Farmer-ID or phone…";
+// The registry's search looks at the name and the Farmer-ID.
+const SEARCH_PLACEHOLDER = "Search name or Farmer-ID…";
 
 // The visible table columns (Farmer Details split into name / email / phone).
 const EXPORT_COLUMNS: CsvColumn<Farmer>[] = [
@@ -84,6 +85,7 @@ export function FarmersTable() {
   // POST /visits is open to DA, Supervisor and Admin; the Executive only reads.
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
   // server, so they cover every page; the Status filter only narrows the page on screen.
   const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
@@ -146,6 +148,24 @@ export function FarmersTable() {
   };
 
   const rows = applyFilters(source, filters);
+
+  // Every farmer matching the search and filters (every page of GET /farmers), not only the page on screen.
+  const exportAll = async (format: ExportFormat) => {
+    setExporting(true);
+    setNotice(null);
+    try {
+      const all = await nameFarmerAreas((await listEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
+      const exported = applyFilters(all, filters);
+      downloadTable(format, `farmers-report-${fileDate()}`, exported, EXPORT_COLUMNS, "Farmers report");
+      setNoticeTone("success");
+      setNotice(`Exported all ${exported.length} farmer${exported.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
+    } catch (err) {
+      setNoticeTone("error");
+      setNotice(`The farmers could not be exported: ${describeFarmerError(err)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
   const activeFilterCount = countActiveFilters(filters) + area.activeCount;
   const allSelected = rows.length > 0 && rows.every((f) => selected.has(f.id));
 
@@ -168,13 +188,10 @@ export function FarmersTable() {
       <FarmersPageHeader
         actions={
           <ExportButton
-            disabled={rows.length === 0}
+            label={exporting ? "Exporting…" : undefined}
+            disabled={exporting || rows.length === 0}
             className="flex-1 sm:flex-initial w-full sm:w-[225px] sm:h-10 sm:px-4 sm:text-[14px] text-[13px]"
-            onExport={(format) => {
-              downloadTable(format, `farmers-report-${fileDate()}`, rows, EXPORT_COLUMNS, "Farmers report");
-              setNoticeTone("success");
-              setNotice(`Exported ${rows.length} farmer${rows.length === 1 ? "" : "s"} matching the current search and filters (${formatLabel(format)}).`);
-            }}
+            onExport={(format) => void exportAll(format)}
           />
         }
       />
@@ -308,7 +325,7 @@ export function FarmersTable() {
                 <tr>
                   <td colSpan={8} className="px-4 py-6">
                     {source.length === 0 && area.activeCount === 0 ? (
-                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name, a Farmer-ID or a phone number." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
+                      <EmptyState title={searchText && searchText !== ALL_FARMERS_SEARCH ? "No farmers match your search" : isDA ? "No farmer assigned" : "No farmers in your area yet"} hint={searchText && searchText !== ALL_FARMERS_SEARCH ? "Try a name or a Farmer-ID." : isDA ? "Farmers your supervisor assigns to you appear here." : "Approved farmers in your scope appear here."} />
                     ) : (
                       <EmptyState title="No farmers match the selected filters" hint="Clear a filter or try a different search." />
                     )}

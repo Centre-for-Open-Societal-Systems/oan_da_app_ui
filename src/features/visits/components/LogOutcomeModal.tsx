@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { AdvisoryQaFields } from "@/features/farmers";
-import { ADVISORY_VISIT_TYPE, canAddEvidence, fetchVisit, newClientOpId, NEXT_ACTION_TYPES, submitVisitOutcome, type AdvisoryQa, type ApiVisit, type ApiVisitDetail, type NextActionType } from "../api";
+import { ADVISORY_VISIT_TYPE, canAddEvidence, fetchVisit, followUpSkippedText, newClientOpId, NEXT_ACTION_TYPES, submitVisitOutcome, type AdvisoryQa, type ApiVisit, type ApiVisitDetail, type NextActionType, type SubmittedVisit } from "../api";
 import type { VisitRecord } from "../types";
 import { VisitEvidence } from "./VisitEvidence";
 
@@ -21,7 +21,7 @@ interface LogOutcomeModalProps {
   onSubmitted: (visit: ApiVisit) => void;
 }
 
-type Values = { purpose: string; farmerResponse: string; observed: string; advice: string; inputs: string; nextType: NextActionType; nextNote: string; nextDate: string };
+type Values = { purpose: string; farmerResponse: string; observed: string; advice: string; inputs: string; nextType: NextActionType; nextNote: string; nextDate: string; nextTime: string };
 
 // Log what happened at the farm (POST /visits/{id}/submit). Submitting closes the visit; a follow-up visit or
 // task is created from "Next action" when one is chosen. The visit type planned is shown (read-only: /submit does not
@@ -30,10 +30,12 @@ const toRows = (list: AdvisoryQa[]) => (list.length > 0 ? list : [{ question: ""
 
 export function LogOutcomeModal({ visit, onClose, onSubmitted }: LogOutcomeModalProps) {
   // A list row shows the visit type in place of an empty purpose; that stand-in is not the purpose, so it starts empty.
-  const [values, setValues] = useState<Values>({ purpose: visit.purpose === visit.visitType ? "" : visit.purpose, farmerResponse:"", observed: "", advice: "", inputs: "", nextType: "None", nextNote: "", nextDate: "" });
+  const [values, setValues] = useState<Values>({ purpose: visit.purpose === visit.visitType ? "" : visit.purpose, farmerResponse:"", observed: "", advice: "", inputs: "", nextType: "None", nextNote: "", nextDate: "", nextTime: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clientOpId] = useState(newClientOpId);
+  // The closed visit whose follow-up visit the backend skipped: shown before the dialog closes.
+  const [skipped, setSkipped] = useState<SubmittedVisit | null>(null);
   const [attachments, setAttachments] = useState<ApiVisitDetail["attachments"]>();
   /** The planned visit type: from the list row, then from GET /visits/{id}. */
   const [visitType, setVisitType] = useState(visit.visitType ?? "");
@@ -74,6 +76,11 @@ export function LogOutcomeModal({ visit, onClose, onSubmitted }: LogOutcomeModal
       setError("Add at least one question the farmer asked on this Advisory visit.");
       return;
     }
+    // The backend has no default follow-up time: a Task or Follow-up visit needs its date and time.
+    if (hasNext && (!values.nextDate || !values.nextTime)) {
+      setError(`Choose the date and time of the ${values.nextType === "Task" ? "task" : "follow-up visit"}.`);
+      return;
+    }
     setSaving(true);
     setError(null);
     const text = (s: string) => s.trim() || undefined;
@@ -84,17 +91,29 @@ export function LogOutcomeModal({ visit, onClose, onSubmitted }: LogOutcomeModal
         observed: isAdvisory ? undefined : values.observed.trim(),
         advice_given: isAdvisory ? undefined : text(values.advice),
         inputs_actions: text(values.inputs),
-        next_action: hasNext ? { type: values.nextType, note: text(values.nextNote), date: values.nextDate || undefined } : { type: "None" },
+        next_action: hasNext ? { type: values.nextType, note: text(values.nextNote), date: values.nextDate, time: values.nextTime } : { type: "None" },
         // The backend replaces the stored list with this one, so every question goes back, answered or not.
         advisory_qa: isAdvisory ? questions : undefined,
         client_op_id: clientOpId,
       });
-      onSubmitted(closed);
+      // The outcome is saved either way; a skipped follow-up visit is told before the dialog closes.
+      if (closed.follow_up_skipped) {
+        setSkipped(closed);
+        setSaving(false);
+      } else onSubmitted(closed);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit the outcome. Please try again.");
       setSaving(false);
     }
   };
+
+  if (skipped?.follow_up_skipped) {
+    return (
+      <Modal isOpen onClose={() => onSubmitted(skipped)} title="Outcome submitted" subtitle={`${visit.farmerName} · ${visit.id}`} size="md" footer={<Button variant="brand" onClick={() => onSubmitted(skipped)}>Close</Button>}>
+        <Banner tone="warning" title="Follow-up visit not scheduled">{followUpSkippedText(skipped.follow_up_skipped)}</Banner>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -149,7 +168,7 @@ export function LogOutcomeModal({ visit, onClose, onSubmitted }: LogOutcomeModal
           <Input id="lo-inputs" value={values.inputs} onChange={set("inputs")} placeholder="e.g. 50 kg DAP voucher redeemed" className="h-10" />
         </FormField>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           <FormField label="Next action" htmlFor="lo-next-type">
             <Select id="lo-next-type" value={values.nextType} onChange={set("nextType")} className="h-10">
               {NEXT_ACTION_TYPES.map((t) => <option key={t}>{t}</option>)}
@@ -160,8 +179,11 @@ export function LogOutcomeModal({ visit, onClose, onSubmitted }: LogOutcomeModal
               <FormField label="Note" htmlFor="lo-next-note">
                 <Input id="lo-next-note" value={values.nextNote} onChange={set("nextNote")} placeholder="What to follow up" className="h-10" />
               </FormField>
-              <FormField label="Date" htmlFor="lo-next-date">
+              <FormField label="Date" htmlFor="lo-next-date" required>
                 <Input id="lo-next-date" type="date" min={todayIso()} value={values.nextDate} onChange={set("nextDate")} className="h-10" />
+              </FormField>
+              <FormField label="Time" htmlFor="lo-next-time" required>
+                <Input id="lo-next-time" type="time" value={values.nextTime} onChange={set("nextTime")} className="h-10" />
               </FormField>
             </>
           )}

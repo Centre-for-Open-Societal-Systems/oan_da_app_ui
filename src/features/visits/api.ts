@@ -1,4 +1,5 @@
 import { authRequest } from "@/features/auth";
+import { scheduledAt, toSchedule } from "@/lib/schedule";
 import { newestFirst } from "@/lib/utils";
 import { useAuthStore } from "@/store/useAuthStore";
 import { kebeleName, loadKebeleNames } from "./kebeleNames";
@@ -28,8 +29,15 @@ export interface ApiVisit {
   farmer_name?: string | null;
   visit_type: string;
   purpose: string | null;
-  /** "2026-10-16T10:30:00", server local time. Empty on a visit that was never scheduled (unplanned / ODK-reported). */
+  /**
+   * "2026-10-16T10:30:00", server local time: built from scheduled_date + scheduled_time when the row is read (readVisit).
+   * Empty on a visit that was never scheduled (unplanned / ODK-reported).
+   */
   scheduled_at: string | null;
+  /** "2026-10-16", as the backend stores it. */
+  scheduled_date?: string | null;
+  /** "10:30:00", as the backend stores it. */
+  scheduled_time?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
   modified?: string | null;
@@ -39,6 +47,8 @@ export interface ApiVisit {
   priority_reason?: string | null;
   kebele: string | null;
   plot_ref: string | null;
+  /** The plot's display name as sent when the visit was planned. */
+  plot_name?: string | null;
   assigned_by: string | null;
   /** Planned, Confirmed, In progress, Physical Visit Complete, Missed, Rescheduled, Cancelled or Superseded. */
   physical_status: string;
@@ -53,6 +63,9 @@ export interface ApiVisit {
   confirmation_note?: string | null;
   location_lat?: number | null;
   location_lng?: number | null;
+  /** The visit's position; both null when none was captured. */
+  latitude?: number | null;
+  longitude?: number | null;
   /** An Advisory visit's questions; empty for other types. Always on GET /visits/{id}; on list rows once the backend sends it. */
   advisory_qa?: AdvisoryQa[];
 }
@@ -74,13 +87,17 @@ export interface VisitQuery {
   start?: number;
 }
 
+/** A visit as the screens read it: `scheduled_at` built from the backend's scheduled_date + scheduled_time. */
+export const readVisit = <T extends ApiVisit>(v: T): T => ({ ...v, scheduled_at: scheduledAt(v) });
+
 /** GET /v1/da-services/visits: visits the caller may see, earliest first. The Kebele names are read too (see kebeleName). */
 export async function listVisits(q: VisitQuery = {}): Promise<{ items: ApiVisit[]; total: number }> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(q)) if (value !== undefined && value !== "") query.set(key, String(value));
   const res = await authRequest<{ data: ApiVisit[]; meta: { total: number } }>(`/da-services/visits?${query}`);
-  await loadKebeleNames(res.data.map((v) => v.kebele));
-  return { items: res.data, total: res.meta.total };
+  const items = res.data.map(readVisit);
+  await loadKebeleNames(items.map((v) => v.kebele));
+  return { items, total: res.meta.total };
 }
 
 /**
@@ -215,7 +232,7 @@ export interface StartVisitRequest {
 /** POST /v1/da-services/visits/{id}/start: check in at the farm; the visit moves to In progress. */
 export async function startVisit(visitId: string, body: StartVisitRequest): Promise<ApiVisit> {
   const res = await authRequest<{ data: ApiVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/start`, { method: "POST", body });
-  return res.data;
+  return readVisit(res.data);
 }
 
 /** What the photo or document shows; the backend's evidence kinds. */
@@ -273,12 +290,14 @@ export interface ApiVisitDetail extends ApiVisit {
   outcome: string | null;
   next_action_type: string;
   next_action_date: string | null;
+  /** "14:15:00"; null on a visit saved before the follow-up time was asked. */
+  next_action_time?: string | null;
 }
 
 export async function fetchVisit(visitId: string): Promise<ApiVisitDetail> {
   const res = await authRequest<{ data: ApiVisitDetail }>(`/da-services/visits/${encodeURIComponent(visitId)}`);
   await loadKebeleNames([res.data.kebele]);
-  return res.data;
+  return readVisit(res.data);
 }
 
 /** One question on a farmer's Advisory tab, with when it was saved and last changed. */
@@ -313,17 +332,41 @@ export interface SubmitOutcomeRequest {
   observed?: string;
   advice_given?: string;
   inputs_actions?: string;
-  next_action?: { type: NextActionType; note?: string; date?: string };
+  /** A Task or Follow-up visit needs both `date` ("2026-11-17") and `time` ("14:15"); the backend has no default time. */
+  next_action?: { type: NextActionType; note?: string; date?: string; time?: string };
   /** Advisory visits only: every question with its answer; this list replaces the one stored at planning. */
   advisory_qa?: AdvisoryQa[];
   /** Same id on a retry returns the completed visit instead of creating a second follow-up. */
   client_op_id: string;
 }
 
+/** Why a follow-up visit was not scheduled: another open visit already covers the same farmer and plot. */
+export interface FollowUpSkipped {
+  conflicting_visit_id: string;
+  conflicting_visit_type?: string | null;
+  conflicting_visit_status?: string | null;
+  blocked_specializations?: string[];
+  plot_ref?: string | null;
+}
+
+/** The closed visit, with what became of its follow-up. */
+export interface SubmittedVisit extends ApiVisit {
+  follow_up_task?: string | null;
+  follow_up_visit?: string | null;
+  /** Set when a Follow-up visit was asked for but not scheduled (the Task is still created); null otherwise. */
+  follow_up_skipped?: FollowUpSkipped | null;
+}
+
 /** POST /visits/{id}/submit: closes the visit (Physical Visit Complete) and creates any follow-up. */
-export async function submitVisitOutcome(visitId: string, body: SubmitOutcomeRequest): Promise<ApiVisit> {
-  const res = await authRequest<{ data: ApiVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/submit`, { method: "POST", body });
-  return res.data;
+export async function submitVisitOutcome(visitId: string, body: SubmitOutcomeRequest): Promise<SubmittedVisit> {
+  const res = await authRequest<{ data: SubmittedVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/submit`, { method: "POST", body });
+  return readVisit(res.data);
+}
+
+/** What to tell the DA when the follow-up visit was skipped. */
+export function followUpSkippedText(skipped: FollowUpSkipped): string {
+  const about = [skipped.conflicting_visit_type, skipped.conflicting_visit_status].filter(Boolean).join(", ");
+  return `The follow-up visit was not scheduled: visit ${skipped.conflicting_visit_id}${about ? ` (${about})` : ""} already covers this plot. The follow-up task was created.`;
 }
 
 /** The outcome is logged once the DA has checked in. */
@@ -344,15 +387,17 @@ export const canCancel = (v: Pick<VisitRecord, "physicalStatus">) => ["Planned",
  * POST /visits/{id}/reschedule. The old visit becomes Rescheduled; the answer is the NEW Planned visit
  * (its `rescheduled_from` points back).
  */
-export async function rescheduleVisit(visitId: string, body: { date: string; time: string; reason: string }): Promise<ApiVisit> {
+export async function rescheduleVisit(visitId: string, { date, time, reason }: { date: string; time: string; reason: string }): Promise<ApiVisit> {
+  // Sent as scheduled_date + scheduled_time; the backend no longer takes date / time / scheduled_at.
+  const body = { ...toSchedule(date, time), reason };
   const res = await authRequest<{ data: ApiVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/reschedule`, { method: "POST", body });
-  return res.data;
+  return readVisit(res.data);
 }
 
 /** POST /visits/{id}/cancel. */
 export async function cancelVisit(visitId: string, reason: string): Promise<ApiVisit> {
   const res = await authRequest<{ data: ApiVisit }>(`/da-services/visits/${encodeURIComponent(visitId)}/cancel`, { method: "POST", body: { reason } });
-  return res.data;
+  return readVisit(res.data);
 }
 
 /** GET /reports/activity: one week of the DA's completed visits, compiled from their outcomes. */

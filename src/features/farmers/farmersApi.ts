@@ -1,6 +1,7 @@
 import { authRequest } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 import { isLatLng } from "@/lib/coords";
+import { withScheduledAt } from "@/lib/schedule";
 import { labelOfCode } from "./cropSownSpecApply";
 import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
 
@@ -47,7 +48,7 @@ export interface ApiFarmer {
 export const apiFarmerId = (f: ApiFarmer) => f.functional_record_id || f.internal_record_id;
 
 export interface FarmerQuery {
-  /** Name, Farmer-ID or phone, as typed in the search box; empty lists every farmer in scope. */
+  /** Name or Farmer-ID, as typed in the search box (the registry's search does not look at phone numbers); empty lists every farmer in scope. */
   searchText?: string;
   /** 1-based. */
   page?: number;
@@ -82,6 +83,27 @@ export async function listFarmers({ searchText, page = 1, pageSize = 50, filterB
   const items = res.data ?? [];
   const total = res.meta?.number_of_items ?? items.length;
   return { items, total, totalPages: res.meta?.number_of_pages ?? Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+/** Rows asked for per call when a whole list is read page by page. */
+export const FARMER_PAGE_SIZE = 50;
+/** A list is read up to this many pages; a longer one is cut there instead of asking without end. */
+const MAX_FARMER_PAGES = 200;
+
+/**
+ * Every farmer matching the search and filters: GET /farmers page by page (FARMER_PAGE_SIZE rows a call) until the last
+ * page. `onPage` gets the farmers read so far after each page, so a list can fill in as it loads; returning false stops
+ * the reading (the screen that asked is gone).
+ */
+export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}, onPage?: (soFar: ApiFarmer[]) => boolean | void): Promise<ApiFarmer[]> {
+  const all: ApiFarmer[] = [];
+  for (let page = 1; page <= MAX_FARMER_PAGES; page++) {
+    const { items, totalPages } = await listFarmers({ searchText, page, pageSize: FARMER_PAGE_SIZE, filterBy });
+    all.push(...items);
+    if (onPage?.([...all]) === false) break;
+    if (items.length === 0 || page >= totalPages) break;
+  }
+  return all;
 }
 
 /** The text to show for a failed farmer call, following the backend's error table. */
@@ -151,7 +173,10 @@ export async function resolveFarmerInternalId(id: string): Promise<string> {
 /** One row of GET /farmers/{id}/visits, newest first. */
 export interface ApiFarmerVisit {
   name: string;
+  /** Built from scheduled_date + scheduled_time when the row is read. */
   scheduled_at: string | null;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
   physical_status: string;
   visit_type: string;
   outcome: string | null;
@@ -161,7 +186,7 @@ export interface ApiFarmerVisit {
 
 export async function fetchFarmerVisits(farmerId: string, { limit = 50, start = 0 } = {}): Promise<{ items: ApiFarmerVisit[]; total: number }> {
   const res = await authRequest<{ data: { visits: ApiFarmerVisit[]; total: number } }>(`${farmerPath(farmerId, "visits")}?${new URLSearchParams({ limit: String(limit), start: String(start) })}`);
-  return { items: res.data.visits, total: res.data.total };
+  return { items: res.data.visits.map(withScheduledAt), total: res.data.total };
 }
 
 /** One land plot from GET /farmers/{id}/plots (Farmer Registry). Still used by the Crop Report form; the profile reads land_details. */
@@ -272,26 +297,6 @@ export async function fetchFarmerUpdateStatus(farmerId: string): Promise<{ pendi
 /** POST /farmers/updates/{event_id}/retry (Admin): re-queues a Failed or Conflict update. */
 export async function retryFarmerUpdate(eventId: string): Promise<void> {
   await authRequest(`/da-services/farmers/updates/${encodeURIComponent(eventId)}/retry`, { method: "POST" });
-}
-
-export interface FarmerLink {
-  link_id: string;
-  da_id: string;
-  farmer_id: string;
-  link_type: "Automatic" | "Manual";
-  is_active: boolean;
-  linked_at: string;
-  kebele?: string | null;
-}
-
-/** GET /farmer-links: how each farmer got onto a DA list. */
-export async function listFarmerLinks(q: { daId?: string; farmerId?: string; linkType?: "Automatic" | "Manual"; active?: boolean } = {}): Promise<FarmerLink[]> {
-  const query = new URLSearchParams();
-  if (q.daId) query.set("da_id", q.daId);
-  if (q.farmerId) query.set("farmer_id", q.farmerId);
-  if (q.linkType) query.set("link_type", q.linkType);
-  if (q.active !== undefined) query.set("is_active", q.active ? "1" : "0");
-  return (await authRequest<{ data: FarmerLink[] }>(`/da-services/farmer-links?${query}`)).data;
 }
 
 // ---- Mapping onto the portal's shapes ----

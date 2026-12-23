@@ -8,10 +8,12 @@ import type { AdvisoryQa } from "./planVisit";
 interface AdvisoryQaFieldsProps {
   items: AdvisoryQa[];
   onChange: (items: AdvisoryQa[]) => void;
+  /** Keeps the input ids apart when a second set of questions is on the page (a failed visit's Edit). */
+  idPrefix?: string;
 }
 
 // Advisory visit: the farmer's questions and the advice to give, one card per question.
-export function AdvisoryQaFields({ items, onChange }: AdvisoryQaFieldsProps) {
+export function AdvisoryQaFields({ items, onChange, idPrefix = "qa" }: AdvisoryQaFieldsProps) {
   const update = (id: number, patch: Partial<AdvisoryQa>) => onChange(items.map((qa) => (qa.id === id ? { ...qa, ...patch } : qa)));
   const remove = (id: number) => onChange(items.filter((qa) => qa.id !== id));
   const add = () => onChange([...items, { id: Math.max(0, ...items.map((qa) => qa.id)) + 1, question: "", answer: "" }]);
@@ -35,9 +37,9 @@ export function AdvisoryQaFields({ items, onChange }: AdvisoryQaFieldsProps) {
               </button>
             )}
           </div>
-          <FormField label="Question" htmlFor={`qa-question-${qa.id}`} required>
+          <FormField label="Question" htmlFor={`${idPrefix}-question-${qa.id}`} required>
             <Input
-              id={`qa-question-${qa.id}`}
+              id={`${idPrefix}-question-${qa.id}`}
               className="h-10 bg-white"
               value={qa.question}
               onChange={(e) => update(qa.id, { question: e.target.value })}
@@ -45,9 +47,9 @@ export function AdvisoryQaFields({ items, onChange }: AdvisoryQaFieldsProps) {
               required
             />
           </FormField>
-          <FormField label="Answer / advice" htmlFor={`qa-answer-${qa.id}`} hint="Can be completed during the visit.">
+          <FormField label="Answer / advice" htmlFor={`${idPrefix}-answer-${qa.id}`} hint="Can be completed during the visit.">
             <Textarea
-              id={`qa-answer-${qa.id}`}
+              id={`${idPrefix}-answer-${qa.id}`}
               rows={2}
               className="bg-white"
               value={qa.answer}

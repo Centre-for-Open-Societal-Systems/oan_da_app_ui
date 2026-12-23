@@ -2,13 +2,17 @@ import { authRequest } from "@/features/auth";
 import { queryString } from "@/lib/query";
 
 // The approvals inbox: Frappe Workflow Actions waiting on the caller (backend docs/workflow-actions-integration.md,
-// Postman postman/Workflow). Today the DA Profile Change Request and the DA Kebele Assignment have a Workflow.
+// Postman postman/Workflow). Today the DA Profile Change Request, the DA Kebele Assignment and the DA Broadcast have a
+// Workflow.
 
 /** The DA Profile Change Request doctype, as `reference_doctype`. */
 export const PROFILE_CHANGE_DOCTYPE = "DA Profile Change Request";
 
 /** The DA Kebele Assignment doctype, as `reference_doctype`. */
 export const KEBELE_ASSIGNMENT_DOCTYPE = "DA Kebele Assignment";
+
+/** The DA Broadcast doctype, as `reference_doctype`: a DA's broadcast waits for the Supervisor's approval. */
+export const BROADCAST_DOCTYPE = "DA Broadcast";
 
 /** One row of GET /approvals: the Workflow Action's own fields only. */
 export interface WorkflowAction {

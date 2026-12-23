@@ -6,6 +6,7 @@ import { fetchAgent, useChangeValueNames } from "@/features/profile";
 import {
   applyWorkflowAction,
   applyWorkflowBulk,
+  BROADCAST_DOCTYPE,
   fetchWorkflowDocument,
   KEBELE_ASSIGNMENT_DOCTYPE,
   listWorkflowActions,
@@ -17,7 +18,7 @@ import {
 } from "@/features/workflow";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { decisionFailureReason, decisionOutcome, describeDecisionError, historyTrail, MIN_NOTE, submittedData, valueChanges, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, type Decision, type FailedDecision, type Outcome } from "./approvals";
+import { decisionFailureReason, decisionOutcome, describeDecisionError, historyTrail, MIN_NOTE, submittedData, valueChanges, profileChangeFromDocument, toApprovalRequest, toAssignmentApproval, toBroadcastApproval, type Decision, type FailedDecision, type Outcome } from "./approvals";
 
 /** Why the approvals list could not be read. */
 const describeListError = (err: unknown) =>
@@ -38,6 +39,7 @@ const TAB_DOCTYPES: Record<ApprovalTab, string[] | undefined> = {
   all: undefined,
   profile: [PROFILE_CHANGE_DOCTYPE],
   assignment: [KEBELE_ASSIGNMENT_DOCTYPE],
+  broadcast: [BROADCAST_DOCTYPE],
 };
 
 /** One page of GET /approvals, with the filters it was read for (`key`). */
@@ -154,8 +156,8 @@ export function useApprovals() {
     };
   }, [docDaId, knownName]);
 
-  // Woreda and Kebele names from the geo Master Data, for an assignment document.
-  const areaNames = useAreaNames([detail?.document.woreda, detail?.document.kebele].filter((c): c is string => typeof c === "string"));
+  // Area names from the geo Master Data: the Woreda and Kebele of an assignment, any level of a broadcast.
+  const areaNames = useAreaNames([detail?.document.region, detail?.document.zone, detail?.document.woreda, detail?.document.kebele].filter((c): c is string => typeof c === "string"));
   // A specialisation or marital status is sent as its code; the detail shows its name.
   const nameOf = useChangeValueNames();
   const selected = useMemo<ApprovalRequest | null>(() => {
@@ -173,6 +175,7 @@ export function useApprovals() {
       status: actionable ? "Open" : "Completed",
       creation: null,
     };
+    if (detail.reference_doctype === BROADCAST_DOCTYPE) return toBroadcastApproval(action, detail.document, areaNames);
     return toAssignmentApproval(action, detail.document, areaNames, agentNames);
   }, [detail, selectedAction, canDecide, agentNames, nameOf, areaNames]);
   const selectedTrail = !selected || !detail ? [] : (historyTrail(selected, detail) ?? selected.trail);

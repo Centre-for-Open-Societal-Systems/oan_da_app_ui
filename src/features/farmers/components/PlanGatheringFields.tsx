@@ -21,6 +21,8 @@ export function PlanGatheringFields({ g }: { g: Gathering }) {
   const pastDate = details.date !== "" && details.date < today;
   const pin = pinError(details.lat, details.lng);
   const missingPhone = new Set(g.withoutPhone.map((f) => f.id));
+  const withPhone = farmers.length - missingPhone.size;
+  const people = (n: number) => `${n} farmer${n === 1 ? "" : "s"}`;
 
   return (
     <form
@@ -46,8 +48,8 @@ export function PlanGatheringFields({ g }: { g: Gathering }) {
                 <FarmerAvatar name={f.name} avatar={f.avatar} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13.5px] font-semibold text-ink">{f.name}</p>
-                  <p className={missingPhone.has(f.id) ? "text-[12px] text-danger" : "text-[12px] text-muted"}>
-                    {registryCode(f)} · {missingPhone.has(f.id) ? "No phone number" : f.phone}
+                  <p className={missingPhone.has(f.id) ? "text-[12px] text-orange-800" : "text-[12px] text-muted"}>
+                    {registryCode(f)} · {missingPhone.has(f.id) ? "No phone number, no SMS" : f.phone}
                   </p>
                 </div>
                 <button
@@ -63,6 +65,16 @@ export function PlanGatheringFields({ g }: { g: Gathering }) {
               </li>
             ))}
           </ul>
+        )}
+        {farmers.length > 0 && (
+          <p id="gathering-phone-count" className="text-[12.5px] text-muted">
+            <span className="font-semibold text-ink">{withPhone}</span> with a phone number · <span className="font-semibold text-ink">{missingPhone.size}</span> without
+          </p>
+        )}
+        {details.notifySms && missingPhone.size > 0 && (
+          <Banner tone="warning" title={withPhone > 0 ? `The SMS goes to ${withPhone} of ${people(farmers.length)}` : "No SMS is sent"}>
+            {people(missingPhone.size)} {missingPhone.size === 1 ? "has" : "have"} no phone number and {missingPhone.size === 1 ? "gets" : "get"} no SMS: {g.withoutPhone.map((f) => f.name).join(", ")}. They stay invited.
+          </Banner>
         )}
       </div>
 
@@ -110,7 +122,7 @@ export function PlanGatheringFields({ g }: { g: Gathering }) {
 
 /** Shown in place of the form once the gathering is saved. */
 export function PlanGatheringSuccess({ result }: { result: NonNullable<Gathering["result"]> }) {
-  const { gathering, when, count, notifySms } = result;
+  const { gathering, when, count, notifySms, smsQueued, smsSkipped } = result;
   return (
     <div className="flex flex-col items-center py-4 text-center">
       <span className="flex h-14 w-14 animate-check-pop items-center justify-center rounded-full bg-brand-tint text-brand-green">
@@ -122,8 +134,13 @@ export function PlanGatheringSuccess({ result }: { result: NonNullable<Gathering
       <p className="mt-2 max-w-[420px] text-[14px] leading-relaxed text-ink-soft">
         {gathering.title ? `"${gathering.title}" ` : "The gathering "}on {when} with {count} farmer{count === 1 ? "" : "s"}
         {gathering.name ? ` is saved as ${gathering.name}` : " is saved"}.
-        {notifySms ? " The SMS invitations are queued." : ""}
+        {notifySms && smsQueued > 0 ? ` The SMS invitation is queued for ${smsQueued} farmer${smsQueued === 1 ? "" : "s"}.` : ""}
       </p>
+      {notifySms && smsSkipped.length > 0 && (
+        <p className="mt-2 max-w-[420px] text-[13px] leading-relaxed text-orange-800">
+          No SMS for {smsSkipped.length} farmer{smsSkipped.length === 1 ? "" : "s"} (no phone number, or the number was not accepted): {smsSkipped.join(", ")}.
+        </p>
+      )}
     </div>
   );
 }
