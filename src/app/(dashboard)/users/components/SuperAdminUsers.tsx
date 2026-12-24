@@ -137,6 +137,7 @@ export function SuperAdminUsers() {
         </div>
         <DataTable itemLabel="users" columns={columns} rows={rows} rowKey={(u) => u.id} minWidth="1000px" emptyTitle="No users match" emptyHint="Clear a filter or try a different search." />
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}

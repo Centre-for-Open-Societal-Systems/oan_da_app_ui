@@ -11,6 +11,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { CERTIFICATE_STATUS_TONE, PROVENANCE_NOTE, useCertificatesStore, type Certificate } from "@/features/performance";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { AddCertificateModal } from "./AddCertificateModal";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Organisation", "Credential ID"]);
@@ -30,6 +31,7 @@ export function CertificatesTable() {
   const certificates = useCertificatesStore((s) => s.rows);
   const [filters, setFilters] = useState<CertificateFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -42,7 +44,7 @@ export function CertificatesTable() {
     { key: "type", label: "Certificate type", allLabel: "All types", placeholder: "All Types", options: typeOptions },
   ];
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof CertificateFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
   const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
 
@@ -51,6 +53,7 @@ export function CertificatesTable() {
       has(filters.provenance, c.provenance) &&
       has(filters.status, c.status) &&
       has(filters.type, c.type) &&
+      inDateRange(range, c.issuedOn) &&
       matchesQuery(query, c.name, c.issuer, c.credentialId, c.provenance, c.status, c.type, c.issuedOn),
   );
 
@@ -121,7 +124,11 @@ export function CertificatesTable() {
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}
         filters={filters}
-        onApply={(next) => setFilters({ provenance: next.provenance ?? new Set(), status: next.status ?? new Set(), type: next.type ?? new Set() })}
+        range={range}
+        onApply={(next, dates) => {
+          setRange(dates);
+          setFilters({ provenance: next.provenance ?? new Set(), status: next.status ?? new Set(), type: next.type ?? new Set() });
+        }}
       />
 
       <AddCertificateModal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} />

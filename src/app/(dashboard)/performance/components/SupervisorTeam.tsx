@@ -223,6 +223,7 @@ export function SupervisorTeam() {
       )}
 
       <AdvancedFiltersDrawer
+        showDateRange={false}
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}

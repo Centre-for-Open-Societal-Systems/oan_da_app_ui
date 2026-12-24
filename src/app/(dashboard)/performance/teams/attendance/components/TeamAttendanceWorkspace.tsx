@@ -98,7 +98,7 @@ export function TeamAttendanceWorkspace({
   const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => currentMonthEntry.monthIndex);
   const [selectedMonthYear, setSelectedMonthYear] = useState(() => currentMonthEntry.year);
 
-  // The dates on screen, read from GET /attendance-punches for every DA of the team.
+  // The dates on screen, read from GET /attendance-punches for the DAs on screen.
   const [from, to] = useMemo(() => {
     if (tab === "today") return [currentDateIso, currentDateIso];
     if (tab === "week") return [selectedWeekStartIso, plusDays(selectedWeekStartIso, 6)];
@@ -111,7 +111,11 @@ export function TeamAttendanceWorkspace({
   // Region / Zone / Woreda / Kebele: narrow the team to DAs posted there, and are sent to GET /attendance-punches.
   const [areaFilters, setAreaFilters] = useState<AreaFilters>(NO_AREA_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { source, team, teamSize, loading, error, failed } = useTeamAttendance(from, to, areaFilters);
+  // The DA from ?agent= (DA-ID or name), else the whole team, until the user picks. Only the DAs on screen are read;
+  // the export can take any DA, so while it is open everyone is.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const selection = useMemo(() => ({ picked, initialAgent, everyone: exportOpen }), [picked, initialAgent, exportOpen]);
+  const { source, selectedAgentIds, team, teamSize, loading, error, failed } = useTeamAttendance(from, to, areaFilters, selection);
   const agents = source.agents;
   const activeFilterCount = AREA_FILTER_KEYS.filter((k) => areaFilters[k].size > 0).length;
 
@@ -131,21 +135,13 @@ export function TeamAttendanceWorkspace({
     };
   });
 
-  // Counts for the Today tab on the picked day, across the team.
+  // Counts for the Today tab on the picked day, across the DAs on screen (the ones whose attendance is read).
   const todayStats = useMemo(() => {
-    const recs = getTodayAttendanceForDate(source, currentDateIso, todayIso);
+    const shown = agents.filter((a) => selectedAgentIds.has(a.id));
+    const recs = getTodayAttendanceForDate({ ...source, agents: shown }, currentDateIso, todayIso);
     const checkedIn = recs.filter((r) => r.status === "Checked In").length;
-    return { checkedIn, notCheckedIn: recs.length - checkedIn };
-  }, [source, currentDateIso, todayIso]);
-
-  // The DA from ?agent= (DA-ID or name), else the whole team, until the user picks.
-  const [picked, setPicked] = useState<Set<string> | null>(null);
-  const defaultAgentIds = useMemo(() => {
-    const q = initialAgent?.trim().toLowerCase();
-    const found = q ? agents.find((a) => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q)) : undefined;
-    return new Set(found ? [found.id] : agents.map((a) => a.id));
-  }, [agents, initialAgent]);
-  const selectedAgentIds = picked ?? defaultAgentIds;
+    return { checkedIn, notCheckedIn: recs.length - checkedIn, total: shown.length };
+  }, [source, agents, selectedAgentIds, currentDateIso, todayIso]);
 
   const isSingleAgent = selectedAgentIds.size === 1;
   const singleAgentId = isSingleAgent ? [...selectedAgentIds][0] : undefined;
@@ -226,7 +222,7 @@ export function TeamAttendanceWorkspace({
             <TodayStatsCards
               checkedInCount={todayStats.checkedIn}
               notCheckedInCount={todayStats.notCheckedIn}
-              totalAgents={agents.length}
+              totalAgents={todayStats.total}
             />
             <TodayAttendanceTable
               selectedAgentIds={selectedAgentIds}

@@ -203,7 +203,7 @@ export function GovernmentCalendar() {
           </div>
         </div>
         <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="dates" minWidth="760px" emptyTitle="No dates match these filters" emptyHint="Clear a filter or search for another date." />
-        <AdvancedFiltersDrawer isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ layer: next.layer ?? new Set() })} />
+        <AdvancedFiltersDrawer showDateRange={false} isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} fields={fields} filters={filters} onApply={(next) => setFilters({ layer: next.layer ?? new Set() })} />
       </Card>
 
       <Card className="p-0">

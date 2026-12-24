@@ -13,6 +13,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { FAYDA_CHECKS, FAYDA_TONE } from "@/features/agents";
 import type { AuditEntry, FaydaCheck } from "@/features/agents";
 
@@ -42,6 +43,7 @@ export function FaydaVerification() {
   const [checks, setChecks] = useState<FaydaCheck[]>(FAYDA_CHECKS);
   const [filters, setFilters] = useState<FaydaFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<FaydaCheck | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function FaydaVerification() {
     { actor: "Fayda verification", role: "System", action: "DA-OR-000355 verified — name and DOB match", at: "15 Aug 2026, 10:10" },
   ]);
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof FaydaFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
   const dobOptions = optionsOf(checks.map(dobOf), DOB_RESULTS);
@@ -67,6 +69,7 @@ export function FaydaVerification() {
       (filters.dob.size === 0 || filters.dob.has(dobOf(c))) &&
       (filters.result.size === 0 || filters.result.has(c.result)) &&
       (filters.duplicate.size === 0 || filters.duplicate.has(duplicateOf(c))) &&
+      inDateRange(range, c.checkedAt) &&
       matchesQuery(query, c, dobOf(c)),
   );
 
@@ -142,13 +145,15 @@ export function FaydaVerification() {
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
-          onApply={(next) =>
+          range={range}
+          onApply={(next, dates) => {
+            setRange(dates);
             setFilters({
               dob: next.dob ?? new Set(),
               result: next.result ?? new Set(),
               duplicate: next.duplicate ?? new Set(),
-            })
-          }
+            });
+          }}
         />
       </Card>
 
