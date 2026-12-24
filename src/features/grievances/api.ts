@@ -164,15 +164,29 @@ export interface ApiGrievance {
 /** Page size the API allows at most. */
 export const GRIEVANCE_PAGE_MAX = 100;
 
+/** What the Grievance Service sorts the list by; an unknown value sorts by `creation`. */
+export type GrievanceSortBy = "creation" | "modified" | "ticket_number" | "status" | "sla_due_date" | "service_category" | "grievance_type" | "escalated";
+
+/** The filters, search and order GET /grievances takes; each of them is applied by the Grievance Service. */
 export interface ListGrievancesParams {
   page?: number;
   pageSize?: number;
+  /** A status as the summary cards name it, e.g. "In Progress". */
   status?: string;
+  /** A service category by name, e.g. "Inputs". */
   category?: string;
+  /** A location as the rows carry it (a Kebele name, or the whole "Kebele, Woreda, Zone, Region"). */
   location?: string;
+  /** "2026-12-20": the submitted-on window. */
   fromDate?: string;
   toDate?: string;
+  /** Matches the subject, the ticket number and the submitter's name. */
   search?: string;
+  /** The exact Farmer-ID the grievance was raised for. */
+  farmerId?: string;
+  /** Default: date submitted, newest first. */
+  sortBy?: GrievanceSortBy;
+  sortOrder?: "asc" | "desc";
 }
 
 /** One list row as the table reads it, from the service's row ({ticket_number, service_category, grievance_type_name,
@@ -198,12 +212,11 @@ export function toApiGrievance(row: unknown): ApiGrievance {
 }
 
 export async function listGrievances(params: ListGrievancesParams = {}): Promise<{ items: ApiGrievance[]; total: number }> {
-  const { page = 1, pageSize = 20, status, category, location, fromDate, toDate, search } = params;
-  // Newest first, asked of the API so each page holds the newest tickets. DA Services already lists the Grievance
-  // Service newest first (sort_order desc); the order is sent too so the request says what it relies on.
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize), sort_by: "created_at", sort_order: "desc" });
+  const { page = 1, pageSize = 20, status, category, location, fromDate, toDate, search, farmerId, sortBy = "creation", sortOrder = "desc" } = params;
+  // The order is the Grievance Service's own sort_by / sort_order: date submitted, newest first, unless asked otherwise.
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize), sort_by: sortBy, sort_order: sortOrder });
   // Sent only when set, matching the collection's pre-request script.
-  const optional: Record<string, string | undefined> = { status, category, location, from_date: fromDate, to_date: toDate, search };
+  const optional: Record<string, string | undefined> = { status, category, location, from_date: fromDate, to_date: toDate, search, farmer_id: farmerId };
   for (const [key, value] of Object.entries(optional)) if (value) query.set(key, value);
   // The service's {items, pagination: {total_count}}, or an older plain array with meta.total.
   const res = await authRequest<{ data: unknown; meta?: { total?: number } }>(`/da-services/grievances?${query}`);
@@ -211,6 +224,20 @@ export async function listGrievances(params: ListGrievancesParams = {}): Promise
   const rows: unknown[] = Array.isArray(res.data) ? res.data : Array.isArray(data.items) ? data.items : [];
   const total = numberOf(rawObj(data.pagination).total_count) ?? res.meta?.total ?? rows.length;
   return { items: rows.map(toApiGrievance), total };
+}
+
+/**
+ * Every grievance matching the filters: GET /grievances page by page (GRIEVANCE_PAGE_MAX rows a call, the most the API
+ * gives in one) until its total is reached or a page comes back empty. There is no limit on how many are read: whatever
+ * the service holds for the caller is returned.
+ */
+export async function listEveryGrievance(params: Omit<ListGrievancesParams, "page" | "pageSize"> = {}): Promise<ApiGrievance[]> {
+  const all: ApiGrievance[] = [];
+  for (let page = 1; ; page++) {
+    const { items, total } = await listGrievances({ ...params, page, pageSize: GRIEVANCE_PAGE_MAX });
+    all.push(...items);
+    if (items.length === 0 || all.length >= total) return all;
+  }
 }
 
 // --- GET /grievances/{ticket_id} --------------------------------------------

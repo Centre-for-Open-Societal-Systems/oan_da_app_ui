@@ -14,6 +14,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable } from "@/lib/export";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { cn } from "@/lib/utils";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Category", "Provider", "Course ID"]);
@@ -69,6 +70,7 @@ export function CourseProgress({ course }: { course: Course }) {
 export function CoursesTable({ courses, exportable = false }: { courses: Course[]; exportable?: boolean }) {
   const [filters, setFilters] = useState<CourseFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [query, setQuery] = useState("");
 
   const categoryOptions = optionsOf(courses.map((c) => c.category));
@@ -80,7 +82,7 @@ export function CoursesTable({ courses, exportable = false }: { courses: Course[
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
   ];
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof CourseFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
   const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
 
@@ -89,6 +91,7 @@ export function CoursesTable({ courses, exportable = false }: { courses: Course[
       has(filters.category, c.category) &&
       has(filters.mandatory, mandatoryLabel(c)) &&
       has(filters.status, c.status) &&
+      inDateRange(range, c.dueDate) &&
       matchesQuery(query, c.title, c.id, c.category, c.provider, c.status, c.certificateId ?? ""),
   );
 
@@ -156,7 +159,11 @@ export function CoursesTable({ courses, exportable = false }: { courses: Course[
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}
         filters={filters}
-        onApply={(next) => setFilters({ category: next.category ?? new Set(), mandatory: next.mandatory ?? new Set(), status: next.status ?? new Set() })}
+        range={range}
+        onApply={(next, dates) => {
+          setRange(dates);
+          setFilters({ category: next.category ?? new Set(), mandatory: next.mandatory ?? new Set(), status: next.status ?? new Set() });
+        }}
       />
     </Card>
   );

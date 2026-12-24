@@ -574,6 +574,7 @@ export function ReviewsWorkspace({
           </Card>
 
           <AdvancedFiltersDrawer
+            showDateRange={false}
             isOpen={isFiltersOpen}
             onClose={() => setIsFiltersOpen(false)}
             fields={filterFields}

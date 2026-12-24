@@ -140,6 +140,7 @@ export function KebeleBreakdown({ title, rows, loading, error, showWoreda = fals
       {shown.length > 0 && <TablePagination {...paginationProps} itemLabel="Kebeles" />}
 
       <AdvancedFiltersDrawer
+        showDateRange={false}
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}

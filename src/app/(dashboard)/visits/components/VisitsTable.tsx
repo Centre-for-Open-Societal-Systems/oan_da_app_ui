@@ -24,6 +24,7 @@ import type { ApiVisit, VisitRecord } from "@/features/visits";
 import { VisitsStats } from "./VisitsStats";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
 import { areaFilterOptions, useOwnArea } from "@/features/geo";
+import { hasVisitRange, NO_VISIT_RANGE, visitRangeLabel, visitRangeQuery, type VisitRange } from "./visitRange";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Date & time", "Agent", "Farmer", "Kebele", "Purpose", "Status"]);
 
@@ -71,19 +72,23 @@ export function VisitsTable() {
   // Rows and the day they were loaded for; a mismatch means a newer day is loading.
   // Bumped after a reschedule: the new visit may be on another day, so the list is read again.
   const [reload, setReload] = useState(0);
-  const key = `${date}:${reload}`;
+  // The Advanced Filters' Date Range: asked of the API (from / to) in place of the single day while it is set.
+  const [range, setRange] = useState<VisitRange>(NO_VISIT_RANGE);
+  const inRange = hasVisitRange(range);
+  const scopeKey = `${date}:${range.from}:${range.to}`;
+  const key = `${scopeKey}:${reload}`;
   const [loaded, setLoaded] = useState<{ key: string; rows: VisitRecord[]; all: ApiVisit[]; total: number; capped: boolean; error: string | null } | null>(null);
 
   useEffect(() => {
     let current = true;
     // Newest scheduled first, and with no day picked the latest ALL_DATES_LIMIT visits (not the earliest).
-    listLatestVisits(date ? { date } : {}, ALL_DATES_LIMIT)
+    listLatestVisits(visitRangeQuery(range) ?? (date ? { date } : {}), ALL_DATES_LIMIT)
       .then(({ items, all, total, capped }) => current && setLoaded({ key, rows: items.map(toVisitRecord), all, total, capped, error: null }))
       .catch((err: unknown) => current && setLoaded({ key, rows: [], all: [], total: 0, capped: false, error: err instanceof Error ? err.message : "Could not load visits." }));
     return () => {
       current = false;
     };
-  }, [date, key]);
+  }, [date, range, key]);
 
   // Swap in the backend's copy of a visit after an action on it, and close the dialog.
   const replaceRow = (visit: Parameters<typeof toVisitRecord>[0]) => {
@@ -94,7 +99,7 @@ export function VisitsTable() {
   };
 
   // A reload keeps the rows on screen until the fresh list arrives.
-  const loading = !loaded || (loaded.key !== key && !loaded.key.startsWith(`${date}:`));
+  const loading = !loaded || (loaded.key !== key && !loaded.key.startsWith(`${scopeKey}:`));
   const source = loading ? [] : loaded.rows;
   const error = loading ? null : loaded.error;
   const agentOptions = optionsOf(source.map((v) => v.agent));
@@ -115,7 +120,7 @@ export function VisitsTable() {
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState<ActiveModal>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (inRange ? 1 : 0);
 
   const setFilter = (key: keyof VisitFilters) => (next: Set<string>) =>
     setFilters((prev) => ({ ...prev, [key]: next }));
@@ -130,7 +135,7 @@ export function VisitsTable() {
 
   const { pageRows, paginationProps } = usePagination(rows);
 
-  const tilesScope = !date ? "all dates" : date === isoToday() ? "today" : new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const tilesScope = inRange ? visitRangeLabel(range) : !date ? "all dates" : date === isoToday() ? "today" : new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
   return (
     <>
@@ -145,21 +150,25 @@ export function VisitsTable() {
         <button
           type="button"
           role="tab"
-          aria-selected={date === isoToday()}
+          aria-selected={!inRange && date === isoToday()}
           onClick={() => {
             setDate(isoToday());
             setSelectedDate(isoToday());
+            setRange(NO_VISIT_RANGE);
           }}
-          className={tabClass(date === isoToday())}
+          className={tabClass(!inRange && date === isoToday())}
         >
           Today
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={date === ""}
-          onClick={() => setDate("")}
-          className={tabClass(date === "")}
+          aria-selected={!inRange && date === ""}
+          onClick={() => {
+            setDate("");
+            setRange(NO_VISIT_RANGE);
+          }}
+          className={tabClass(!inRange && date === "")}
         >
           All dates
         </button>
@@ -182,9 +191,22 @@ export function VisitsTable() {
             onChange={(newDate) => {
               setDate(newDate);
               if (newDate) setSelectedDate(newDate);
+              // A single day replaces the date range.
+              setRange(NO_VISIT_RANGE);
             }}
             className="h-9 sm:h-10 min-w-[145px] sm:min-w-[160px]"
           />
+          {/* The Date Range in force, with a way out of it. */}
+          {inRange && (
+            <span id="visits-date-range" className="inline-flex h-9 sm:h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-brand-border bg-brand-mint pl-3 pr-1.5 text-[12.5px] sm:text-[13px] font-semibold text-brand-green">
+              {visitRangeLabel(range)}
+              <button type="button" onClick={() => setRange(NO_VISIT_RANGE)} aria-label="Clear the date range" title="Clear the date range" className="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-brand-tint">
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </span>
+          )}
         </div>
 
         <div className="flex w-full items-center gap-2 sm:gap-2.5 lg:w-auto lg:justify-end">
@@ -242,7 +264,7 @@ export function VisitsTable() {
               <tr>
                 <td colSpan={isDA ? 7 : 8} className="px-4 py-6">
                   {source.length === 0 ? (
-                    <EmptyState title={date ? "No visits on this day" : "No visits yet"} hint={date ? "Pick another date, or plan a visit." : "Planned visits will show up here."} />
+                    <EmptyState title={inRange ? "No visits in this date range" : date ? "No visits on this day" : "No visits yet"} hint={inRange ? "Change the date range, or clear it." : date ? "Pick another date, or plan a visit." : "Planned visits will show up here."} />
                   ) : (
                     <EmptyState title="No visits match the selected filters" hint="Clear a filter or try a different search." />
                   )}
@@ -322,13 +344,17 @@ export function VisitsTable() {
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}
         filters={filters}
-        onApply={(next) =>
+        range={range}
+        onApply={(next, dates) => {
           setFilters({
             agent: next.agent ?? new Set(),
             kebele: next.kebele ?? new Set(),
             status: next.status ?? new Set(),
-          })
-        }
+          });
+          // The Date Range is read from the API (from / to); the day picked on the toolbar no longer applies then.
+          setRange(dates);
+          if (hasVisitRange(dates)) setDate("");
+        }}
       />
 
       {modal?.type === "view" && (

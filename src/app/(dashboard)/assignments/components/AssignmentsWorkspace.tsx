@@ -23,6 +23,7 @@ import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdow
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { useAuthStore } from "@/store/useAuthStore";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import {
   AGENT_STATUS_TONE,
   ASSIGNMENT_TONE,
@@ -146,6 +147,7 @@ export function AssignmentsWorkspace() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<AgentFilters>(EMPTY_AGENT_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -284,13 +286,14 @@ export function AssignmentsWorkspace() {
         has(areaFilter.applied.kebele, r.kebeleCode ?? "") &&
         has(filters.status, r.status) &&
         has(filters.assignment, r.assignmentStatus) &&
+        inDateRange(range, r.effectiveIso) &&
         matchesQuery(query, r)
       );
     });
-  }, [rows, query, filters, areaFilter.applied]);
+  }, [rows, query, filters, range, areaFilter.applied]);
 
   // The header shows "7 of 12" while a filter or the search narrows the rows.
-  const narrowed = countActive(filters) + areaFilter.activeCount > 0 || query.trim() !== "";
+  const narrowed = countActive(filters) + areaFilter.activeCount > 0 || hasDateRange(range) || query.trim() !== "";
 
   // Farmer Count: the live count of the Kebele, as My Farmers counts it (GET /farmers by kebele_code). The row's own
   // `farmers` is the backend's daily synced count, shown only until the live one arrives or when that read fails.
@@ -624,7 +627,7 @@ export function AssignmentsWorkspace() {
             />
             {!isDA && !showFarmerList && (
               <AdvancedFiltersButton
-                activeCount={countActive(filters) + areaFilter.activeCount}
+                activeCount={countActive(filters) + areaFilter.activeCount + (hasDateRange(range) ? 1 : 0)}
                 onClick={() => {
                   areaFilter.openDrawer();
                   setIsFiltersOpen(true);
@@ -700,8 +703,10 @@ export function AssignmentsWorkspace() {
           filters={{ ...filters, ...areaFilter.applied }}
           normalize={areaFilter.drawer.normalize}
           onDraftChange={areaFilter.drawer.onDraftChange}
-          onApply={(next) => {
+          range={range}
+          onApply={(next, dates) => {
             areaFilter.applyFrom(next);
+            setRange(dates);
             setFilters({ status: next.status ?? new Set(), assignment: next.assignment ?? new Set() });
             areaFilter.closeDrawer();
           }}

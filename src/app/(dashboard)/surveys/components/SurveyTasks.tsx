@@ -12,6 +12,7 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } f
 import { SURVEY_STATUS_TONE, SURVEY_TYPES, describeSurveyError, listSurveys, type SurveyTask } from "@/features/surveys";
 import { listFarmers } from "@/features/farmers";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { todayIso } from "@/lib/utils";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Survey", "Window", "Languages", "Responses", "Status"]);
@@ -35,6 +36,7 @@ export function SurveyTasks() {
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<SurveyFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [query, setQuery] = useState("");
   // Farmers this DA can survey (their Kebeles): what a survey's progress is counted against. Null until known.
   const [farmerTotal, setFarmerTotal] = useState<number | null>(null);
@@ -77,7 +79,7 @@ export function SurveyTasks() {
     { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: statusOptions },
   ];
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof SurveyFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
   const rows = surveys.filter(
@@ -85,6 +87,7 @@ export function SurveyTasks() {
       (filters.type.size === 0 || filters.type.has(s.type)) &&
       (filters.language.size === 0 || s.languages.some((l) => filters.language.has(l))) &&
       (filters.status.size === 0 || filters.status.has(s.status)) &&
+      inDateRange(range, s.window_open, s.window_close) &&
       matchesQuery(query, s.name, s.type, s.templateVersion, s.window, s.languages, s.status, progressText(s)),
   );
 
@@ -170,13 +173,15 @@ export function SurveyTasks() {
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}
         filters={filters}
-        onApply={(next) =>
+        range={range}
+        onApply={(next, dates) => {
+          setRange(dates);
           setFilters({
             type: next.type ?? new Set(),
             language: next.language ?? new Set(),
             status: next.status ?? new Set(),
-          })
-        }
+          });
+        }}
       />
     </Card>
   );

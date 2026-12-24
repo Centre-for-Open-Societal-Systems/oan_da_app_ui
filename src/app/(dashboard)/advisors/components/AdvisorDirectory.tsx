@@ -15,6 +15,7 @@ import { advisorUpdatedDate, defaultAdvisorArea, type Advisor } from "@/features
 import { Banner } from "@/components/ui/Banner";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { areaFilterOptions } from "@/features/geo";
@@ -68,6 +69,7 @@ export function AdvisorDirectory({
     if (own) setFilters((prev) => ({ ...prev, [own.key]: new Set([own.value]) }));
   }
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -81,7 +83,7 @@ export function AdvisorDirectory({
     { key: "woreda", label: "Woreda", allLabel: "All woredas", placeholder: "All Woredas", options: woredaOptions },
   ];
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof AdvisorFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
   const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
 
@@ -90,6 +92,7 @@ export function AdvisorDirectory({
       has(filters.expertise, a.expertise) &&
       has(filters.region, a.region) &&
       has(filters.woreda, a.woreda) &&
+      inDateRange(range, a.updatedAt) &&
       matchesQuery(query, a.name, a.id, a.expertise, a.unit, a.region, a.woreda, a.phone, a.email),
   );
 
@@ -226,13 +229,15 @@ export function AdvisorDirectory({
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
           filters={filters}
-          onApply={(next) =>
+          range={range}
+          onApply={(next, dates) => {
+            setRange(dates);
             setFilters({
               expertise: next.expertise ?? new Set(),
               region: next.region ?? new Set(),
               woreda: next.woreda ?? new Set(),
-            })
-          }
+            });
+          }}
         />
       </Card>
     </div>

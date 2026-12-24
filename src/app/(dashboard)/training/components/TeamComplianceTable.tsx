@@ -170,6 +170,7 @@ export function TeamComplianceTable() {
       <TablePagination {...paginationProps} itemLabel="DA identifiers" />
 
       <AdvancedFiltersDrawer
+        showDateRange={false}
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}

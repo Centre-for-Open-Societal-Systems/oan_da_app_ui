@@ -197,6 +197,7 @@ export function PerformanceRegistry({ tierFilter, onTierFilterChange }: Performa
       <TablePagination {...paginationProps} itemLabel="DA identifiers" />
 
       <AdvancedFiltersDrawer
+        showDateRange={false}
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}

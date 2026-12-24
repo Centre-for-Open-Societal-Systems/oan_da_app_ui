@@ -138,6 +138,7 @@ export function DepartmentDirectory() {
         </div>
         <DataTable itemLabel="departments" columns={columns} rows={rows} rowKey={(d) => d.id} minWidth="900px" emptyTitle="No departments match" emptyHint="Clear a filter or try a different search." />
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}

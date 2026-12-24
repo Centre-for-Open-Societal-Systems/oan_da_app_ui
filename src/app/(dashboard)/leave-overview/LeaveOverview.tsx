@@ -119,6 +119,7 @@ export function LeaveOverview() {
             </div>
             <DataTable columns={columns} rows={shown} rowKey={(r) => r.region} itemLabel="regions" minWidth="640px" emptyTitle="No regions match these filters" emptyHint="Clear a filter or search for another region." />
             <AdvancedFiltersDrawer
+              showDateRange={false}
               isOpen={isFiltersOpen}
               onClose={() => setIsFiltersOpen(false)}
               fields={fields}

@@ -11,6 +11,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
+import { NO_DATE_RANGE, hasDateRange, inDateRange } from "@/lib/dateRange";
 import { ISSUANCE_EVENTS, ISSUANCE_TONE } from "@/features/agents";
 import type { IssuanceEvent, IssuanceState } from "@/features/agents";
 
@@ -35,10 +36,11 @@ export function IssuancePipeline() {
   const [events, setEvents] = useState<IssuanceEvent[]>(ISSUANCE_EVENTS);
   const [filters, setFilters] = useState<IssuanceFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [range, setRange] = useState(NO_DATE_RANGE);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
-  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
+  const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length + (hasDateRange(range) ? 1 : 0);
   const setFilter = (key: keyof IssuanceFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
   const faydaOptions = optionsOf(events.map((e) => e.faydaMatch), FAYDA_MATCHES);
@@ -55,6 +57,7 @@ export function IssuancePipeline() {
       (filters.fayda.size === 0 || filters.fayda.has(e.faydaMatch)) &&
       (filters.uniqueness.size === 0 || filters.uniqueness.has(e.uniqueness)) &&
       (filters.state.size === 0 || filters.state.has(e.state)) &&
+      inDateRange(range, e.generatedAt) &&
       matchesQuery(query, e, e.reason ? "" : "DA-ID minted and recorded"),
   );
 
@@ -106,13 +109,15 @@ export function IssuancePipeline() {
         onClose={() => setIsFiltersOpen(false)}
         fields={filterFields}
         filters={filters}
-        onApply={(next) =>
+        range={range}
+        onApply={(next, dates) => {
+          setRange(dates);
           setFilters({
             fayda: next.fayda ?? new Set(),
             uniqueness: next.uniqueness ?? new Set(),
             state: next.state ?? new Set(),
-          })
-        }
+          });
+        }}
       />
     </Card>
   );
