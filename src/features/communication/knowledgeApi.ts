@@ -168,11 +168,11 @@ export async function getKbArticle(name: string): Promise<KbArticle> {
   return res.data;
 }
 
-/** A channel of Send to Farmers. SMS is required: it is the one that delivers; Telegram is recorded, not sent yet. */
+/** A channel of Send to Farmers. Either or both; Telegram reaches the farmers whose phone is linked to the bot. */
 export type KbSendChannel = "sms" | "telegram";
 
 export interface KbSendToFarmersInput {
-  /** The SMS text: one SMS part (160 characters, or 70 with Amharic text). */
+  /** The message: with SMS, one SMS part (160 characters, or 70 with Amharic text); Telegram only, up to 4096. */
   message: string;
   /** One of the article's language versions (KB_LANGUAGES). */
   language: string;
@@ -191,8 +191,8 @@ export interface KbSendRequest {
 
 /**
  * POST /knowledge-base/articles/{id}/send-to-farmers: records the send as a KB Send Request; a background job reaches
- * the farmers. Only a Published article can be sent. The backend refuses a message longer than one SMS part, channels
- * without SMS, and an area outside the sender's own.
+ * the farmers. Only a Published article can be sent. The backend refuses a message longer than its channels allow, and an
+ * area outside the sender's own.
  */
 export async function sendKbArticleToFarmers(articleId: string, input: KbSendToFarmersInput): Promise<KbSendRequest> {
   const area = Object.fromEntries((["region", "zone", "woreda", "kebele"] as const).filter((l) => input[l]).map((l) => [l, input[l]]));
