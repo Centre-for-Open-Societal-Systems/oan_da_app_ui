@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
+import { LANGUAGE_COOKIE, languageOf } from "@/lib/language";
 
 // Forwards this app's /v1/* to the DA Services API as API_BASE_URL + /v1/... (Crop Sown routes use CROP_SOWN_BASE_URL when set).
 // It uses node:http(s) rather than a Next rewrite or fetch because both lowercase header names, and the backend wants
@@ -115,6 +116,9 @@ async function forward(request: NextRequest): Promise<Response> {
     const name = key.toLowerCase();
     if (!DROP_REQUEST.has(name)) headers[EXACT_CASE[name] ?? name] = value;
   });
+
+  // The language chosen in the header, not the browser's own list: the backend answers its messages in it.
+  headers["accept-language"] = languageOf(request.cookies.get(LANGUAGE_COOKIE)?.value);
 
   // The cookie session, when the caller did not send its own credentials.
   const cookieToken = headers.authorization || LOGIN_ROUTES.has(route) ? undefined : iamCookie(request, "X-Access-Token");
