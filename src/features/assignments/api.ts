@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { authRequest } from "@/features/auth";
 import { getMasterData } from "@/features/masterData";
 import { queryString } from "@/lib/query";
@@ -204,8 +205,8 @@ export function toAgentAssignment(r: ApiAssignmentRow, woredaNames: Record<strin
   };
 }
 
-/** Id for one device operation (client_op_id). randomUUID needs https or localhost; plain http falls back to time + random. */
-export const newClientOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+/** Id for one device operation (client_op_id). */
+export const newClientOpId = newOperationId;
 
 // ---- Scope labels (Users & Roles) -----------------------------------------------------------------------------
 

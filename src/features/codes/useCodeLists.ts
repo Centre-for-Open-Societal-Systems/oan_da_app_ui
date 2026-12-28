@@ -5,7 +5,7 @@ import { codeList, codeName, isCodeListRead, loadCodeList, type CodeAttribute, t
 
 /** Reads the lists of `attributes`; `settled` is the request (attributes and attempt) that has answered. */
 function useLoadedCodeLists(attributes: readonly CodeAttribute[]) {
-  const key = [...new Set(attributes)].sort().join(",");
+  const key = [...new Set(attributes)].sort((a, b) => a.localeCompare(b)).join(",");
   const [attempt, setAttempt] = useState(0);
   const request = `${key}:${attempt}`;
   const [settled, setSettled] = useState("");

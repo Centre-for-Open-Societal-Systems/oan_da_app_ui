@@ -4,9 +4,7 @@
  * signed in with the previous user's password. Lives in lib so the auth store can call it on logout.
  */
 export function forgetBrowserCredential(): void {
-  try {
-    void navigator.credentials?.preventSilentAccess?.();
-  } catch {
-    // Not supported: nothing to forget.
-  }
+  if (typeof navigator === "undefined") return;
+  // Not supported, or refused by the browser: nothing to forget.
+  navigator.credentials?.preventSilentAccess?.().catch(() => undefined);
 }

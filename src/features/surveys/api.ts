@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { authRequest, downloadAuthFile } from "@/features/auth";
 import { queryString } from "@/lib/query";
 import { ApiError } from "@/lib/api";
@@ -237,4 +238,4 @@ export function describeSurveyError(err: unknown): string {
 
 /** A fresh operation id for idempotent create / submit; reuse it when retrying the same request. */
 export const newOpId = (prefix: string) =>
-  `${prefix}-${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  `${prefix}-${newOperationId()}`;

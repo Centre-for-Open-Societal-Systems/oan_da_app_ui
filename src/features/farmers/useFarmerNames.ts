@@ -74,7 +74,7 @@ export async function lookupFarmerName(farmerId: string): Promise<string | null>
  * Farmer-ID maps to itself without a call.
  */
 export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<string, string | null> {
-  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort().join("|");
+  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).join("|");
   const [ids, setIds] = useState<Record<string, string | null>>({});
   useEffect(() => {
     if (!key) return;
@@ -82,7 +82,7 @@ export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<str
     const all = key.split("|");
     const direct = Object.fromEntries(all.filter((id) => /^FR-/i.test(id)).map((id) => [id, id]));
     const todo = all.filter((id) => !/^FR-/i.test(id));
-    mapWithLimit(todo, NAME_LOOKUP_CONCURRENCY, async (id) => [id, (await lookupFarmer(id))?.functionalId ?? null] as const).then(
+    void mapWithLimit(todo, NAME_LOOKUP_CONCURRENCY, async (id) => [id, (await lookupFarmer(id))?.functionalId ?? null] as const).then(
       (pairs) => current && setIds((prev) => ({ ...prev, ...direct, ...Object.fromEntries(pairs) })),
     );
     return () => {
@@ -97,13 +97,13 @@ export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<str
  * entry while it is still being looked up.
  */
 export function useFarmerNames(farmerIds: readonly string[]): Record<string, string | null> {
-  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort().join("|");
+  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).join("|");
   const [names, setNames] = useState<Record<string, string | null>>({});
   useEffect(() => {
     if (!key) return;
     let current = true;
     const ids = key.split("|");
-    mapWithLimit(ids, NAME_LOOKUP_CONCURRENCY, async (id) => [id, await lookupFarmerName(id)] as const).then(
+    void mapWithLimit(ids, NAME_LOOKUP_CONCURRENCY, async (id) => [id, await lookupFarmerName(id)] as const).then(
       (pairs) => current && setNames((prev) => ({ ...prev, ...Object.fromEntries(pairs) })),
     );
     return () => {

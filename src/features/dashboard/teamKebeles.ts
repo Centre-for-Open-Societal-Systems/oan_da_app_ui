@@ -58,5 +58,5 @@ export function kebeleRowsFromTeam(agents: TeamAgentArea[], geoKebeles: GeoKebel
 
 /** The Woreda codes a team covers: the ones the API names for it, plus every Woreda a DA of it is posted to. */
 export function teamWoredas(areas: string[], agents: TeamAgentArea[]): string[] {
-  return [...new Set([...areas, ...agents.map((a) => a.woreda ?? "")].filter(Boolean))].sort();
+  return [...new Set([...areas, ...agents.map((a) => a.woreda ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }

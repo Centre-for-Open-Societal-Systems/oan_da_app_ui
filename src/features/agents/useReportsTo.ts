@@ -14,7 +14,7 @@ export function useReportsTo({ ready, teamBossName, isDA, profileBossId }: Repor
     if (!ready) return;
     let current = true;
     const at = JSON.stringify([teamBossName, isDA, profileBossId]);
-    resolveReportsTo({ teamBossName, isDA, profileBossId }).then((name) => current && setResolved({ key: at, name }));
+    void resolveReportsTo({ teamBossName, isDA, profileBossId }).then((name) => current && setResolved({ key: at, name }));
     return () => {
       current = false;
     };

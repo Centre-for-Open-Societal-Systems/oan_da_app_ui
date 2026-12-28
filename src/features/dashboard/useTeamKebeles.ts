@@ -52,7 +52,7 @@ export function useTeamKebeles(extraWoredas: string[] = []): TeamKebeles {
     };
   }, []);
 
-  const extraKey = [...new Set(extraWoredas.filter(Boolean))].sort().join(",");
+  const extraKey = [...new Set(extraWoredas.filter(Boolean))].sort((a, b) => a.localeCompare(b)).join(",");
   const woredas = useMemo(
     () => teamWoredas([...(team?.areas ?? []), ...(extraKey ? extraKey.split(",") : [])], team?.agents ?? []),
     [team, extraKey],

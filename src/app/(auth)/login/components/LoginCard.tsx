@@ -42,7 +42,7 @@ export function LoginCard() {
     // The box starts unticked; it is ticked only on a browser where the user chose "Remember me" before.
     const rememberField = field("remember");
     if (rememberField) rememberField.checked = true;
-    savedBrowserCredential().then((saved) => {
+    void savedBrowserCredential().then((saved) => {
       if (!current || !saved || saved.email.toLowerCase() !== email.toLowerCase()) return;
       const passwordField = field("password");
       if (passwordField && !passwordField.value) passwordField.value = saved.password;

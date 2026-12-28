@@ -8,13 +8,13 @@ import type { AreaLevel } from "./areaPreset";
  * and a list that cannot be read is left out.
  */
 export function useGeoChildren(level: AreaLevel, parents: string[]): KbGeo[] | null {
-  const key = [...new Set(parents.filter(Boolean))].sort().join(",");
+  const key = [...new Set(parents.filter(Boolean))].sort((a, b) => a.localeCompare(b)).join(",");
   const [loaded, setLoaded] = useState<{ key: string; areas: KbGeo[] } | null>(null);
 
   useEffect(() => {
     if (!key) return;
     let live = true;
-    Promise.allSettled(key.split(",").map((p) => listKbGeo(level, p))).then((lists) => {
+    void Promise.allSettled(key.split(",").map((p) => listKbGeo(level, p))).then((lists) => {
       if (!live) return;
       const areas = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : [])).sort((a, b) => a.name.localeCompare(b.name));
       setLoaded({ key: `${level}:${key}`, areas });

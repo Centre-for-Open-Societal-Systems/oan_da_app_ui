@@ -18,7 +18,9 @@ const initialsOf = (name: string) =>
  * A my-team DA as the attendance page shows it; the DA-ID is its id. The specialisation comes as its
  * DA_SPECIALISATION code and is named from `lists` (the code is shown when the list does not hold it).
  */
-export function toAttendanceAgent(api: ApiAgent, lists: AgentCodeLists = { educationLevel: [], specialisation: [] }): AttendanceAgent {
+const NO_CODE_LISTS: AgentCodeLists = { educationLevel: [], specialisation: [] };
+
+export function toAttendanceAgent(api: ApiAgent, lists: AgentCodeLists = NO_CODE_LISTS): AttendanceAgent {
   const a = nameAgentCodes(api, lists);
   const name = a.full_name?.trim() || a.da_id;
   return {
@@ -104,7 +106,7 @@ function useDays(agents: AttendanceAgent[], from: string, to: string, areas: Par
     let live = true;
     let failed = 0;
     const geo = JSON.parse(areaKey) as Partial<Record<AreaFilterKey, string>>;
-    Promise.all(
+    void Promise.all(
       agents
         .filter((a) => a.user)
         .map((a) =>

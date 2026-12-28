@@ -212,7 +212,7 @@ export function parseLocation({ lat, lng }: Pick<PlotLocation, "lat" | "lng">): 
 }
 
 /** "45 min" → 45. */
-export const durationMinutes = (label: string) => parseInt(label, 10) || 45;
+export const durationMinutes = (label: string) => Number.parseInt(label, 10) || 45;
 
 /** "High — overdue by 4 days" → level "High" and reason "Overdue by 4 days". */
 export function splitPriority(label: string): { level: "Low" | "Medium" | "High"; reason?: string } {

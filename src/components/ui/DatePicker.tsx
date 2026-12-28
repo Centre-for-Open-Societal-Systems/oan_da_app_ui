@@ -61,7 +61,7 @@ export function formatDisplayDate(iso: string, displayFormat?: string): string {
     return displayFormat.replace(/YYYY|DD|MM/g, (token) => (token === "YYYY" ? String(parsed.year) : token === "DD" ? pad(parsed.day) : pad(parsed.month + 1)));
   }
   const d = new Date(parsed.year, parsed.month, parsed.day);
-  if (isNaN(d.getTime())) return iso;
+  if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
@@ -100,8 +100,8 @@ export function DatePicker({
   const [viewYear, setViewYear] = useState(parsedValue?.year ?? now.getFullYear());
   const [viewMonth, setViewMonth] = useState(parsedValue?.month ?? now.getMonth());
 
-  const minYear = minDate ? parseInt(minDate.slice(0, 4), 10) : 1920;
-  const maxYear = maxDate ? parseInt(maxDate.slice(0, 4), 10) : now.getFullYear() + 10;
+  const minYear = minDate ? Number.parseInt(minDate.slice(0, 4), 10) : 1920;
+  const maxYear = maxDate ? Number.parseInt(maxDate.slice(0, 4), 10) : now.getFullYear() + 10;
   const yearOptions: number[] = [];
   for (let y = maxYear; y >= minYear; y--) {
     yearOptions.push(y);

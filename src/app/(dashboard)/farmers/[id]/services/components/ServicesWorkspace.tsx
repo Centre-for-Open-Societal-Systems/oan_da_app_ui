@@ -86,7 +86,7 @@ export function ServicesWorkspace({ farmer }: { farmer: Farmer }) {
     let live = true;
     const applicationId = selected.application_id;
     const leadId = typeof selected.lead_id === "string" && selected.lead_id ? selected.lead_id : null;
-    Promise.allSettled([fetchCreditProfile(farmerId, applicationId), leadId ? fetchLeadCreditInfo(farmerId, leadId) : Promise.resolve(null)]).then(([profile, lines]) => {
+    void Promise.allSettled([fetchCreditProfile(farmerId, applicationId), leadId ? fetchLeadCreditInfo(farmerId, leadId) : Promise.resolve(null)]).then(([profile, lines]) => {
       if (!live) return;
       setDetail({
         applicationId,

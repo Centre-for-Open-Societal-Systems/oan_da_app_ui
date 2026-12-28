@@ -14,7 +14,7 @@ export function useAreaTreeVersion(): number {
  * maps to AREA_NOT_FOUND once this call's names are read; until then it is left out, so a lookup shows the code.
  */
 export function useAreaNames(codes: (string | null | undefined)[]): Record<string, string> {
-  const key = [...new Set(codes.filter((c): c is string => !!c))].sort().join(",");
+  const key = [...new Set(codes.filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b)).join(",");
   const version = useAreaTreeVersion();
   // Set once the names of `key` have been read: AREA_NOT_FOUND shows from then on, not while they load.
   const [readKey, setReadKey] = useState<string | null>(null);

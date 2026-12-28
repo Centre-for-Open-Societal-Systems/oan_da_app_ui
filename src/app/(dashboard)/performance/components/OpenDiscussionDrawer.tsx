@@ -21,7 +21,7 @@ const DISCUSSION = {
   suggests: 45,
 };
 
-const numericTarget = (target: string) => (target.endsWith("%") ? parseInt(target, 10) : null);
+const numericTarget = (target: string) => (target.endsWith("%") ? Number.parseInt(target, 10) : null);
 
 // Right-hand drawer to answer an agent's target discussion: keep the target or change it, with a reply.
 export function OpenDiscussionDrawer({ kpi, onClose, onSend }: OpenDiscussionDrawerProps) {

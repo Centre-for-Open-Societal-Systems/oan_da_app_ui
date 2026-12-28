@@ -29,7 +29,7 @@ const STATUS_LABEL: Partial<Record<LeaveStatus, string>> = { "Pending approval":
 const statusLabel = (s: LeaveStatus) => STATUS_LABEL[s] ?? s;
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 const EXPORT_COLUMNS: CsvColumn<LeaveRecord>[] = [
   { header: "Request ID", value: (r) => r.id },

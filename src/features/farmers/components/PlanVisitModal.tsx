@@ -206,7 +206,7 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
         className={cn("flex flex-col gap-4", (v.result || showBatch || visitBlocked) && "hidden")}
         onSubmit={(e) => {
           e.preventDefault();
-          v.finish();
+          void v.finish();
         }}
       >
         {v.error && <Banner tone="error" title="Visit not saved">{v.error}</Banner>}
