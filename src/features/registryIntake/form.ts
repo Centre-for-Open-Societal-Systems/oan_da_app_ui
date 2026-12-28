@@ -142,6 +142,8 @@ export interface EarlierPick {
   land: string[];
   earlierColumns: string[];
   registered?: string;
+  /** What the registered column holds for a plot of the Farmer Registry: its option stored as false (is_plot_not_registered). */
+  registeredValue?: string;
   clusterPlan: boolean;
   clustered: boolean;
   /** The fields of the form's one-row sections the records are read for (oan-plan-pick names them, else these). */
@@ -406,6 +408,34 @@ const fillable = (name: string) => !OWN_TO_STAGE.test(name) && name !== "expecte
  */
 const partOf = (field: IntakeField): string => (/(^|_)cluster_(?!status$)/.test(field.name) || JSON.stringify(field.rules).includes('"CLUSTERED"') ? "cluster_" : "");
 
+/** The start of the range a date column ends: start_date for end_date, season_start for season_end, date_from for date_to. */
+const startNameOf = (name: string): string | undefined => {
+  const start = name.replace(/(^|_)end(?=_|$)/, "$1start");
+  if (start !== name) return start;
+  const from = name.replace(/(^|_)to(?=_|$)/, "$1from");
+  return from !== name ? from : undefined;
+};
+
+/**
+ * Each end date of a row is checked against its start date (notBefore), also when the form does not say so itself
+ * (widget-data-validation notBeforeField): the end and start dates a season puts in the row (oan-season-dates), a date
+ * worked out from another (widget-date-offset: Next due date from Given on), and a date column named as the end of
+ * another's range (end_date after start_date). What the form says is kept.
+ */
+function withDateOrder(fields: IntakeField[]): IntakeField[] {
+  const dates = new Map(fields.filter((f) => f.kind === "date").map((f) => [f.name, f]));
+  const startOf = new Map<string, string>();
+  for (const f of fields) {
+    if (f.seasonDates && dates.has(f.seasonDates.start)) startOf.set(f.seasonDates.end, f.seasonDates.start);
+    if (f.dateOffset && dates.has(f.dateOffset.baseField)) startOf.set(f.name, f.dateOffset.baseField);
+  }
+  return fields.map((f) => {
+    if (f.kind !== "date" || f.notBefore) return f;
+    const start = dates.get(startOf.get(f.name) ?? startNameOf(f.name) ?? "");
+    return start && start !== f ? { ...f, notBefore: { field: start.name, message: `${f.label} cannot be before ${start.label}.` } } : f;
+  });
+}
+
 /**
  * The land pickers of a table with their earlier records (EarlierPick), and each column marked with the picker of its
  * part. `raw` holds each picker's widget, for oan-cluster-plan and oan-plan-pick.
@@ -426,7 +456,8 @@ function withLandParts(fields: IntakeField[], raw: Map<string, Json>): IntakeFie
     const crop = prefix ? undefined : fields.find((f) => f.name === "commodity")?.name;
     const land = filled("land");
     const earlierColumns = filled("earlier").filter((name) => name !== crop);
-    const registered = members.find((f) => f.fill === "registered")?.name;
+    const registeredField = members.find((f) => f.fill === "registered");
+    const registered = registeredField?.name;
     const stages = clusterPlan ? ["planning"] : (question?.earlierStages ?? []);
     if (!stages.length) continue;
     const plan = isObject(widget["oan-plan-pick"]) ? widget["oan-plan-pick"] : null;
@@ -436,10 +467,11 @@ function withLandParts(fields: IntakeField[], raw: Map<string, Json>): IntakeFie
       ...(question && !clusterPlan ? { question: question.name } : {}),
       stages,
       ...(crop ? { crop } : {}),
-      fill: planFill.length ? [...new Set([picker.name, ...planFill])] : [picker.name, ...land, ...(registered ? [registered] : []), ...(crop ? [crop] : []), ...earlierColumns],
+      // A plan picked also says whether its plot is registered, even when oan-plan-pick does not list that column.
+      fill: planFill.length ? [...new Set([picker.name, ...planFill, ...(registered && !clusterPlan ? [registered] : [])])] : [picker.name, ...land, ...(registered ? [registered] : []), ...(crop ? [crop] : []), ...earlierColumns],
       land,
       earlierColumns,
-      ...(registered ? { registered } : {}),
+      ...(registered ? { registered, registeredValue: registeredField?.options?.find((o) => o.raw === false)?.value ?? "false" } : {}),
       clusterPlan,
       clustered: clusterPlan || prefix !== "",
       farmer: lastPart(plan?.farmer) ?? "farmer_id",
@@ -489,15 +521,29 @@ export function readIntakeForm(answer: { register_id?: string; form_id?: string;
         isList: section.is_list === true || !!table,
         required: table?.["widget-required"] === true,
         addTitle: text(table?.["widget-data-dialog-title-add"]),
-        fields: withLandParts(
+        fields: withDateOrder(withLandParts(
           withPointTargets(columns.flatMap((w) => (w.widget === "oan-geo-point" ? readPoint(w, columns) : (readField(w) ?? [])))),
           new Map(columns.flatMap((w) => (w["oan-land-picker"] === true && text(w["column-key"]) ? [[String(w["column-key"]), w] as const] : []))),
-        ),
+        )),
         ...(text(table?.["oan-sowing-register"]) ? { sowingRegister: String(table!["oan-sowing-register"]) } : {}),
       });
     }
   }
   return form;
+}
+
+/**
+ * `form` without the sections a survey leaves out, named by section title or id (case and spaces ignored). A section left
+ * out is neither a step on screen nor sent: its fields stay empty, as when the user skips them. The same form when
+ * nothing is left out.
+ */
+export function withoutSections(form: IntakeForm, hidden: readonly string[] | undefined): IntakeForm {
+  const key = (value: string) => value.trim().toLowerCase();
+  const names = new Set((hidden ?? []).map(key));
+  if (!names.size) return form;
+  const sections = form.sections.filter((s) => !names.has(key(s.title)) && !names.has(key(s.id)));
+  // A form with every section left out would have no step to show: keep it whole.
+  return sections.length === form.sections.length || !sections.length ? form : { ...form, sections };
 }
 
 /**

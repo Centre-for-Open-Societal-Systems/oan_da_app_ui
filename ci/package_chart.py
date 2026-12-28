@@ -7,6 +7,10 @@ Run by the Jenkins stages "Package chart" and "Publish chart" of every develop a
     package_chart.py package   writes built-chart/oan-da-app-ui-<version>.tgz
     package_chart.py promote   staging only: the develop chart of this source tree with its image also tagged <version>-staging.N
     package_chart.py publish   adds that archive to repository/<branch>/ of oan-helm (develop or staging)
+    package_chart.py release-uat   main only: opens the oan-helm pull request that points UAT at the release candidate
+
+On main every action is the one of oan-helm's scripts/ci/app_chart.py, with RELEASE_CANDIDATE below: the version is
+<version>-rc.<BUILD_NUMBER>, promote takes the staging chart of this source tree, and publish adds it to repository/staging/.
 
 The Chart.yaml annotations and the publisher come from scripts/ci of oan-helm, so this chart is listed like the registry
 charts. The version is 0.0.1-develop.N, which publish_chart.py sends to repository/develop/. The chart keeps its ui-service dependency vendored in helm/oan-da-app-ui/charts,
@@ -38,6 +42,18 @@ OAN_HELM_SLUG = "Centre-for-Open-Societal-Systems/oan-helm"
 OAN_HELM = "https://github.com/%s.git" % OAN_HELM_SLUG
 ALREADY_PUBLISHED = 4
 OUTPUT = ROOT / "built-chart"
+# main only: config of oan-helm's scripts/ci/app_chart.py.
+RELEASE_CANDIDATE = {
+	"chart": CHART,
+	"source_repository": "Centre-for-Open-Societal-Systems/oan_da_app_ui",
+	"release_namespace": NAMESPACE,
+	"version": {"file": "package.json", "pattern": r'(?m)^\s*"version": "(\d+\.\d+\.\d+)",?$'},
+	"promote": {"release_name": RELEASE, "release_namespace": NAMESPACE},
+	"release_candidate": {
+		"values_overlay": "helm/environments/uat/%s.yaml" % CHART,
+		"install": "Then run environments/ati/install/da-app.sh with ONLY=da-app-ui from an up-to-date oan-helm main.",
+	},
+}
 
 
 def run(command, cwd=None, env=None):
@@ -60,6 +76,14 @@ def load_generic(work):
 	import package_chart as generic  # oan-helm's, fetched above
 
 	return generic
+
+
+def release_candidate(argv, env, work):
+	"""main: the same steps as every other application repository, kept in oan-helm."""
+	sys.path.insert(0, str(fetch_publisher(work)))
+	import app_chart  # oan-helm's, fetched above
+
+	return app_chart.main(RELEASE_CANDIDATE, ROOT, argv=argv, env=env)
 
 
 def app_version():
@@ -276,11 +300,13 @@ def main(argv=None, env=None):
 		"promote": promote_build,
 		"publish": publish_build,
 	}
-	if len(argv) != 1 or argv[0] not in actions:
-		print("usage: package_chart.py version|package|promote|publish")
-		return 1
 	work = Path(tempfile.mkdtemp(prefix="da-app-ui-chart-"))
 	try:
+		if env.get("BRANCH_NAME") == "main":
+			return release_candidate(argv, env, work)
+		if len(argv) != 1 or argv[0] not in actions:
+			print("usage: package_chart.py version|package|promote|publish")
+			return 1
 		return actions[argv[0]](env, work)
 	except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
 		print("FAIL: %s: %s" % (error.__class__.__name__, error))

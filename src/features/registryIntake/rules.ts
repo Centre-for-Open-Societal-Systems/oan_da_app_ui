@@ -362,6 +362,28 @@ export const fieldId = (sectionId: string, row: number, name: string) => `${sect
 /** A pattern message that is a translation key of the staff portal (validation_fayda_id) is not text to show. */
 const readable = (message: string | undefined) => (message && /\s/.test(message) ? message : undefined);
 
+/**
+ * The date-order checks of a row the moment a date changes: for each field in `changed`, itself and the dates tied to it
+ * by notBefore (its start, the end dates after it), by field name, with the message or undefined when it is right. An
+ * empty date is never wrong here: required fields are only checked on Save & Next.
+ */
+export function dateOrderErrors(section: IntakeSection, row: IntakeRow, changed: string[]): Record<string, string | undefined> {
+  const names = new Set<string>();
+  for (const name of changed) {
+    for (const f of section.fields) {
+      if (f.kind !== "date" || !f.notBefore) continue;
+      if (f.name === name || f.notBefore.field === name) names.add(f.name);
+    }
+  }
+  const found: Record<string, string | undefined> = {};
+  for (const name of names) {
+    const field = section.fields.find((f) => f.name === name);
+    if (!field || !field.stored || field.readOnly || !isFieldVisible(field, row) || isBlank(row[name])) found[name] = undefined;
+    else found[name] = checkField(field, row);
+  }
+  return found;
+}
+
 function checkField(field: IntakeField, row: IntakeRow): string | undefined {
   const value = (row[field.name] ?? "").trim();
   if (!value) return isFieldRequired(field, row) ? (field.kind === "geo" ? "Choose the region, zone, woreda and kebele." : `${field.label} is required.`) : undefined;
@@ -377,6 +399,8 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
   if (field.kind === "number") {
     const n = Number(value);
     if (!Number.isFinite(n)) return `${field.label} must be a number.`;
+    // Quantities, areas, counts and coordinates of the intake forms are never below zero.
+    if (n < 0) return `${field.label} cannot be negative.`;
     if (field.integer && !Number.isInteger(n)) return `${field.label} must be a whole number.`;
     // oan-max-column: no more than the row's other column holds, once that holds a number (planned area ≤ land area).
     const max = field.maxColumn ? Number((row[field.maxColumn.column] ?? "").trim()) : Number.NaN;
