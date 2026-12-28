@@ -7,10 +7,10 @@ Run by the Jenkins stages "Package chart" and "Publish chart" of every develop a
     package_chart.py package   writes built-chart/oan-da-app-ui-<version>.tgz
     package_chart.py promote   staging only: the develop chart of this source tree with its image also tagged <version>-staging.N
     package_chart.py publish   adds that archive to repository/<branch>/ of oan-helm (develop or staging)
+    package_chart.py release-uat   main only: opens the oan-helm pull request that points UAT at the release candidate
 
-On main, promote takes the staging chart of this source tree instead and gives it and its image the release candidate
-version <version>-rc.<BUILD_NUMBER>; publish adds it to repository/staging/, the channel oan-helm keeps -rc versions in.
-UAT runs these.
+On main every action is the one of oan-helm's scripts/ci/app_chart.py, with RELEASE_CANDIDATE below: the version is
+<version>-rc.<BUILD_NUMBER>, promote takes the staging chart of this source tree, and publish adds it to repository/staging/.
 
 The Chart.yaml annotations and the publisher come from scripts/ci of oan-helm, so this chart is listed like the registry
 charts. The version is 0.0.1-develop.N, which publish_chart.py sends to repository/develop/. The chart keeps its ui-service dependency vendored in helm/oan-da-app-ui/charts,
@@ -41,10 +41,19 @@ NAMESPACE = "da-app"
 OAN_HELM_SLUG = "Centre-for-Open-Societal-Systems/oan-helm"
 OAN_HELM = "https://github.com/%s.git" % OAN_HELM_SLUG
 ALREADY_PUBLISHED = 4
-# Branch -> version suffix, and the folder of oan-helm's repository/ that publish_chart.py puts such a version in.
-SUFFIXES = {"develop": "develop", "staging": "staging", "main": "rc"}
-CHANNELS = {"develop": "develop", "staging": "staging", "main": "staging"}
 OUTPUT = ROOT / "built-chart"
+# main only: config of oan-helm's scripts/ci/app_chart.py.
+RELEASE_CANDIDATE = {
+	"chart": CHART,
+	"source_repository": "Centre-for-Open-Societal-Systems/oan_da_app_ui",
+	"release_namespace": NAMESPACE,
+	"version": {"file": "package.json", "pattern": r'(?m)^\s*"version": "(\d+\.\d+\.\d+)",?$'},
+	"promote": {"release_name": RELEASE, "release_namespace": NAMESPACE},
+	"release_candidate": {
+		"values_overlay": "helm/environments/uat/%s.yaml" % CHART,
+		"install": "Then run environments/ati/install/da-app.sh with ONLY=da-app-ui from an up-to-date oan-helm main.",
+	},
+}
 
 
 def run(command, cwd=None, env=None):
@@ -69,6 +78,14 @@ def load_generic(work):
 	return generic
 
 
+def release_candidate(argv, env, work):
+	"""main: the same steps as every other application repository, kept in oan-helm."""
+	sys.path.insert(0, str(fetch_publisher(work)))
+	import app_chart  # oan-helm's, fetched above
+
+	return app_chart.main(RELEASE_CANDIDATE, ROOT, argv=argv, env=env)
+
+
 def app_version():
 	match = re.search(r'(?m)^\s*"version": "(\d+\.\d+\.\d+)",?$', (ROOT / "package.json").read_text(encoding="utf-8"))
 	if not match:
@@ -77,10 +94,10 @@ def app_version():
 
 
 def chart_version(env):
-	"""<version>-<branch>.<BUILD_NUMBER>, -rc.<BUILD_NUMBER> on main: publish_chart.py picks the channel by it."""
-	if env["BRANCH_NAME"] not in CHANNELS:
-		raise ValueError("only develop, staging and main package the chart, not %s" % env["BRANCH_NAME"])
-	return "%s-%s.%s" % (app_version(), SUFFIXES[env["BRANCH_NAME"]], env["BUILD_NUMBER"])
+	"""<version>-<branch>.<BUILD_NUMBER>, a version publish_chart.py puts in repository/<branch>/."""
+	if env["BRANCH_NAME"] not in ("develop", "staging"):
+		raise ValueError("only develop and staging package the chart, not %s" % env["BRANCH_NAME"])
+	return "%s-%s.%s" % (app_version(), env["BRANCH_NAME"], env["BUILD_NUMBER"])
 
 
 def version_build(env, work):
@@ -112,7 +129,7 @@ def package_build(env, work):
 				"oan.org/source-subject": env.get("COMMIT_SUBJECT", "")[:200],
 				"oan.org/release-name": "da-app-ui",
 				"oan.org/release-namespace": "da-app",
-				"oan.org/values-overlay": overlay(env, CHART),
+				"oan.org/values-overlay": "helm/environments/%s/%s.yaml" % (deploy_env(env), CHART),
 			},
 		),
 		encoding="utf-8",
@@ -124,31 +141,8 @@ def package_build(env, work):
 	return 0
 
 
-def overlay(env, chart):
-	"""Values file of the release in this repository."""
-	return "helm/environments/%s/%s.yaml" % (
-		{"develop": "dev", "staging": "staging", "main": "uat"}[env["BRANCH_NAME"]],
-		chart,
-	)
-
-
-def check_version_is_new(folder, version, commit):
-	"""Stop before the image is tagged when this version is already published from another commit."""
-	name = "%s-%s.tgz" % (CHART, version)
-	try:
-		with urllib.request.urlopen(folder + name, timeout=60) as response:
-			data = response.read()
-	except urllib.error.HTTPError as error:
-		if error.code == 404:
-			return
-		raise
-	with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-		text = archive.extractfile("%s/Chart.yaml" % CHART).read().decode("utf-8")
-	match = re.search(r"oan\.org/source-commit: *\"?([0-9a-f]{7,40})", text)
-	if match is None or match.group(1) != commit:
-		raise ValueError(
-			"%s %s is already published from another commit: the build number was used before" % (CHART, version)
-		)
+def deploy_env(env):
+	return {"develop": "dev", "staging": "staging"}[env["BRANCH_NAME"]]
 
 
 def retag(promote, repository, source_tag, tag):
@@ -187,8 +181,7 @@ def retag(promote, repository, source_tag, tag):
 def promote_build(env, work):
 	"""staging: the develop chart built from this very source tree, its image also tagged with the staging version.
 
-	main: the same from the staging chart, with the -rc version. Nothing is rebuilt: each only runs what the
-	branch before it built.
+	Nothing is rebuilt: staging only runs what develop built.
 	Needs the aws CLI with ECR access; DRY_RUN=1 tags nothing.
 	"""
 	load_generic(work)  # puts oan-helm's scripts/ci on sys.path
@@ -199,11 +192,7 @@ def promote_build(env, work):
 	if env["IMAGE_TAG"] != version:
 		raise ValueError("image tag %s is not the chart version %s" % (env["IMAGE_TAG"], version))
 	tree = run(["git", "rev-parse", "HEAD^{tree}"]).strip()
-	develop = promote.channel()
-	source = develop
-	if env["BRANCH_NAME"] == "main":
-		source = develop.replace("/repository/develop/", "/repository/staging/")
-		check_version_is_new(source, version, env["SOURCE_COMMIT"])
+	source = promote.channel()
 	index = urllib.request.urlopen(source + "index.yaml", timeout=60).read().decode("utf-8")
 
 	def tree_of(commit):
@@ -216,12 +205,8 @@ def promote_build(env, work):
 		)
 		return result.stdout.strip() if result.returncode == 0 else None
 
-	try:
-		entry = promote.built_from_tree(promote.index_entries(index, CHART), tree, tree_of)
-	except ValueError:
-		before = "staging" if env["BRANCH_NAME"] == "main" else "develop"
-		raise ValueError("no %s chart was built from this source tree: merge %s without other changes" % (before, before)) from None
-	archive = work / "source.tgz"
+	entry = promote.built_from_tree(promote.index_entries(index, CHART), tree, tree_of)
+	archive = work / "develop.tgz"
 	promote.download("%s%s-%s.tgz" % (source, CHART, entry["version"]), archive, entry["digest"])
 	with tarfile.open(str(archive)) as bundle:
 		bundle.extractall(str(work))
@@ -238,7 +223,7 @@ def promote_build(env, work):
 	)
 	metadata = chart / "Chart.yaml"
 	text = re.sub(
-		r"(?m)^\s*oan\.org/(promoted-from|source-commit|source-subject|release-name|release-namespace|values-overlay):.*\n",
+		r"(?m)^\s*oan\.org/(source-commit|source-subject|release-name|release-namespace|values-overlay):.*\n",
 		"",
 		metadata.read_text(encoding="utf-8"),
 	)
@@ -251,7 +236,7 @@ def promote_build(env, work):
 				"oan.org/source-subject": env.get("COMMIT_SUBJECT", "")[:200],
 				"oan.org/release-name": RELEASE,
 				"oan.org/release-namespace": NAMESPACE,
-				"oan.org/values-overlay": overlay(env, CHART),
+				"oan.org/values-overlay": "helm/environments/staging/%s.yaml" % CHART,
 			},
 		),
 		encoding="utf-8",
@@ -267,7 +252,7 @@ def published_commit(env, name):
 	"""oan.org/source-commit of the archive already in repository/<channel>/ of oan-helm, or None."""
 	request = urllib.request.Request(
 		"https://api.github.com/repos/%s/contents/repository/%s/%s"
-		% (OAN_HELM_SLUG, CHANNELS[env["BRANCH_NAME"]], name),
+		% (OAN_HELM_SLUG, env["BRANCH_NAME"], name),
 		headers={
 			"Accept": "application/vnd.github.raw",
 			"Authorization": "Bearer " + env.get("GH_TOKEN", ""),
@@ -315,11 +300,13 @@ def main(argv=None, env=None):
 		"promote": promote_build,
 		"publish": publish_build,
 	}
-	if len(argv) != 1 or argv[0] not in actions:
-		print("usage: package_chart.py version|package|promote|publish")
-		return 1
 	work = Path(tempfile.mkdtemp(prefix="da-app-ui-chart-"))
 	try:
+		if env.get("BRANCH_NAME") == "main":
+			return release_candidate(argv, env, work)
+		if len(argv) != 1 or argv[0] not in actions:
+			print("usage: package_chart.py version|package|promote|publish")
+			return 1
 		return actions[argv[0]](env, work)
 	except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
 		print("FAIL: %s: %s" % (error.__class__.__name__, error))
