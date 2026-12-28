@@ -1,5 +1,5 @@
 import { ADVISORY_VISIT_TYPE, listAllVisits, type ApiVisit } from "@/features/visits";
-import { fetchGrievanceSummary } from "@/features/grievances";
+import { listGrievances } from "@/features/grievances";
 import { listDaAgents, type AgentFilters } from "@/features/agents";
 import { listFarmers } from "@/features/farmers";
 import { ownAreaScope } from "@/features/geo";
@@ -22,11 +22,12 @@ export type KpiValue = { value: number | null; error?: string };
 
 const message = (err: unknown) => (err instanceof Error ? err.message : "Could not load");
 
-/** The "All" card of /grievances/summary; without one, the sum of the status cards. */
-export async function fetchRaisedGrievances(): Promise<number> {
-  const cards = await fetchGrievanceSummary();
-  const all = cards.find((c) => c.status === "All");
-  return all ? all.count : cards.reduce((sum, c) => sum + (c.count || 0), 0);
+/**
+ * The grievances raised in the range: the total of GET /grievances?from_date&to_date, asked for one row. (GET
+ * /grievances/summary takes no dates, so its "All" card is the standing total, not the range's.)
+ */
+export async function fetchRaisedGrievances({ from, to }: DateRange): Promise<number> {
+  return (await listGrievances({ fromDate: from, toDate: to, pageSize: 1 })).total;
 }
 
 /** The visit_type of a Follow Ups Completed visit (DA Visit's options); Advisories use ADVISORY_VISIT_TYPE. */
@@ -59,8 +60,8 @@ const FETCHERS: Record<KpiKey, ((range: DateRange, completed: CompletedVisits) =
   // The same rows counted by visit_type (the backend does not filter by visit_type yet)
   followUpsCompleted: async (_range, completed) => (await completed()).filter((v) => v.visit_type === FOLLOW_UP_VISIT_TYPE).length,
   advisoriesCompleted: async (_range, completed) => (await completed()).filter((v) => v.visit_type === ADVISORY_VISIT_TYPE).length,
-  // GET /grievances/summary; not date-ranged.
-  raisedGrievances: () => fetchRaisedGrievances(),
+  // GET /grievances?from_date&to_date → its total, the same filter as the Grievances screen's date range.
+  raisedGrievances: (range) => fetchRaisedGrievances(range),
   // POST /da-agents → meta.total, the number the Agents screen shows.
   agents: () => fetchAgentCount(),
   // GET /farmers → meta.number_of_items, same number as the farmers screen.
