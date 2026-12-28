@@ -125,7 +125,7 @@ export async function listSurveys({ limit = 200, start = 0, ...filters }: Survey
   return page(await authRequest<ListResponse<SurveyTask>>(`${BASE}${query({ ...filters, limit, start })}`));
 }
 
-/** GET /surveys/{id}: one survey with its parameters and answered[] (403 for a DA not assigned in Selected mode). */
+/** GET /surveys/{id}: one survey with its parameters, answered[] and declined[] (403 for a DA not assigned in Selected mode). */
 export async function getSurvey(id: string): Promise<SurveyTask> {
   return (await authRequest<{ data: SurveyTask }>(`${BASE}/${encodeURIComponent(id)}`)).data;
 }
