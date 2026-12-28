@@ -2,7 +2,9 @@
 
 import { useMemo } from "react";
 import { LAZY_OPTIONS_LIMIT } from "@/components/ui/useLazyOptions";
-import { listFarmers, type ApiFarmer } from "@/features/farmers";
+import { apiPlotToPlot, fetchFarmerLandDetails, landCoords, listFarmers, resolveFarmerInternalId, type ApiFarmer, type ApiLandRecord } from "@/features/farmers";
+import { AREA_NOT_FOUND, areaCodesOf, areaName, loadAreaNames } from "@/features/geo";
+import type { EarlierStageRegisters, IntakeLand } from "@/features/registryIntake";
 import { useAuthStore } from "@/store/useAuthStore";
 import { RegistryIntakeScreen, type IntakeSubject } from "./RegistryIntakeScreen";
 
@@ -20,14 +22,70 @@ export const FARMER_INTAKE_SURVEYS = {
   cropsown: {
     title: "Crop Sown Survey",
     intro: "Pick the farmer, record their crops sown, planning, cultivation, sowing and harvest, and send the form for approval.",
+    // The Crop registry's registers of each stage (the table rows of its planning, cultivation and sowing forms, and their
+    // cluster tables): a later form's row that says the farmer has an earlier record (oan-earlier-stages), and a cluster
+    // of the cultivation form (oan-cluster-plan), are filled from them. These ids are the registry's own (uuid5 of the
+    // register), the same as the crop registry portal uses.
+    earlierStages: {
+      planning: { rows: "0c0343ca-bac1-5c41-ae5d-72476fa21033", cluster: "62098187-a3f7-517a-be6d-b25da981153e" },
+      cultivation: { rows: "c9ee1d48-93b5-52d5-a8fc-280266a39c10", cluster: "3392fa94-39fa-5eb7-891d-e593ab973e21" },
+      sowing: { rows: "ee41a5f0-a5b6-5a9c-a853-f5c728e4d4b2" },
+    },
   },
-} as const;
+} as const satisfies Record<string, { title: string; intro: string; earlierStages?: EarlierStageRegisters }>;
 
 export type FarmerIntakeSurveyForm = keyof typeof FARMER_INTAKE_SURVEYS;
 
-// What the Farmer Registry holds that the live form asks for again, by field name of the form: the farmer's Fayda ID.
-// A form without such a field is left as it is.
-const registryValues = (farmer: ApiFarmer) => ({ fayda_id: farmer.foundational_id });
+// What the Farmer Registry holds that the live form asks for again, by field name of the form: the farmer's Fayda ID
+// (foundational_id), which the livestock form calls fayda_id and the crop form fayda_fan_id. A form without such a
+// field is left as it is.
+const registryValues = (farmer: ApiFarmer) => ({ fayda_id: farmer.foundational_id, fayda_fan_id: farmer.foundational_id });
+
+const text = (value: unknown): string => (value === null || value === undefined ? "" : String(value).trim());
+const decimal = (value: unknown): string => {
+  const n = Number(text(value));
+  return text(value) && Number.isFinite(n) ? String(n) : "";
+};
+
+/**
+ * What a plot of GET /farmers/{internal_id}/land_details puts into the form's oan-fill "land" columns, by column-key.
+ * Region, zone and woreda are the levels above the plot's Kebele in the user's area tree.
+ */
+const LAND_FILL: Record<string, (land: ApiLandRecord) => string> = {
+  land_area: (l) => decimal(l.area_in_hectare),
+  ownership_type: (l) => text(l.land_ownership_type),
+  soil_fertility_type: (l) => text(l.soil_fertility),
+  region: (l) => areaCodesOf(l.land_kebele).region ?? "",
+  zone: (l) => areaCodesOf(l.land_kebele).zone ?? "",
+  woreda: (l) => areaCodesOf(l.land_kebele).woreda ?? "",
+  kebele: (l) => text(l.land_kebele),
+  other_kebele: (l) => text((l as ApiLandRecord & { land_other_kebele?: string | null }).land_other_kebele),
+  latitude: (l) => (landCoords(l) ? String(landCoords(l)!.lat) : ""),
+  longitude: (l) => (landCoords(l) ? String(landCoords(l)!.lng) : ""),
+};
+
+/** The land's own id as people know it (BLEN-LAND-1), when the registry sends one; else its record id. */
+const landIdOf = (land: ApiLandRecord): string => {
+  const own = land as ApiLandRecord & { land_id?: string | null; functional_record_id?: string | null; land_code?: string | null };
+  return text(own.land_id) || text(own.functional_record_id) || text(own.land_code) || land.internal_record_id;
+};
+
+/**
+ * A plot as the land picker offers it, "Land ID BLEN-LAND-1 · Owner · Adi Hageray": its id, ownership and Kebele by
+ * name, leaving out what the registry does not hold. Stored by its record id.
+ */
+function toIntakeLand(land: ApiLandRecord): IntakeLand {
+  const plot = apiPlotToPlot(land);
+  const kebele = areaName(land.land_kebele);
+  const known = landIdOf(land);
+  return {
+    id: land.internal_record_id,
+    // An earlier record (a cluster plan) may name the land by its Land ID instead.
+    ...(known !== land.internal_record_id ? { aliases: [known] } : {}),
+    label: [`Land ID ${known}`, plot.tenure !== "—" ? plot.tenure : null, kebele && kebele !== AREA_NOT_FOUND ? kebele : null].filter(Boolean).join(" · "),
+    values: Object.fromEntries(Object.entries(LAND_FILL).map(([column, read]) => [column, read(land)])),
+  };
+}
 
 const FARMER: IntakeSubject = {
   label: "Farmer",
@@ -50,6 +108,13 @@ const FARMER: IntakeSubject = {
         : [],
     );
   },
+  // The farmer's Holdings and Plots, the same rows as the profile's Holdings tab, for the form's land picker.
+  lands: async (id) => {
+    const records = await fetchFarmerLandDetails(await resolveFarmerInternalId(id));
+    // The Kebeles by name, and the levels above them, before the plots are named and filled (never throws).
+    await loadAreaNames(records.map((r) => r.land_kebele));
+    return records.map(toIntakeLand);
+  },
 };
 
 /** A farmer survey (Livestock, Crop Sown) on the registry intake form named `form`. */
@@ -58,6 +123,6 @@ export function FarmerIntakeSurvey({ form }: { form: FarmerIntakeSurveyForm }) {
   // form, still editable. /me does not say who the supervisor is, so those fields stay for the user to fill.
   const user = useAuthStore((s) => s.user);
   const known = useMemo(() => ({ surveyor_name: user?.name, surveyor_mobile_number: user?.mobile }), [user?.name, user?.mobile]);
-  const { title, intro } = FARMER_INTAKE_SURVEYS[form];
-  return <RegistryIntakeScreen formName={form} title={title} intro={intro} subject={FARMER} known={known} />;
+  const survey: { title: string; intro: string; earlierStages?: EarlierStageRegisters } = FARMER_INTAKE_SURVEYS[form];
+  return <RegistryIntakeScreen formName={form} title={survey.title} intro={survey.intro} subject={FARMER} known={known} earlierStages={survey.earlierStages} />;
 }

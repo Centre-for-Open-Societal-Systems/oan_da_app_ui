@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BackLink } from "@/components/ui/BackLink";
 import { Banner } from "@/components/ui/Banner";
@@ -16,13 +16,27 @@ import { cn } from "@/lib/utils";
 import {
   buildSectionRecords,
   changeField,
+  clusterPlanPatch,
+  clusterPlansOf,
+  heldClusterPlan,
+  overlookedPlan,
+  planPatch,
+  refusesPlan,
+  yesValue,
+  planQuestion,
   deriveValues,
   describeRegistryIntakeError,
   emptyValues,
   fieldId,
   fillKnownValues,
+  formHasLandPicker,
   isFieldVisible,
+  loadPlans,
+  newRowValues,
+  planKey,
+  planQuery,
   pickerChoices,
+  seasonDatesPatch,
   sectionLists,
   sectionOfError,
   submitIntake,
@@ -30,17 +44,32 @@ import {
   useIntakeForm,
   useIntakeFormOptions,
   validateIntake,
+  wantsPlan,
   type ApiIntakeFormOption,
+  type EarlierStageRegisters,
   type IntakeErrors,
   type IntakeField,
   type IntakeForm,
+  type IntakeLand,
   type IntakeProgress,
   type IntakeRow,
   type IntakeSection,
   type IntakeValues,
 } from "@/features/registryIntake";
 import { SectionCard } from "../../[id]/components/SectionCard";
-import { IntakeFieldInput, IntakeGeoPicker } from "./IntakeFields";
+import {
+  IntakeClusterPlanChoice,
+  IntakeFieldInput,
+  IntakeGeoPicker,
+  IntakeLandPicker,
+  IntakeOverlookedPlan,
+  IntakePlanPicker,
+  IntakePointPicker,
+  IntakeSowingPicker,
+  plansOf,
+  type IntakeLandsState,
+  type IntakePlansState,
+} from "./IntakeFields";
 
 /** One subject of the pick list: their id, their name and a line about them (phone, place). */
 export interface IntakeSubjectOption {
@@ -82,6 +111,11 @@ export interface IntakeSubject {
    * given, the subject is picked from a searchable dropdown of these instead of typing their id.
    */
   list?: (search: string) => Promise<IntakeSubjectOption[]>;
+  /**
+   * The subject's plots (the Holdings and Plots of a farmer), for a form with a land picker (oan-land-picker): read
+   * once the form is open, and offered by the picker. Leave out and the picker only takes a typed Land ID.
+   */
+  lands?: (subjectId: string) => Promise<IntakeLand[]>;
 }
 
 export interface RegistryIntakeScreenProps {
@@ -96,6 +130,11 @@ export interface RegistryIntakeScreenProps {
    * put into those fields when they are empty, and still editable. A field the form does not have is ignored.
    */
   known?: Record<string, string | null | undefined>;
+  /**
+   * The registers of the survey's earlier stages, by the stage names its forms use (oan-earlier-stages: planning): a
+   * cultivation row that answers "Is there an approved plan?" with Yes is filled from the farmer's plan read from them.
+   */
+  earlierStages?: EarlierStageRegisters;
 }
 
 /**
@@ -223,6 +262,15 @@ interface SubjectPick {
   id: string;
   name: string;
   known?: IntakeSubjectKnown | null;
+}
+
+/**
+ * Why the farmer's lands could not be read. A farmer the Farmer Registry does not hold (404) is said as such; anything
+ * else as the registry call's own message.
+ */
+function describeLandsError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 404) return "The Farmer Registry shows you no active farmer with this Farmer ID; check the Farmer ID, or ask your supervisor.";
+  return describeRegistryIntakeError(err);
 }
 
 /** What a picked intake form is called on the screen: its description, else its mnemonic, else its id. */
@@ -512,7 +560,7 @@ function startFor(form: IntakeForm, subject: IntakeSubject, subjectField: { sect
   };
 }
 
-function LoadedForm({ formName, title, intro, subject, known: knownValues, form, formId, formLabel, pick, onBack }: RegistryIntakeScreenProps & { form: IntakeForm; formId: string; formLabel: string; pick: SubjectPick | null; onBack: (keepPick: boolean) => void }) {
+function LoadedForm({ formName, title, intro, subject, known: knownValues, earlierStages, form, formId, formLabel, pick, onBack }: RegistryIntakeScreenProps & { form: IntakeForm; formId: string; formLabel: string; pick: SubjectPick | null; onBack: (keepPick: boolean) => void }) {
   // The dropdown lists are read step by step: nothing is asked of Master Data until a step that has dropdowns is shown.
   const { catalogs, ensure, isReady } = useIntakeCatalogs(form);
   // One draft per intake form of the survey (a crop survey has several).
@@ -533,6 +581,90 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form,
   const [confirming, setConfirming] = useState(false);
   const [checking, setChecking] = useState(false);
   const [reference, setReference] = useState<string | null | undefined>(undefined);
+
+  // The subject's plots, read once when the form has a land picker. Without a way to read them the picker takes a typed id.
+  const wantsLands = formHasLandPicker(form);
+  const loadLands = subject?.lands;
+  const subjectId = found?.id;
+  // "Try again" under the land picker reads them again.
+  const [landsAttempt, setLandsAttempt] = useState(0);
+  const [landsAnswer, setLandsAnswer] = useState<{ attempt: number; state: IntakeLandsState } | null>(null);
+  useEffect(() => {
+    if (!wantsLands || !loadLands || !subjectId) return;
+    let live = true;
+    loadLands(subjectId).then(
+      (lands) => live && setLandsAnswer({ attempt: landsAttempt, state: { status: "ready", lands } }),
+      (err: unknown) => live && setLandsAnswer({ attempt: landsAttempt, state: { status: "error", message: describeLandsError(err) } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantsLands, loadLands, subjectId, landsAttempt]);
+  // The farmer's earlier records (the plans of the season), for the rows of this step that start from one: read once per
+  // farmer, crop year, season and stage; "Try again" reads one again.
+  const [plans, setPlans] = useState<Record<string, IntakePlansState>>({});
+  // The reads on their way: a key without an answer yet shows as loading.
+  const askedPlans = useRef(new Set<string>());
+  const stageRegisters = useMemo(() => earlierStages ?? {}, [earlierStages]);
+  const planQueries = useMemo(() => {
+    const found = new Map<string, NonNullable<ReturnType<typeof planQuery>>>();
+    const section = form.sections.find((s) => s.id === step);
+    for (const picker of section?.fields ?? []) {
+      if (!picker.earlier || !section) continue;
+      for (const row of values[section.id] ?? []) {
+        // A row that answered the question either way (No: to tell when its land has a record all the same), and every
+        // row of a cluster-plan table.
+        if (!picker.earlier.clusterPlan && !wantsPlan(section, picker, row) && !refusesPlan(section, picker, row)) continue;
+        const query = planQuery(form, values, section, picker, stageRegisters);
+        if (query) found.set(planKey(query), query);
+      }
+    }
+    return found;
+  }, [form, values, step, stageRegisters]);
+  const wantedPlans = [...planQueries.keys()].filter((key) => !plans[key]).join("\n");
+  useEffect(() => {
+    for (const key of wantedPlans ? wantedPlans.split("\n") : []) {
+      const query = planQueries.get(key);
+      if (!query || askedPlans.current.has(key)) continue;
+      askedPlans.current.add(key);
+      loadPlans(formName, form.registerId, query).then(
+        (rows) => {
+          askedPlans.current.delete(key);
+          setPlans((prev) => ({ ...prev, [key]: { status: "ready", rows } }));
+        },
+        (err: unknown) => {
+          askedPlans.current.delete(key);
+          setPlans((prev) => ({ ...prev, [key]: { status: "error", message: describeRegistryIntakeError(err) } }));
+        },
+      );
+    }
+    // planQueries holds the queries of exactly these keys.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedPlans, formName, form.registerId]);
+  const plansFor = (section: IntakeSection, picker: IntakeField): { state: IntakePlansState; retry?: () => void } => {
+    const query = planQuery(form, values, section, picker, stageRegisters);
+    if (!query) {
+      const stages = picker.earlier?.stages ?? [];
+      return {
+        state: {
+          status: "waiting",
+          message: stages.some((stage) => stageRegisters[stage]) ? "Enter the farmer, the crop year and the production season first." : "Earlier records of this survey cannot be read here. Answer No to go on.",
+        },
+      };
+    }
+    const key = planKey(query);
+    return {
+      state: plans[key] ?? { status: "loading" },
+      retry: () =>
+        setPlans((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        }),
+    };
+  };
+
+  const lands: IntakeLandsState = !loadLands || !subjectId ? { status: "ready", lands: [] } : landsAnswer?.attempt === landsAttempt ? landsAnswer.state : { status: "loading" };
 
   // A form that is not about one subject picks its draft up once, after mount: storage is not there on the server.
   useEffect(() => {
@@ -571,8 +703,10 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form,
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== sectionId && !Object.keys(patch).some((name) => id === fieldId(sectionId, row, name)))));
   };
 
+  // A new entry starts with what its columns' oan-fill says: the form's season, the row above's dates, the season's dates.
   const addRow = (sectionId: string) => {
-    setValues((prev) => ({ ...prev, [sectionId]: [...(prev[sectionId] ?? []), {}] }));
+    const target = form.sections.find((s) => s.id === sectionId);
+    setValues((prev) => ({ ...prev, [sectionId]: [...(prev[sectionId] ?? []), target ? newRowValues(form, prev, target, catalogs) : {}] }));
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== sectionId)));
   };
 
@@ -677,6 +811,45 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form,
       .map((field) => {
         const id = fieldId(s.id, rowIndex, field.name);
         if (field.kind === "geo") return <IntakeGeoPicker key={id} id={id} field={field} row={row} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
+        if (field.kind === "point") return <IntakePointPicker key={id} id={id} field={field} row={row} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
+        if (field.sowing === "land" && !field.readOnly) {
+          return <IntakeSowingPicker key={id} id={id} form={form} section={s} field={field} row={row} values={derived} catalogs={catalogs} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
+        }
+        if (field.earlier && !field.readOnly && wantsPlan(s, field, row)) {
+          const { state, retry } = plansFor(s, field);
+          return <IntakePlanPicker key={id} id={id} section={s} field={field} row={row} plans={state} catalogs={catalogs} onRetry={retry} onPatch={(patch) => patchRow(s.id, rowIndex, patch)} error={errors[id]} />;
+        }
+        if (field.landPicker && !field.readOnly) {
+          const earlier = field.earlier && (field.earlier.clusterPlan || refusesPlan(s, field, row)) ? plansFor(s, field) : undefined;
+          const records = earlier ? plansOf(earlier.state, field) : [];
+          // The ids the land picked goes by: its record id, and its Land ID as people know it.
+          const idsOf = (landId: string | undefined, land?: IntakeLand | null) => [landId ?? "", ...((land ?? (lands.status === "ready" ? lands.lands.find((l) => l.id === landId) : undefined))?.aliases ?? [])].filter(Boolean);
+          const clusterPlan = (rec: Parameters<typeof clusterPlanPatch>[1], next: IntakeRow) => clusterPlanPatch(field, rec, next, heldClusterPlan(records, field, row));
+          const overlooked = earlier && !field.earlier?.clusterPlan ? overlookedPlan(records, field, row) : undefined;
+          const question = planQuestion(s, field);
+          return (
+            <IntakeLandPicker
+              key={id}
+              id={id}
+              section={s}
+              field={field}
+              row={row}
+              lands={lands}
+              onRetry={() => setLandsAttempt((n) => n + 1)}
+              onPatch={(patch, land) => {
+                // A land of a cluster-plan table with one approved cluster plan is filled from it at once.
+                const mine = field.earlier?.clusterPlan ? clusterPlansOf(records, idsOf(land?.id, land)) : [];
+                patchRow(s.id, rowIndex, mine.length === 1 ? { ...patch, ...clusterPlan(mine[0], { ...row, ...patch }) } : patch);
+              }}
+              error={errors[id]}
+            >
+              {earlier && field.earlier?.clusterPlan && <IntakeClusterPlanChoice field={field} row={row} landIds={idsOf(row[field.name])} plans={earlier.state} onRetry={earlier.retry} onPick={(rec) => patchRow(s.id, rowIndex, clusterPlan(rec, row))} />}
+              {overlooked && question && (
+                <IntakeOverlookedPlan onUse={() => patchRow(s.id, rowIndex, { ...changeField(s, row, question.name, yesValue(question), catalogs), ...planPatch(field, overlooked) })} />
+              )}
+            </IntakeLandPicker>
+          );
+        }
         // The row itself is passed: a picker filter with `when` reads it (females only for a BIRTH event).
         const animals = field.kind === "animal" ? pickerChoices(form, s, field, derived, catalogs, row) : [];
         return (
@@ -690,7 +863,11 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, form,
             locked={!!found && (field.name === subject?.field || found.locked.includes(field.name))}
             row={row}
             // A dropdown filtered by this field is emptied when it no longer offers what it holds (changeField).
-            onChange={(value) => patchRow(s.id, rowIndex, changeField(s, row, field.name, value, catalogs))}
+            onChange={(value) => {
+              const patch = changeField(s, row, field.name, value, catalogs);
+              // A season picked (oan-season-dates) puts its start and end dates into the row.
+              patchRow(s.id, rowIndex, field.seasonDates ? { ...patch, ...seasonDatesPatch(form, values, field, { ...row, ...patch }, catalogs) } : patch);
+            }}
             error={errors[id]}
             catalogs={catalogs}
             animals={animals}
