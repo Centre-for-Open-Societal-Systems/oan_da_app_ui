@@ -166,6 +166,7 @@ export function NotificationsPanel({
     <div className="fixed inset-0 z-[100] flex justify-end">
       {/* Backdrop */}
       <div
+        role="presentation"
         className="absolute inset-0 bg-ink/20 backdrop-blur-sm animate-in fade-in duration-300"
         onClick={onClose}
       />

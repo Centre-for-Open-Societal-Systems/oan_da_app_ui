@@ -321,10 +321,12 @@ const isDaySelected = (year: number, month: number, day: number) => {
 return createPortal(
   <div
     className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4 md:p-6 animate-fade-in"
+    role="presentation"
     onClick={onClose}
   >
     <div
       className="flex flex-col md:flex-row w-full max-w-4xl max-h-[92vh] sm:max-h-[90vh] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-pop-in transition-all duration-200"
+      role="presentation"
       onClick={(e) => e.stopPropagation()}
     >
       {/* Mobile: Horizontal scrollable quick ranges */}
@@ -530,13 +532,15 @@ return createPortal(
                 const isRangeEnd = !isFuture && isEnd && start && start !== end;
 
                 return (
-                  <div
+                  <button
+                    type="button"
+                    disabled={isFuture}
                     key={`day1-${day}`}
                     onClick={() => !isFuture && handleDayClick(viewYear, viewMonth, day)}
                     onMouseEnter={() => !isFuture && setHoverDate(iso)}
                     onMouseLeave={() => setHoverDate(null)}
                     className={cn(
-                      "relative flex h-9 items-center justify-center transition-all duration-150 text-[13px]",
+                      "relative flex h-9 w-full items-center justify-center transition-all duration-150 text-[13px]",
                       isFuture ? "cursor-not-allowed opacity-30 select-none pointer-events-none" : "cursor-pointer",
                       hasRangeBg && "bg-emerald-100/70",
                       isRangeStart && "rounded-l-full bg-emerald-100/70",
@@ -558,7 +562,7 @@ return createPortal(
                         <span className="absolute bottom-1 h-1 w-1 rounded-full bg-brand-green" />
                       )}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -587,13 +591,15 @@ return createPortal(
                 const isRangeEnd = !isFuture && isEnd && start && start !== end;
 
                 return (
-                  <div
+                  <button
+                    type="button"
+                    disabled={isFuture}
                     key={`day2-${day}`}
                     onClick={() => !isFuture && handleDayClick(nextMonthYear, nextMonthIndex, day)}
                     onMouseEnter={() => !isFuture && setHoverDate(iso)}
                     onMouseLeave={() => setHoverDate(null)}
                     className={cn(
-                      "relative flex h-9 items-center justify-center transition-all duration-150 text-[13px]",
+                      "relative flex h-9 w-full items-center justify-center transition-all duration-150 text-[13px]",
                       isFuture ? "cursor-not-allowed opacity-30 select-none pointer-events-none" : "cursor-pointer",
                       hasRangeBg && "bg-emerald-100/70",
                       isRangeStart && "rounded-l-full bg-emerald-100/70",
@@ -615,7 +621,7 @@ return createPortal(
                         <span className="absolute bottom-1 h-1 w-1 rounded-full bg-brand-green" />
                       )}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>

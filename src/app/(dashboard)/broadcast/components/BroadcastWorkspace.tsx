@@ -294,6 +294,7 @@ export function BroadcastWorkspace() {
                 </legend>
                 <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <label
+                    htmlFor="broadcast-channel-in-app"
                     title={toDAs ? undefined : "In-app reaches Development Agents only"}
                     className={cn(
                       "flex items-start gap-3 rounded-xl border p-3 transition-all",
@@ -303,7 +304,7 @@ export function BroadcastWorkspace() {
                     )}
                   >
                     <div className="pt-0.5">
-                      <Checkbox checked={inAppOn} disabled={!toDAs} onChange={() => setInApp((v) => !v)} />
+                      <Checkbox id="broadcast-channel-in-app" checked={inAppOn} disabled={!toDAs} onChange={() => setInApp((v) => !v)} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
@@ -321,13 +322,14 @@ export function BroadcastWorkspace() {
                     return (
                       <label
                         key={c.id}
+                        htmlFor={`broadcast-channel-${c.id}`}
                         className={cn(
                           "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-all",
                           on ? "border-brand-green/60 bg-emerald-50/40 shadow-xs" : "border-line bg-white hover:border-gray-300",
                         )}
                       >
                         <div className="pt-0.5">
-                          <Checkbox checked={on} onChange={() => setOutside((v) => ({ ...v, [c.id]: !v[c.id] }))} />
+                          <Checkbox id={`broadcast-channel-${c.id}`} checked={on} onChange={() => setOutside((v) => ({ ...v, [c.id]: !v[c.id] }))} />
                         </div>
                         <div className="min-w-0 flex-1">
                           <span className="text-[13px] font-semibold text-ink">{c.label}</span>

@@ -521,12 +521,12 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           </FormField>
 
           <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3.5 sm:p-4">
-            <label className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
-              <span className="mt-0.5 shrink-0"><Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} /></span>
+            <label htmlFor="grievance-consent" className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
+              <span className="mt-0.5 shrink-0"><Checkbox id="grievance-consent" checked={consent} onChange={(e) => setConsent(e.target.checked)} /></span>
               <span>The submitter consents to sharing this grievance with the Grievance Service.</span>
             </label>
-            <label className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
-              <span className="mt-0.5 shrink-0"><Checkbox checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /></span>
+            <label htmlFor="grievance-anonymous" className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
+              <span className="mt-0.5 shrink-0"><Checkbox id="grievance-anonymous" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /></span>
               <span>Submit anonymously (hide the submitter&rsquo;s identity in reports).</span>
             </label>
           </div>

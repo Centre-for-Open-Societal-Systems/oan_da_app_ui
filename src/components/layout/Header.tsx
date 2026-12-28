@@ -75,8 +75,10 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
       {/* Right section — responsive across mobile, tablet, laptop, and desktop */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-2.5 lg:gap-3 xl:gap-3.5">
         {/* Search input (visible on xl+ where there is ample horizontal space alongside the sidebar) */}
-        <div 
-          className="relative hidden cursor-text xl:block xl:w-56 2xl:w-72" 
+        <button
+          type="button"
+          aria-label="Search portal"
+          className="relative hidden cursor-text xl:block xl:w-56 2xl:w-72"
           onClick={() => setIsSearchOpen(true)}
         >
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -84,13 +86,8 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
-          <input
-            type="text"
-            readOnly
-            placeholder="Search portal..."
-            className="pointer-events-none block w-full cursor-text rounded-lg border border-transparent bg-slate-100 py-2 pl-9 pr-3 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none"
-          />
-        </div>
+          <span className="block w-full rounded-lg border border-transparent bg-slate-100 py-2 pl-9 pr-3 text-left text-sm text-slate-500">Search portal...</span>
+        </button>
         
         {/* Search icon button (visible below xl: mobile, tablet, and smaller desktop/laptop) */}
         <button

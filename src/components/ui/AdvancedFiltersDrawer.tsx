@@ -151,6 +151,7 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
     >
       {/* Backdrop */}
       <div
+        role="presentation"
         onClick={onClose}
         className={cn(
           "absolute inset-0 bg-ink/30 transition-opacity duration-300",

@@ -66,6 +66,7 @@ export function AgentDropdownMenu({
         "w-80 sm:w-88 rounded-xl border border-slate-200 bg-white shadow-xl animate-dropdown-in z-50 overflow-hidden",
         className
       )}
+      role="presentation"
       onClick={(e) => e.stopPropagation()}
     >
       {/* Search Input */}
@@ -94,9 +95,11 @@ export function AgentDropdownMenu({
       </div>
 
       {/* Select All Agents Header */}
-      <div
+      <button
+        type="button"
+        aria-pressed={allSelected}
         onClick={handleSelectAllToggle}
-        className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-100 bg-white cursor-pointer hover:bg-slate-50/80 transition-colors"
+        className="flex w-full items-center justify-between px-3.5 py-2.5 border-b border-slate-100 bg-white text-left cursor-pointer hover:bg-slate-50/80 transition-colors"
       >
         <div className="flex items-center gap-2.5">
           {/* Custom Checkbox on LEFT */}
@@ -117,7 +120,7 @@ export function AgentDropdownMenu({
           <span className="font-bold text-[14px] text-slate-900">Select all agents</span>
         </div>
         <span className="text-slate-500 font-medium text-[13px]">{agents.length}</span>
-      </div>
+      </button>
 
       {/* Agents Scrollable List */}
       <div className="max-h-64 overflow-y-auto green-scrollbar divide-y divide-slate-100/50">
@@ -125,11 +128,13 @@ export function AgentDropdownMenu({
           const isChecked = selectedAgentIds.has(agent.id);
 
           return (
-            <div
+            <button
+              type="button"
+              aria-pressed={isChecked}
               key={agent.id}
               onClick={() => toggleAgent(agent.id)}
               className={cn(
-                "flex items-center gap-3 px-3.5 py-2.5 cursor-pointer transition-colors text-[13px]",
+                "flex w-full items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer transition-colors text-[13px]",
                 isChecked ? "bg-[#ecfdf3]" : "bg-white hover:bg-slate-50"
               )}
             >
@@ -163,7 +168,7 @@ export function AgentDropdownMenu({
                   {agent.role}
                 </p>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>

@@ -61,6 +61,7 @@ export function Modal({
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex animate-fade-in items-center justify-center bg-ink/40 p-3 backdrop-blur-[2px] sm:p-4"
+      role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
