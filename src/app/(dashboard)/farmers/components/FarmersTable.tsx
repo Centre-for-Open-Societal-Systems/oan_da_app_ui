@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { cn } from "@/lib/utils";
-import { ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
+import { ALL_FARMER_STATUSES, ALL_FARMERS_SEARCH, apiFarmerToFarmer, describeFarmerError, listEveryFarmer, listFarmers, nameFarmerAreas, MAX_BATCH_FARMERS, MAX_GATHERING_FARMERS, PlanVisitModal } from "@/features/farmers";
 import { FarmerAvatar } from "@/features/farmers";
 import { PersonCell } from "@/components/ui/PersonCell";
 import { farmerActivity, StatusPill } from "@/features/farmers";
@@ -22,8 +22,10 @@ import {
   applyFilters,
   countActiveFilters,
   EMPTY_FILTERS,
+  FARMER_RECORD_STATUSES,
+  STATUS_OPTIONS,
   type FarmerFilters,
-  type FilterOption,
+  type FarmerRecordStatus,
 } from "@/features/farmers";
 import type { FilterFieldConfig } from "@/components/ui/AdvancedFiltersDrawer";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -41,9 +43,6 @@ import { downloadTable, formatLabel, type ExportFormat } from "@/lib/export";
 import type { Farmer } from "@/features/farmers";
 import { useAreaFilter } from "@/features/geo";
 
-// The Status filter's options. They carry no count: the filter narrows the page on screen, so a number here would be
-// that page's, not the list's.
-const STATUS_OPTIONS: FilterOption[] = ["Active", "Inactive"].map((value) => ({ value, label: value }));
 
 // The registry's search looks at the name and the Farmer-ID.
 const SEARCH_PLACEHOLDER = "Search name or Farmer-ID…";
@@ -61,7 +60,7 @@ const EXPORT_COLUMNS: CsvColumn<Farmer>[] = [
   { header: "Livestock", value: (f) => f.livestock },
   { header: "Livestock (heads)", value: (f) => f.livestockHeads },
   { header: "Approved Date", value: (f) => `${f.registeredAt} ${f.registeredTime}` },
-  { header: "Status", value: (f) => farmerActivity(f.status) },
+  { header: "Status", value: (f) => farmerActivity(f.status, f.recordStatus) },
   { header: "Status reason", value: (f) => f.statusReason ?? "" },
 ];
 
@@ -86,15 +85,17 @@ export function FarmersTable() {
   const canPlanVisit = role === "DA" || role === "Supervisor" || role === "Admin";
   const [isBatchOpen, setIsBatchOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  // GET /farmers is scoped by the backend to the user's own area. Search, paging and the area filters run on the
-  // server, so they cover every page; the Status filter only narrows the page on screen.
+  // GET /farmers is scoped by the backend to the user's own area. Search, paging, the area filters and the Status filter
+  // (filter_by.record_status) run on the server, so they cover every page.
   const area = useAreaFilter({ onChange: () => setSelected(new Set()) });
   const { filterBy } = area;
+  // The page opens on every status ("All Status" sends ALL); picked statuses are filtered by the backend.
+  const recordStatus: FarmerRecordStatus[] | typeof ALL_FARMER_STATUSES = filters.status.size ? FARMER_RECORD_STATUSES.filter((s) => filters.status.has(s)) : ALL_FARMER_STATUSES;
   const list = useServerPagination<Farmer>({
-    filterKey: area.filterKey,
+    filterKey: `${area.filterKey}|${String(recordStatus)}`,
     describeError: describeFarmerError,
     load: ({ searchText, page, pageSize }) =>
-      listFarmers({ searchText, page, pageSize, filterBy }).then(async ({ items, total, totalPages }) => ({ rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages })),
+      listFarmers({ searchText, page, pageSize, filterBy, recordStatus }).then(async ({ items, total, totalPages }) => ({ rows: await nameFarmerAreas(items.map(apiFarmerToFarmer)), total, totalPages })),
   });
   // The first call after a while can take ~20 s, so the table shows a loading row until the page arrives.
   const { query, setQuery, searchText, loading, rows: source, paginationProps } = list;
@@ -154,7 +155,7 @@ export function FarmersTable() {
     setExporting(true);
     setNotice(null);
     try {
-      const all = await nameFarmerAreas((await listEveryFarmer({ searchText, filterBy })).map(apiFarmerToFarmer));
+      const all = await nameFarmerAreas((await listEveryFarmer({ searchText, filterBy, recordStatus })).map(apiFarmerToFarmer));
       const exported = applyFilters(all, filters);
       downloadTable(format, `farmers-report-${fileDate()}`, exported, EXPORT_COLUMNS, "Farmers report");
       setNoticeTone("success");
@@ -364,7 +365,7 @@ export function FarmersTable() {
                       {farmer.registeredTime && <span className="text-slate-500">- {farmer.registeredTime}</span>}
                     </td>
                     <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                      <StatusPill status={farmerActivity(farmer.status)} reason={farmer.statusReason} />
+                      <StatusPill status={farmerActivity(farmer.status, farmer.recordStatus)} reason={farmer.recordStatus ? undefined : farmer.statusReason} />
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       <RowAction href={`/farmers/${farmer.internalId ?? farmer.regId ?? farmer.id}`} icon="view">View</RowAction>

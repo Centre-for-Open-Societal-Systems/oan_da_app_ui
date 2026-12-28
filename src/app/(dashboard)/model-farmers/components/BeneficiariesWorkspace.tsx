@@ -24,7 +24,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
+import { ALL_FARMER_STATUSES, apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
   CriteriaDialog,
@@ -356,7 +356,7 @@ export function BeneficiariesWorkspace() {
   useEffect(() => {
     if (!filterSearchText) return;
     let current = true;
-    listFarmers({ searchText: filterSearchText, pageSize: PICKER_PAGE_SIZE })
+    listFarmers({ searchText: filterSearchText, pageSize: PICKER_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES })
       .then(({ items }) => current && setRegistryMatches({ key: filterSearchText, farmers: items.map(apiFarmerToFarmer) }))
       .catch(() => current && setRegistryMatches({ key: filterSearchText, farmers: [] }));
     return () => {

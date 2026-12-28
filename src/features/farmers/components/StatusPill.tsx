@@ -7,6 +7,7 @@ const TONES: Record<FarmerStatus | FarmerActivity | CropOutcome, PillTone> = {
   Verified: "green",
   Active: "green",
   Inactive: "slate",
+  Archived: "amber",
   Successful: "green",
   Pending: "amber",
   "Below average": "amber",
