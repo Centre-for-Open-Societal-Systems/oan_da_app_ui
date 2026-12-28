@@ -822,7 +822,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
         if (field.landPicker && !field.readOnly) {
           const earlier = field.earlier && (field.earlier.clusterPlan || refusesPlan(s, field, row)) ? plansFor(s, field) : undefined;
           const records = earlier ? plansOf(earlier.state, field) : [];
-          // The ids the land picked goes by: its record id, and its Land ID as people know it.
+          // The ids the land picked goes by: its Land ID, and its registry record id.
           const idsOf = (landId: string | undefined, land?: IntakeLand | null) => [landId ?? "", ...((land ?? (lands.status === "ready" ? lands.lands.find((l) => l.id === landId) : undefined))?.aliases ?? [])].filter(Boolean);
           const clusterPlan = (rec: Parameters<typeof clusterPlanPatch>[1], next: IntakeRow) => clusterPlanPatch(field, rec, next, heldClusterPlan(records, field, row));
           const overlooked = earlier && !field.earlier?.clusterPlan ? overlookedPlan(records, field, row) : undefined;

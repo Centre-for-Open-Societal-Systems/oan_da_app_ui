@@ -32,6 +32,11 @@ interface FilterDropdownProps {
   onOpen?: () => void;
   /** Called with the search box's text on each change, e.g. to look the options up on the server. */
   onSearch?: (query: string) => void;
+  /**
+   * One value at most (a geo level): the options are picked like a select, with the search box kept. Picking one, or
+   * the "All" row, applies at once and closes the menu.
+   */
+  single?: boolean;
   id?: string;
 }
 
@@ -60,6 +65,7 @@ export function FilterDropdown({
   emptyText = "Nothing to choose from yet",
   onOpen,
   onSearch,
+  single = false,
   id,
 }: FilterDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -116,6 +122,14 @@ export function FilterDropdown({
 
   const apply = () => {
     onApply(draft);
+    setIsOpen(false);
+  };
+
+  /** Single mode: the value picked (none for "All") is applied at once. */
+  const pickOne = (value: string | null) => {
+    const next = new Set(value === null ? [] : [value]);
+    setDraft(next);
+    if (!setsEqual(next, selected)) onApply(next);
     setIsOpen(false);
   };
 
@@ -198,7 +212,11 @@ export function FilterDropdown({
                 allSelected ? "bg-brand-mint" : "bg-white hover:bg-surface",
               )}
             >
-              <Checkbox checked={allSelected} onChange={() => setDraft(new Set())} aria-label={allLabel} />
+              {single ? (
+                <input type="radio" className="h-4 w-4 accent-brand-green" checked={allSelected} onChange={() => pickOne(null)} aria-label={allLabel} />
+              ) : (
+                <Checkbox checked={allSelected} onChange={() => setDraft(new Set())} aria-label={allLabel} />
+              )}
               <span className={cn("flex flex-1 items-center gap-1.5 font-semibold", allSelected ? "text-brand-green" : "text-ink")}>
                 {allLabel}
                 {allSelected && (
@@ -247,7 +265,11 @@ export function FilterDropdown({
                 return (
                   <li key={option.value} className="border-b border-line-soft last:border-0">
                     <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface">
-                      <Checkbox checked={checked} onChange={() => toggleOption(option.value)} aria-label={option.label} />
+                      {single ? (
+                        <input type="radio" className="h-4 w-4 accent-brand-green" checked={checked} onChange={() => pickOne(option.value)} aria-label={option.label} />
+                      ) : (
+                        <Checkbox checked={checked} onChange={() => toggleOption(option.value)} aria-label={option.label} />
+                      )}
                       <span className="flex-1 text-ink">{option.label}</span>
                       {option.count !== undefined && (
                         <span className="rounded-md bg-line-soft px-2 py-0.5 text-[13px] font-semibold text-slate-600">
@@ -260,7 +282,7 @@ export function FilterDropdown({
               })}
             </ul>
 
-            {isDirty && (
+            {isDirty && !single && (
               <div className="flex shrink-0 justify-end border-t border-line bg-surface px-4 py-3">
                 <button
                   type="button"

@@ -494,7 +494,7 @@ export function AssignmentsWorkspace() {
     },
     {
       key: "kebele",
-      header: areaFilter.field("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={areaFilter.field("kebele")?.options ?? []} selected={areaFilter.applied.kebele} onApply={(next) => areaFilter.setLevel("kebele", next)} /> : "Assigned Kebele",
+      header: areaFilter.field("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={areaFilter.field("kebele")?.options ?? []} selected={areaFilter.applied.kebele} onApply={(next) => areaFilter.setLevel("kebele", next)} single /> : "Assigned Kebele",
       className: cellClass,
       cell: (r) =>
         r.kebele ? (

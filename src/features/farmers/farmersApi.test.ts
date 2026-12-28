@@ -138,6 +138,18 @@ describe("farmer calls", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("lists the record statuses asked for, beside the other filters; ALL for every one", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
+    fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
+    await listFarmers({ recordStatus: "ALL" });
+    expect(new URL(String(fetchMock.mock.calls[0][0]), "http://x").searchParams.get("filter_by")).toBe(JSON.stringify({ record_status: { eq: "ALL" } }));
+    fetchMock.mockClear();
+
+    await listFarmers({ recordStatus: ["INACTIVE", "ARCHIVED"], filterBy: { kebele_code: { eq: "ET04010105" } } });
+    const sent = new URL(String(fetchMock.mock.calls[0][0]), "http://x").searchParams.get("filter_by");
+    expect(JSON.parse(sent ?? "")).toEqual({ record_status: { in: ["INACTIVE", "ARCHIVED"] }, kebele_code: { eq: "ET04010105" } });
+  });
+
   it("sends an empty search text when the search box is empty", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
 
@@ -169,7 +181,7 @@ describe("farmer calls", () => {
 
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { number_of_items: 1, number_of_pages: 1 } }));
     await expect(resolveFarmerInternalId("FR-821910965037")).resolves.toBe(row.internal_record_id);
-    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=FR-821910965037&current_page=1&page_size=5");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmers?search_text=FR-821910965037&current_page=1&page_size=5&filter_by=" + encodeURIComponent(JSON.stringify({ record_status: { eq: "ALL" } })));
 
     fetchMock.mockResolvedValueOnce(json({ data: [], meta: { number_of_items: 0, number_of_pages: 0 } }));
     await expect(resolveFarmerInternalId("FR-000")).rejects.toMatchObject({ status: 404 });
@@ -283,6 +295,13 @@ describe("farmerActivity", () => {
     expect(farmerActivity("Verified")).toBe("Active");
     expect(farmerActivity("Pending")).toBe("Inactive");
     expect(farmerActivity("Flagged")).toBe("Inactive");
+  });
+
+  it("shows the registry's record_status when the farmer has one", () => {
+    expect(farmerActivity("Verified", "ACTIVE")).toBe("Active");
+    expect(farmerActivity("Verified", "INACTIVE")).toBe("Inactive");
+    expect(farmerActivity("Verified", "archived")).toBe("Archived");
+    expect(apiFarmerToFarmer({ ...row, record_status: "ARCHIVED" }).recordStatus).toBe("ARCHIVED");
   });
 });
 

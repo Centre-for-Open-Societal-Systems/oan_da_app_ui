@@ -129,6 +129,8 @@ export interface AreaFilterField {
   emptyText?: string;
   /** Shown under the field when it narrows several areas chosen one level up. */
   hint?: string;
+  /** Always true: one area per level, picked from a searchable list. */
+  single: true;
 }
 
 /** The filter fields of `levels`, with their options (values are geo codes), placeholder, empty text and hint. */
@@ -146,6 +148,7 @@ export function areaFilterFields(levels: AreaLevel[], selection: AreaFilterSelec
       options: (areas ?? []).map((a) => ({ value: a.code, label: a.name })),
       emptyText: chooseParent ?? (areas === null ? "Loading…" : undefined),
       hint: narrows ? `Only the chosen ${PLURAL[level]} are listed: a ${AREA_LABELS[parent]} with none chosen here is left out.` : undefined,
+      single: true,
     };
   });
 }

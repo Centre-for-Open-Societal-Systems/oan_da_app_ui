@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { mapWithLimit } from "@/lib/async";
 import { logFailedRequest } from "@/lib/devLog";
-import { apiFarmerToFarmer, fetchFarmerDetails, listFarmers } from "./farmersApi";
+import { ALL_FARMER_STATUSES, apiFarmerToFarmer, fetchFarmerDetails, listFarmers } from "./farmersApi";
 
 /** Farmer-ID lookups run at once. */
 const NAME_LOOKUP_CONCURRENCY = 4;
@@ -37,7 +37,7 @@ async function lookupFarmer(farmerId: string): Promise<FarmerRef | null> {
   if (!id) return null;
   if (known.has(id)) return known.get(id) ?? null;
   try {
-    const { items } = await listFarmers({ searchText: id, pageSize: NAME_LOOKUP_PAGE_SIZE });
+    const { items } = await listFarmers({ searchText: id, pageSize: NAME_LOOKUP_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES });
     const row = items.find((f) => f.functional_record_id?.toLowerCase() === id.toLowerCase() || f.internal_record_id === id);
     if (!row) {
       // An internal UUID the list search does not find (e.g. a farmer outside a DA's own list): the farmer's record
@@ -125,7 +125,7 @@ export function useFarmerIdsMatching(query: string): ReadonlySet<string> | null 
     if (!search) return;
     let current = true;
     const timer = setTimeout(() => {
-      listFarmers({ searchText: search, pageSize: FARMER_SEARCH_PAGE_SIZE }).then(
+      listFarmers({ searchText: search, pageSize: FARMER_SEARCH_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES }).then(
         ({ items }) => {
           const ids = new Set<string>();
           for (const row of items) {

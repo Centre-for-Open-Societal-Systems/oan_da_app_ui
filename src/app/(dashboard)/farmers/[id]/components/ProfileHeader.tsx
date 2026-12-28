@@ -8,7 +8,7 @@ import { ProfileActionStrip } from "./ProfileActions";
 export function ProfileHeader({ farmer }: { farmer: Farmer }) {
   // The registry sends names; a value that is a geo code is shown by its name.
   const areaText = useAreaText([farmer.woreda, farmer.region]);
-  const activity = farmerActivity(farmer.status);
+  const activity = farmerActivity(farmer.status, farmer.recordStatus);
 
   return (
     <Card className="overflow-hidden p-0 shadow-card">
@@ -31,7 +31,7 @@ export function ProfileHeader({ farmer }: { farmer: Farmer }) {
                 {farmer.name}
               </h1>
               <div>
-                <Pill tone={activity === "Active" ? "green" : "slate"}>
+                <Pill tone={activity === "Active" ? "green" : activity === "Archived" ? "amber" : "slate"}>
                   <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M12 2l7 3v6c0 5-3.4 9.3-7 11-3.6-1.7-7-6-7-11V5l7-3zm-1 13.2l5-5-1.4-1.4-3.6 3.6-1.6-1.6L8 12.2l3 3z" />
                   </svg>
@@ -50,7 +50,7 @@ export function ProfileHeader({ farmer }: { farmer: Farmer }) {
               <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[12.5px] font-semibold text-slate-600">
                 {farmer.regId || farmer.id}
               </span>
-              <Pill tone={activity === "Active" ? "green" : "slate"}>
+              <Pill tone={activity === "Active" ? "green" : activity === "Archived" ? "amber" : "slate"}>
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 2l7 3v6c0 5-3.4 9.3-7 11-3.6-1.7-7-6-7-11V5l7-3zm-1 13.2l5-5-1.4-1.4-3.6 3.6-1.6-1.6L8 12.2l3 3z" />
                 </svg>

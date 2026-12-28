@@ -13,7 +13,7 @@ describe("lookupFarmerName", () => {
     await expect(lookupFarmerName("FR-1")).resolves.toBe("Abebe Bekele");
     await expect(lookupFarmerName(" FR-1 ")).resolves.toBe("Abebe Bekele");
     expect(listFarmers).toHaveBeenCalledTimes(1);
-    expect(listFarmers).toHaveBeenCalledWith({ searchText: "FR-1", pageSize: 5 });
+    expect(listFarmers).toHaveBeenCalledWith({ searchText: "FR-1", pageSize: 5, recordStatus: "ALL" });
   });
 
   it("is null when the registry has no such farmer, and asks again after a failure", async () => {
