@@ -192,8 +192,34 @@ export function planPatch(picker: IntakeField, rec: EarlierRecord | null): Intak
   const patch: IntakeRow = {};
   if (!pick) return patch;
   for (const name of pick.fill) patch[name] = rec ? recordValue(pick, rec, name) : "";
+  // "Is plot registered?": what the plan says, else registered (Yes), as the registry's own portal shows a plan's plot.
+  if (rec && pick.registered && !pick.clusterPlan && !patch[pick.registered]) patch[pick.registered] = pick.registeredValue ?? "";
   patch[picker.name] = rec?.land ?? "";
   return patch;
+}
+
+/**
+ * The columns of a row that answers Yes to "Is there an approved plan?" and holds a plan's land: what the plan filled
+ * (its fill columns, the land's columns, whether the plot is registered, the season's dates), what the crop fills
+ * (oan-crop-filter) and the crop category the plan's crop is of, shown read-only as the registry's own portal does. Only those that hold a value: one the plan left
+ * empty can still be filled in. The land picker and the crop stay open, to pick another plan.
+ */
+export function planLockedColumns(section: IntakeSection, row: IntakeRow): Set<string> {
+  const locked = new Set<string>();
+  for (const picker of section.fields) {
+    const pick = picker.earlier;
+    if (!pick?.question || pick.clusterPlan || isBlank(row[picker.name]) || !wantsPlan(section, picker, row)) continue;
+    const crop = pick.crop ? section.fields.find((f) => f.name === pick.crop) : undefined;
+    // The crop category (the column the crop list is filtered by) is the plan's crop's, once the crop is there.
+    const category = crop?.filterBy && !isBlank(row[crop.name]) ? [crop.filterBy.field] : [];
+    const names = [...pick.fill, ...pick.land, ...(pick.registered ? [pick.registered] : []), ...Object.keys(crop?.attributeFill?.always ?? {}), ...category];
+    for (const name of [...names]) {
+      const dates = section.fields.find((f) => f.name === name)?.seasonDates;
+      if (dates) names.push(dates.start, dates.end);
+    }
+    for (const name of names) if (name !== picker.name && name !== pick.crop && !isBlank(row[name])) locked.add(name);
+  }
+  return locked;
 }
 
 /** The record a picker's row holds: the one of its land (and crop) with the most of its filled columns alike. */

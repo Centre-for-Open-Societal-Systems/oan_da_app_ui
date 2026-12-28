@@ -18,6 +18,7 @@ import {
   changeField,
   clusterPlanPatch,
   clusterPlansOf,
+  dateOrderErrors,
   heldClusterPlan,
   overlookedPlan,
   planPatch,
@@ -35,6 +36,7 @@ import {
   loadPlans,
   newRowValues,
   planKey,
+  planLockedColumns,
   planQuery,
   pickerChoices,
   seasonDatesPatch,
@@ -46,6 +48,7 @@ import {
   useIntakeFormOptions,
   validateIntake,
   wantsPlan,
+  withoutSections,
   type ApiIntakeFormOption,
   type EarlierStageRegisters,
   type IntakeErrors,
@@ -136,6 +139,11 @@ export interface RegistryIntakeScreenProps {
    * cultivation row that answers "Is there an approved plan?" with Yes is filled from the farmer's plan read from them.
    */
   earlierStages?: EarlierStageRegisters;
+  /**
+   * Sections of the registry form this survey does not ask, by section title or id: they are not shown as steps and
+   * nothing of them is sent (see withoutSections).
+   */
+  hiddenSections?: readonly string[];
 }
 
 /**
@@ -301,6 +309,8 @@ export function RegistryIntakeScreen(props: RegistryIntakeScreenProps) {
   const [opened, setOpened] = useState(0);
   const [open, setOpen] = useState(false);
   const loaded = useIntakeForm(props.formName, formId, open ? opened : null);
+  const loadedForm = loaded.status === "ready" ? loaded.form : null;
+  const form = useMemo(() => loadedForm && withoutSections(loadedForm, props.hiddenSections), [loadedForm, props.hiddenSections]);
 
   // Opens the form `id`: "Continue" for a survey with one form, picking it in the dropdown for one with several. Each
   // opening reads the registry form again.
@@ -350,7 +360,8 @@ export function RegistryIntakeScreen(props: RegistryIntakeScreenProps) {
       </div>
     );
   }
-  return <LoadedForm key={`${chosenForm.form_id}:${opened}`} {...props} form={loaded.form} formId={chosenForm.form_id} formLabel={formLabelOf(chosenForm)} pick={pick} onBack={backToFind} />;
+  if (!form) return null;
+  return <LoadedForm key={`${chosenForm.form_id}:${opened}`} {...props} form={form} formId={chosenForm.form_id} formLabel={formLabelOf(chosenForm)} pick={pick} onBack={backToFind} />;
 }
 
 interface SubjectStepProps {
@@ -807,8 +818,10 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const renderFields = (s: IntakeSection, row: IntakeRow, rowIndex: number) =>
-    s.fields
+  const renderFields = (s: IntakeSection, row: IntakeRow, rowIndex: number) => {
+    // What an approved plan picked filled in: read-only while the row holds that plan.
+    const fromPlan = planLockedColumns(s, row);
+    return s.fields
       .filter((f) => isFieldVisible(f, row))
       .map((field) => {
         const id = fieldId(s.id, rowIndex, field.name);
@@ -862,13 +875,26 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
             field={field}
             // The subject's id comes from the search: shown, never typed again. The field keeps what the form says of
             // it (widget-required), so it is still marked mandatory.
-            locked={!!found && (field.name === subject?.field || found.locked.includes(field.name))}
+            locked={fromPlan.has(field.name) || (!!found && (field.name === subject?.field || found.locked.includes(field.name)))}
             row={row}
             // A dropdown filtered by this field is emptied when it no longer offers what it holds (changeField).
             onChange={(value) => {
-              const patch = changeField(s, row, field.name, value, catalogs);
+              const changed = changeField(s, row, field.name, value, catalogs);
               // A season picked (oan-season-dates) puts its start and end dates into the row.
-              patchRow(s.id, rowIndex, field.seasonDates ? { ...patch, ...seasonDatesPatch(form, values, field, { ...row, ...patch }, catalogs) } : patch);
+              const patch = field.seasonDates ? { ...changed, ...seasonDatesPatch(form, values, field, { ...row, ...changed }, catalogs) } : changed;
+              patchRow(s.id, rowIndex, patch);
+              // An end date before its start date is said at once, under the end date, not only on Save & Next.
+              const order = Object.entries(dateOrderErrors(s, { ...row, ...patch }, Object.keys(patch)));
+              if (order.length) {
+                setErrors((prev) => {
+                  const next = { ...prev };
+                  for (const [name, message] of order) {
+                    if (message) next[fieldId(s.id, rowIndex, name)] = message;
+                    else delete next[fieldId(s.id, rowIndex, name)];
+                  }
+                  return next;
+                });
+              }
             }}
             error={errors[id]}
             catalogs={catalogs}
@@ -877,6 +903,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
           />
         );
       });
+  };
 
   const rows = derived[section.id] ?? [];
   const summary = form.sections.map((s) => ({ id: s.id, title: s.title, count: buildSectionRecords(form, s, derived[s.id] ?? []).length }));
