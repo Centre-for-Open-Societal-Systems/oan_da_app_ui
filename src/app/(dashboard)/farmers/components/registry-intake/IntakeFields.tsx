@@ -99,6 +99,9 @@ function Choices({ id, label, value, onChange, choices }: { id: string; label: s
   );
 }
 
+/** The later of two ISO dates (YYYY-MM-DD), either of which may be missing. */
+const laterDate = (a?: string, b?: string): string | undefined => (a && b ? (a > b ? a : b) : a || b || undefined);
+
 function Control({ id, section, field, row, onChange, catalogs, animals, locked }: IntakeFieldInputProps) {
   const value = row[field.name] ?? "";
   // Read-only as the form says it (widget-readonly), a worked-out age, or a field the screen fills itself.
@@ -138,9 +141,23 @@ function Control({ id, section, field, row, onChange, catalogs, animals, locked 
     case "animal":
       return <Choices id={id} label={field.label} value={value} onChange={onChange} choices={animals} />;
     case "date":
-      return <DatePicker id={id} value={value} onChange={onChange} minDate={field.minDate} maxDate={field.pastOnly ? todayIso() : undefined} displayFormat={field.dateFormat} placeholder={`Select ${field.label.toLowerCase()}`} />;
+      return <DatePicker id={id} value={value} onChange={onChange} minDate={laterDate(field.minDate, field.notBefore ? row[field.notBefore.field] : undefined)} maxDate={field.pastOnly ? todayIso() : undefined} displayFormat={field.dateFormat} placeholder={`Select ${field.label.toLowerCase()}`} />;
     case "number":
-      return <Input id={id} type="number" inputMode={field.integer ? "numeric" : "decimal"} step={field.integer ? 1 : "any"} value={value} onChange={(e) => onChange(e.target.value)} placeholder="0" />;
+      // Never below zero: the arrows and the wheel stop at 0 (min), the minus key does nothing, and a negative value
+      // pasted in is not taken, so the browser's own range check never stops the form. checkField still refuses one.
+      return (
+        <Input
+          id={id}
+          type="number"
+          inputMode={field.integer ? "numeric" : "decimal"}
+          min={0}
+          step={field.integer ? 1 : "any"}
+          value={value}
+          onKeyDown={(e) => e.key === "-" && e.preventDefault()}
+          onChange={(e) => !e.target.value.trim().startsWith("-") && onChange(e.target.value)}
+          placeholder="0"
+        />
+      );
     default:
       return <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}`} />;
   }

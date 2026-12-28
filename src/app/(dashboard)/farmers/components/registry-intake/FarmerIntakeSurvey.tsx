@@ -13,6 +13,14 @@ import { RegistryIntakeScreen, type IntakeSubject } from "./RegistryIntakeScreen
 // registry intake form routes (see RegistryIntakeScreen). A survey differs only by its form_name and its wording.
 // Every form is a new record for the farmer picked; nothing is read back from the registry.
 
+interface SurveyConfig {
+  title: string;
+  intro: string;
+  earlierStages?: EarlierStageRegisters;
+  /** Sections of the registry form the portal does not ask, by section title or id. */
+  hiddenSections?: readonly string[];
+}
+
 /** The farmer surveys, by their form_name of GET /registry_intake_form. */
 export const FARMER_INTAKE_SURVEYS = {
   livestock: {
@@ -22,6 +30,8 @@ export const FARMER_INTAKE_SURVEYS = {
   cropsown: {
     title: "Crop Sown Survey",
     intro: "Pick the farmer, record their crops sown, planning, cultivation, sowing and harvest, and send the form for approval.",
+    // Not asked in the portal: the "Crop location" step (map latitude and longitude) of the crop forms.
+    hiddenSections: ["Crop location"],
     // The Crop registry's registers of each stage (the table rows of its planning, cultivation and sowing forms, and their
     // cluster tables): a later form's row that says the farmer has an earlier record (oan-earlier-stages), and a cluster
     // of the cultivation form (oan-cluster-plan), are filled from them. These ids are the registry's own (uuid5 of the
@@ -32,7 +42,7 @@ export const FARMER_INTAKE_SURVEYS = {
       sowing: { rows: "ee41a5f0-a5b6-5a9c-a853-f5c728e4d4b2" },
     },
   },
-} as const satisfies Record<string, { title: string; intro: string; earlierStages?: EarlierStageRegisters }>;
+} as const satisfies Record<string, SurveyConfig>;
 
 export type FarmerIntakeSurveyForm = keyof typeof FARMER_INTAKE_SURVEYS;
 
@@ -124,6 +134,16 @@ export function FarmerIntakeSurvey({ form }: { form: FarmerIntakeSurveyForm }) {
   // form, still editable. /me does not say who the supervisor is, so those fields stay for the user to fill.
   const user = useAuthStore((s) => s.user);
   const known = useMemo(() => ({ surveyor_name: user?.name, surveyor_mobile_number: user?.mobile }), [user?.name, user?.mobile]);
-  const survey: { title: string; intro: string; earlierStages?: EarlierStageRegisters } = FARMER_INTAKE_SURVEYS[form];
-  return <RegistryIntakeScreen formName={form} title={survey.title} intro={survey.intro} subject={FARMER} known={known} earlierStages={survey.earlierStages} />;
+  const survey: SurveyConfig = FARMER_INTAKE_SURVEYS[form];
+  return (
+    <RegistryIntakeScreen
+      formName={form}
+      title={survey.title}
+      intro={survey.intro}
+      subject={FARMER}
+      known={known}
+      earlierStages={survey.earlierStages}
+      hiddenSections={survey.hiddenSections}
+    />
+  );
 }

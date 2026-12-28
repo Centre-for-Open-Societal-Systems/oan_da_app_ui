@@ -13,6 +13,7 @@ import {
   loadPlans,
   overlookedPlan,
   planKey,
+  planLockedColumns,
   planPatch,
   planQuery,
   refusesPlan,
@@ -420,5 +421,82 @@ describe("oan-sowing-register", () => {
 
   it("reads oan-row-validation's required", () => {
     expect(fieldOf(incidents, "infestation_type").required).toBe(true);
+  });
+});
+
+// ── Cultivation from an approved plan: "Is plot registered?" and the plan's columns read-only (2026-12-28) ─────────────
+
+const registeredForm = cropForm([
+  {
+    id: "cultivation",
+    register: CULTIVATION,
+    columns: [
+      select("is_planning_record_created", { "oan-earlier-stages": ["planning"], ...yesNo }),
+      text("land_id", {
+        "oan-land-picker": true,
+        "oan-plan-pick": { fill: ["land_id", "commodity", "kebele", "season", "start_gc", "seed_variety"], when: "is_planning_record_created" },
+      }),
+      {
+        ...select("is_plot_not_registered", { "oan-fill": "registered", "widget-readonly": true }),
+        widget: "radio",
+        "widget-data-source": { type: "static", options: [{ label: "Yes", value: false }, { label: "No", value: true }] },
+      },
+      text("kebele", { "oan-fill": "land", "widget-readonly": true }),
+      select("season", { "oan-fill": "season", "oan-season-dates": { start: "start_gc", end: "end_gc", year: `${OWN}.crop_year` } }),
+      { ...text("start_gc", { "oan-fill": "earlier" }), widget: "date" },
+      { ...text("end_gc", { "oan-fill": "earlier" }), widget: "date" },
+      select("crop_category", { "oan-fill": "earlier" }),
+      select("commodity", { "oan-crop-filter": { category: "crop_category", fill: { scientific_name: "scientific_name" } } }),
+      select("seed_variety", { "oan-fill": "earlier" }),
+      text("scientific_name"),
+      text("local_name"),
+    ],
+  },
+]);
+const planned = registeredForm.sections[2];
+const plannedPicker = fieldOf(planned, "land_id");
+const [plannedRec] = earlierRecords([{ stage: "planning", row: PLAN }], plannedPicker.earlier!);
+
+describe("a plan picked: is the plot registered", () => {
+  it("is filled even when oan-plan-pick does not list it: Yes for a plan's plot", () => {
+    expect(plannedPicker.earlier?.fill).toContain("is_plot_not_registered");
+    expect(planPatch(plannedPicker, plannedRec)).toMatchObject({ land_id: PLAN.land_id, is_plot_not_registered: "false" });
+  });
+
+  it("takes what the plan says when it says it", () => {
+    const [own] = earlierRecords([{ stage: "planning", row: { ...PLAN, is_plot_not_registered: true } }], plannedPicker.earlier!);
+    expect(planPatch(plannedPicker, own).is_plot_not_registered).toBe("true");
+  });
+
+  it("is emptied with the rest when the plan is taken off", () => {
+    expect(planPatch(plannedPicker, null).is_plot_not_registered).toBe("");
+  });
+});
+
+describe("a plan picked: its columns are read-only", () => {
+  const row = {
+    is_planning_record_created: "true",
+    ...planPatch(plannedPicker, plannedRec),
+    end_gc: "2026-05-31",
+    crop_category: "CROPCAT_FOOD_LEGUME",
+    scientific_name: "Pisum sativum",
+  };
+
+  it("locks what the plan and the crop filled, the crop category, the season's dates and the registered flag", () => {
+    expect([...planLockedColumns(planned, row)].sort()).toEqual(["crop_category", "end_gc", "is_plot_not_registered", "kebele", "scientific_name", "season", "seed_variety", "start_gc"]);
+  });
+
+  it("leaves the land, the crop, empty columns and the user's own columns open", () => {
+    const locked = planLockedColumns(planned, row);
+    for (const open of ["land_id", "commodity", "local_name"]) expect(locked.has(open)).toBe(false);
+  });
+
+  it("leaves the crop category open while the plan has no crop", () => {
+    expect(planLockedColumns(planned, { ...row, commodity: "" }).has("crop_category")).toBe(false);
+  });
+
+  it("locks nothing while the answer is No, or before a plan is picked", () => {
+    expect(planLockedColumns(planned, { ...row, is_planning_record_created: "false" }).size).toBe(0);
+    expect(planLockedColumns(planned, { ...row, land_id: "" }).size).toBe(0);
   });
 });
