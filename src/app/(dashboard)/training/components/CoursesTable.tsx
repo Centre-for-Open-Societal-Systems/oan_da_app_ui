@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Category", "Provider", "Course ID"]);
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 const EXPORT_COLUMNS: CsvColumn<Course>[] = [
   { header: "Course ID", value: (c) => c.id },

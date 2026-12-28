@@ -11,7 +11,7 @@ import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptio
 import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Banner } from "@/components/ui/Banner";
-import { cn } from "@/lib/utils";
+import { cn, EMAIL_PATTERN } from "@/lib/utils";
 import { logFailedRequest } from "@/lib/devLog";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
@@ -53,7 +53,7 @@ type Result = { kind: "draft" } | { kind: "sent"; result: SubmitGrievanceResult 
 
 const DA_SUBMITTER_TYPE = "Development Agent";
 /** An email address as the form accepts it: something@domain.tld, no spaces. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = EMAIL_PATTERN;
 const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;

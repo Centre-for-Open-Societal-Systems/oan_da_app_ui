@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { FormField } from "@/components/ui/FormField";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
 import { AGENT_PROFILE } from "@/features/farmers";
-import { cn } from "@/lib/utils";
+import { cn, EMAIL_PATTERN } from "@/lib/utils";
 
 const [FIRST_NAME, ...REST] = AGENT_PROFILE.name.split(" ");
 
@@ -116,7 +116,7 @@ export function DemographicsSection({ editing, onEdit, onCancel, onSubmit }: Dem
 
     if (all.length === 0) return setError("Change at least one field before submitting.");
     if (!/^\+?251\s?9\d(\s?\d){7}$/.test(value("mobile"))) return setError("Use an Ethiopian mobile number, e.g. +251 91 234 5678.");
-    if (value("email") && !/^\S+@\S+\.\S+$/.test(value("email"))) return setError("Enter a valid email address.");
+    if (value("email") && !EMAIL_PATTERN.test(value("email"))) return setError("Enter a valid email address.");
 
     setError(null);
     onSubmit(all);

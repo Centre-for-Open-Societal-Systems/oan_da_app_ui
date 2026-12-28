@@ -23,7 +23,7 @@ const answerText = (value: string | string[] | undefined) => (Array.isArray(valu
 /** The questions the Supervisor wrote (older templates also stored consent / Farmer ID / Kebele rows: not listed). */
 export const writtenQuestions = (parameters: Parameter[] | undefined) => (parameters ?? []).filter((p) => p.type !== "consent" && p.type !== "auto");
 
-const distinct = (values: (string | null | undefined)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))].sort();
+const distinct = (values: (string | null | undefined)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b));
 
 // Farmer answers for one template (GET /surveys/{id}/responses): one row per response; View answers lists each question with its answer.
 // Pass `questions` when the template is already loaded; otherwise the tile reads them from the template itself.

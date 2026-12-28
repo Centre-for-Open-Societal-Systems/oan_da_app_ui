@@ -91,7 +91,7 @@ function FarmerProfile({ id }: { id: string }) {
             const items = res.items.map((v) => apiVisitToVisit({ ...v, outcome: v.purpose, completed_at: null })).reverse();
             // Last visit: the newest completed one.
             // A visit that was never scheduled (unplanned / ODK) still counts, by when it was completed.
-            const lastAt = res.items.filter((v) => v.physical_status === "Physical Visit Complete").map((v) => v.completed_at || v.scheduled_at).filter((t): t is string => !!t).sort().pop() ?? null;
+            const lastAt = res.items.filter((v) => v.physical_status === "Physical Visit Complete").map((v) => v.completed_at || v.scheduled_at).filter((t): t is string => !!t).reduce<string | null>((latest, t) => (latest === null || t > latest ? t : latest), null);
             setVisits({ ok: true, value: { items, total: res.total, lastAt } });
           },
           (err) => setVisits({ ok: false, error: describeFarmerError(err) }),
@@ -107,7 +107,7 @@ function FarmerProfile({ id }: { id: string }) {
 
   useEffect(() => {
     let current = true;
-    (async () => {
+    void (async () => {
       try {
         const internalId = await resolveFarmerInternalId(decodeURIComponent(id));
         const details = await fetchFarmerDetails(internalId);

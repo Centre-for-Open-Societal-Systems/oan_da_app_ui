@@ -143,8 +143,8 @@ export function KnowledgeHub() {
   const [categoriesVersion, setCategoriesVersion] = useState(0);
   useEffect(() => {
     let live = true;
-    listKbCategories().then((c) => live && setCategories(c));
-    disabledKbCategoryIds().then((ids) => live && setDisabledCategories(ids));
+    void listKbCategories().then((c) => live && setCategories(c));
+    void disabledKbCategoryIds().then((ids) => live && setDisabledCategories(ids));
     return () => {
       live = false;
     };

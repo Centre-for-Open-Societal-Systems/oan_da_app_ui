@@ -64,7 +64,7 @@ export function CommsDashboard() {
   useEffect(() => {
     if (!hasSession) return;
     let live = true;
-    Promise.allSettled([listKbArticles().then((p) => p.items), listKbVideos().then((p) => p.items), listBroadcasts().then((b) => b.items)]).then(
+    void Promise.allSettled([listKbArticles().then((p) => p.items), listKbVideos().then((p) => p.items), listBroadcasts().then((b) => b.items)]).then(
       ([articles, videos, broadcasts]) => live && setData({ articles: part(articles), videos: part(videos), broadcasts: part(broadcasts) }),
     );
     return () => {

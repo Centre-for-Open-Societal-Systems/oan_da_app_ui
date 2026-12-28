@@ -36,7 +36,7 @@ function statusOf(row: TeamLeaveRow, today: string): { kind: StatusKind; label: 
 }
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 interface Month {
   key: string;

@@ -239,7 +239,7 @@ export function SurveyCapture({ id }: { id: string }) {
 
   const onSubmit = () => {
     if (declined) {
-      submit("declined");
+      void submit("declined");
       return;
     }
     if (missing.length > 0) {
@@ -248,7 +248,7 @@ export function SurveyCapture({ id }: { id: string }) {
       setStep(shown.indexOf(missing[0]));
       return;
     }
-    submit("granted");
+    void submit("granted");
   };
 
   const progress = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;

@@ -7,7 +7,7 @@ import { ACCENTS, type Accent } from "../lifecycle/components/LeaveHistory";
 import { Icon } from "../lifecycle/components/shared";
 
 export const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 export const has = (set: Set<string>, value: string) => set.size === 0 || set.has(value);
 

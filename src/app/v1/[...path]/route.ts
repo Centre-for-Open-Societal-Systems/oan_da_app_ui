@@ -1,3 +1,4 @@
+import { stripEnd } from "@/lib/utils";
 import http from "node:http";
 import https from "node:https";
 import { Readable } from "node:stream";
@@ -36,7 +37,7 @@ const IAM_COOKIES = ["X-Access-Token", "X-ID-Token", "X-Session-Id", "X-CSRF-Tok
 const apiBase = () => process.env.API_BASE_URL ?? "http://127.0.0.1:8200/api";
 
 /** This app's `/v1/...` on a backend base URL: the base, then the path as is. */
-const upstream = (base: string, pathname: string, search = "") => new URL(`${base.replace(/\/+$/, "")}${pathname}${search}`);
+const upstream = (base: string, pathname: string, search = "") => new URL(`${stripEnd(base, "/")}${pathname}${search}`);
 
 function targetFor(request: NextRequest): URL {
   const { pathname, search } = request.nextUrl;

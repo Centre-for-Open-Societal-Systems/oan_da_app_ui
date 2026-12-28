@@ -93,7 +93,7 @@ const agentName = (id: string) => {
   return dropIfEmpty(agentCache, id);
 };
 
-const unique = (ids: (string | null | undefined)[]) => [...new Set(ids.filter((v): v is string => !!v))].sort();
+const unique = (ids: (string | null | undefined)[]) => [...new Set(ids.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
 
 /** Farmer-ID / name per farmer_id and DA name per collector_da_id, for the ids given; filled in as they load. */
 export function useResponseLabels(farmerIds: (string | null | undefined)[], collectorIds: (string | null | undefined)[]) {

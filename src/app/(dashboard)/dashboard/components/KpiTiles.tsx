@@ -44,7 +44,7 @@ export function KpiTiles({ range }: KpiTilesProps) {
     const dates = rangeFor(range);
     if (!dates) return;
     let current = true;
-    fetchKpis(keyList.split(",") as KpiKey[], dates).then((values) => current && setAnswer({ key: `${keyList}|${range}`, values }));
+    void fetchKpis(keyList.split(",") as KpiKey[], dates).then((values) => current && setAnswer({ key: `${keyList}|${range}`, values }));
     return () => {
       current = false;
     };

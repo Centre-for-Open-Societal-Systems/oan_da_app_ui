@@ -179,7 +179,7 @@ export function CropSownSection({ farmer }: { farmer: Farmer }) {
   // "Crop Sown" tab: only the two lists (?source=submission and ?source=register).
   useEffect(() => {
     let live = true;
-    (async () => {
+    void (async () => {
       try {
         const rows = await listAllFarmerCrops(code);
         if (live) setListed({ code, crops: rows });

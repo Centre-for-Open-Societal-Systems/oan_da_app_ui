@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { useCallback, useEffect, useState } from "react";
 import type { Farmer } from "../types";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -43,8 +44,7 @@ import {
 
 type Owner = { user: string; daId?: string };
 
-// randomUUID needs a secure context (https or localhost); a plain-http deployment falls back to time + random.
-const newOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+const newOpId = newOperationId;
 
 // Farmer search / selection (up to MAX_BATCH_FARMERS farmers), visit type and outcome state for the plan-visit form.
 export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined, kebele: string | null = null, area: PlanArea = EMPTY_PLAN_AREA) {

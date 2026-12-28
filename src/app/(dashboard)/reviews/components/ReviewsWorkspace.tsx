@@ -227,7 +227,7 @@ const EMPTY_FILTERS: ReviewFilters = {
 };
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({
     value,
     label: value,
     count: values.filter((item) => item === value).length,

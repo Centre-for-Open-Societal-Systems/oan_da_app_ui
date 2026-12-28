@@ -37,12 +37,12 @@ export function countKebeleFarmers(kebeleCode: string): Promise<number | null> {
  * the read failed; callers show their own fallback for both.
  */
 export function useKebeleFarmerCounts(kebeleCodes: readonly string[]): Record<string, number | null> {
-  const key = [...new Set(kebeleCodes.map((c) => c.trim()).filter(Boolean))].sort().join("|");
+  const key = [...new Set(kebeleCodes.map((c) => c.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).join("|");
   const [found, setFound] = useState<Record<string, number | null>>({});
   useEffect(() => {
     if (!key) return;
     let current = true;
-    mapWithLimit(key.split("|"), COUNT_CONCURRENCY, async (code) => [code, await countKebeleFarmers(code)] as const).then(
+    void mapWithLimit(key.split("|"), COUNT_CONCURRENCY, async (code) => [code, await countKebeleFarmers(code)] as const).then(
       (pairs) => current && setFound((prev) => ({ ...prev, ...Object.fromEntries(pairs) })),
     );
     return () => {

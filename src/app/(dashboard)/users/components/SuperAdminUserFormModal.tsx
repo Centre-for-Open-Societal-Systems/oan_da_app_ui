@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
+import { cn, EMAIL_PATTERN } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
@@ -146,7 +146,7 @@ export function SuperAdminUserFormModal({ mode, initial, suggestedCode, onClose,
     if (!dob) next.dob = REQUIRED;
     if (!gender) next.gender = REQUIRED;
     if (!email.trim()) next.email = REQUIRED;
-    else if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email id";
+    else if (!EMAIL_PATTERN.test(email.trim())) next.email = "Enter a valid email id";
     if (!mobile.trim()) next.mobile = REQUIRED;
     else if (!/^\+?[0-9\s]{9,15}$/.test(mobile.trim())) next.mobile = "Enter a valid mobile number";
     if (!department) next.department = REQUIRED;
@@ -226,7 +226,7 @@ export function SuperAdminUserFormModal({ mode, initial, suggestedCode, onClose,
         <FormField label="Gender" htmlFor="su-gender" required {...err("gender")} className={FIELD}>
           <Dropdown id="su-gender" value={gender} placeholder="Select gender" options={[...GENDERS]} onChange={(v) => { setGender(v); clear("gender"); }} />
         </FormField>
-        <FormField label="Email Id" htmlFor="su-email" required {...err("email", "A valid email address.", email.trim().length > 0 && !/^\S+@\S+\.\S+$/.test(email.trim()))} className={FIELD}>
+        <FormField label="Email Id" htmlFor="su-email" required {...err("email", "A valid email address.", email.trim().length > 0 && !EMAIL_PATTERN.test(email.trim()))} className={FIELD}>
           <Input id="su-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); clear("email"); }} placeholder="Enter email id" />
         </FormField>
         <FormField label="Mobile Number" htmlFor="su-mobile" required {...err("mobile", "9 to 15 digits; may start with +.", mobile.trim().length > 0 && !/^\+?[0-9\s]{9,15}$/.test(mobile.trim()))} className={FIELD}>

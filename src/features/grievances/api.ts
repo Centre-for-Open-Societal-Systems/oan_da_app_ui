@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
 import type { Grievance, GrievanceCase, ThreadMessage } from "./types";
@@ -446,8 +447,8 @@ export async function retryGrievanceSync(eventName?: string): Promise<{ retried:
 
 // --- helpers / mappers ------------------------------------------------------
 
-/** Id for one submit (client_op_id). randomUUID needs https or localhost; plain http falls back to time + random. */
-export const newClientOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+/** Id for one submit (client_op_id). */
+export const newClientOpId = newOperationId;
 
 /** "Sep 20, 2026, 1:00 PM" in the viewer's time zone (the service sends UTC); "—" when missing. */
 export function formatGrievanceTime(iso: string | null | undefined): string {

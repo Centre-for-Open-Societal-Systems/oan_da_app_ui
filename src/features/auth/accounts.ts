@@ -10,12 +10,15 @@ export interface DemoAccount {
   name: string;
 }
 
-export const DEMO_ACCOUNTS: DemoAccount[] = [
-  { email: "developmentagent@gmail.com", password: "development@123", role: "DA", name: "Tadesse Alemu" },
-  { email: "supervisor@gmail.com", password: "supervisor@g123", role: "Supervisor", name: "Almaz Tesfaye" },
-  { email: "executive@gmail.com", password: "executive@123", role: "Executive", name: "Dawit Haile" },
-  { email: "admin@gmail.com", password: "admin@123", role: "Admin", name: "Selam Bekele" },
-  { email: "communications@gmail.com", password: "communications@123", role: "CommsOfficer", name: "Hana Girma" },
+/** A demo address. Only an account that signs in locally (MOCK_LOGIN_ROLES) has a password; the rest sign in at the backend. */
+export type DemoAddress = Omit<DemoAccount, "password"> & { password?: string };
+
+export const DEMO_ACCOUNTS: DemoAddress[] = [
+  { email: "developmentagent@gmail.com", role: "DA", name: "Tadesse Alemu" },
+  { email: "supervisor@gmail.com", role: "Supervisor", name: "Almaz Tesfaye" },
+  { email: "executive@gmail.com", role: "Executive", name: "Dawit Haile" },
+  { email: "admin@gmail.com", role: "Admin", name: "Selam Bekele" },
+  { email: "communications@gmail.com", role: "CommsOfficer", name: "Hana Girma" },
   { email: "superadmin@gmail.com", password: "superadmin@123", role: "SuperAdmin", name: "Tadesse Alemu" },
 ];
 
