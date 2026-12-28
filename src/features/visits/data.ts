@@ -145,7 +145,7 @@ export const VISIT_TIMELINE: VisitTimelineEntry[] = [
 
 export const RESCHEDULE_REASONS = [
   "Farmer unavailable",
-  "Weather / road access",
+  "Weather or road access",
   "Agent schedule conflict",
   "Inputs not yet delivered",
   "Other",
