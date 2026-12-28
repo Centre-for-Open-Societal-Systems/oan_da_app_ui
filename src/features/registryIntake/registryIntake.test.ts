@@ -5,7 +5,7 @@ import { loadIntakeCatalogs, readCatalogRows, type IntakeCatalogs } from "./cata
 import { catalogAttributes, readIntakeForm, sectionAttributes } from "./form";
 import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, fillKnownValues, isFieldRequired, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
 import { listIntakeForms } from "./api";
-import { submitIntake, type IntakeProgress } from "./submit";
+import { describeIntakeSubmitError, IntakeSubmitError, submitIntake, type IntakeProgress } from "./submit";
 import { loadIntakeForm } from "./useIntakeForm";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
@@ -516,6 +516,30 @@ describe("submitIntake and loadIntakeCatalogs", () => {
 
     expect(bodyOf(1).section_payload[0].link_internal_record_id).toBe("row-1");
     expect(done.subjectRecordId).toBe("row-1");
+  });
+
+  it("names the step a refused save stopped at, with the registry's words, and keeps the steps saved before it", async () => {
+    const refusal = "The Livestock Registry did not accept this step: Ear tag ET1 is already registered. Please correct it and submit again.";
+    fetchMock
+      .mockResolvedValueOnce(json(saved))
+      .mockResolvedValueOnce(json({ status: "error", message: refusal, code: "BAD_GATEWAY", details: { registry_message: "Ear tag ET1 is already registered." } }, 502));
+    const step = form.sections.find((s) => s.id === ANIMALS)!.title;
+
+    const failed = await submitIntake("livestock", "form-1", form, deriveValues(form, filled(), CATALOGS), null, () => {}).catch((e: unknown) => e);
+
+    expect(failed).toBeInstanceOf(IntakeSubmitError);
+    expect(failed).toMatchObject({ step, saved: 1, message: refusal });
+    expect(describeIntakeSubmitError(failed)).toBe(`"${step}" was not saved. ${refusal} The step saved before it is kept and will not be sent again.`);
+  });
+
+  it("says every step was saved when only sending the survey for approval failed", async () => {
+    const unreachable = "The Livestock Registry could not be reached, so we could not send the survey for approval. Please try again in a few minutes.";
+    fetchMock.mockImplementation(async (input) => (String(input).endsWith("/finalize") ? json({ status: "error", message: unreachable, code: "SERVICE_UNAVAILABLE" }, 503) : json(saved)));
+
+    const failed = await submitIntake("livestock", "form-1", form, deriveValues(form, filled(), CATALOGS), null, () => {}).catch((e: unknown) => e);
+
+    expect(failed).toMatchObject({ step: null, saved: 3 });
+    expect(describeIntakeSubmitError(failed)).toBe(`Every step was saved, but the survey was not sent for approval. ${unreachable} Your saved steps are kept: submit again to retry.`);
   });
 
   it("saves every part of the form's own register row with the whole row, onto the row the registry named", async () => {

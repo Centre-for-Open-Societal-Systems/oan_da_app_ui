@@ -25,6 +25,7 @@ import {
   yesValue,
   planQuestion,
   deriveValues,
+  describeIntakeSubmitError,
   describeRegistryIntakeError,
   emptyValues,
   fieldId,
@@ -781,7 +782,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
       setProgress(done);
       setReference(done.reference ?? null);
     } catch (err) {
-      setNotice({ tone: "error", title: `${title} not submitted`, body: `${describeRegistryIntakeError(err)} Submit again to retry: sections already saved are not sent twice.` });
+      setNotice({ tone: "error", title: `${title} not submitted`, body: describeIntakeSubmitError(err) });
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setConfirming(false);
