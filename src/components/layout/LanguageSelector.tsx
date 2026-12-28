@@ -1,18 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DEFAULT_LANGUAGE, LANGUAGES, readLanguage, saveLanguage, subscribeLanguage } from "@/lib/language";
 import { cn } from "@/lib/utils";
-
-// Portal languages: English, Amharic and Afaan Oromo (same look as the Grievance Management portal header).
-const LANGUAGES = [
-  { code: "en", label: "English", flag: "🇺🇸" },
-  { code: "am", label: "Amharic", flag: "🇪🇹" },
-  { code: "om", label: "Afaan Oromo", flag: "🇦🇴" },
-];
 
 export function LanguageSelector({ className }: { className?: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [selected, setSelected] = useState("en");
+  // The chosen language lives in a cookie; the server render and the first client render show the default.
+  const selected = useSyncExternalStore(subscribeLanguage, readLanguage, () => DEFAULT_LANGUAGE);
   const ref = useRef<HTMLDivElement>(null);
   const current = LANGUAGES.find((l) => l.code === selected) ?? LANGUAGES[0];
 
@@ -38,7 +33,7 @@ export function LanguageSelector({ className }: { className?: string }) {
           <span className="inline-block origin-bottom-right text-[18px] sm:text-[20px] leading-none transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110">
             {current.flag}
           </span>
-          <span className="hidden truncate text-[13px] md:text-[14px] font-medium sm:inline">
+          <span translate="no" className="hidden truncate text-[13px] md:text-[14px] font-medium sm:inline">
             {current.label}
           </span>
         </span>
@@ -72,8 +67,11 @@ export function LanguageSelector({ className }: { className?: string }) {
               role="option"
               aria-selected={selected === lang.code}
               onClick={() => {
-                setSelected(lang.code);
                 setIsOpen(false);
+                if (lang.code === selected) return;
+                saveLanguage(lang.code);
+                // Every text on screen changes language: load the page again in the new one.
+                window.location.reload();
               }}
               className={cn(
                 "flex w-full items-center px-4 py-3 sm:px-6 sm:py-4 text-left transition-colors",
@@ -81,7 +79,7 @@ export function LanguageSelector({ className }: { className?: string }) {
               )}
             >
               <span className="mr-3 sm:mr-4 text-[20px] sm:text-[22px] leading-none">{lang.flag}</span>
-              <span className={cn("flex-1 text-[14px] sm:text-[16px] tracking-wide", selected === lang.code ? "font-semibold text-emerald-700" : "font-medium text-slate-700")}>
+              <span translate="no" className={cn("flex-1 text-[14px] sm:text-[16px] tracking-wide", selected === lang.code ? "font-semibold text-emerald-700" : "font-medium text-slate-700")}>
                 {lang.label}
               </span>
               {selected === lang.code && (
