@@ -20,6 +20,8 @@ interface DatePickerProps {
   clearable?: boolean;
   required?: boolean;
   disabled?: boolean;
+  /** How the picked date is shown, by tokens DD, MM and YYYY ("DD/MM/YYYY" → 27/12/2026). `value` stays YYYY-MM-DD. */
+  displayFormat?: string;
 }
 
 const MONTH_NAMES = [
@@ -51,9 +53,13 @@ function toIso(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function formatDisplayDate(iso: string): string {
+export function formatDisplayDate(iso: string, displayFormat?: string): string {
   const parsed = parseIso(iso);
   if (!parsed) return iso || "";
+  if (displayFormat) {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return displayFormat.replace(/YYYY|DD|MM/g, (token) => (token === "YYYY" ? String(parsed.year) : token === "DD" ? pad(parsed.day) : pad(parsed.month + 1)));
+  }
   const d = new Date(parsed.year, parsed.month, parsed.day);
   if (isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -72,6 +78,7 @@ export function DatePicker({
   clearable = true,
   required,
   disabled,
+  displayFormat,
 }: DatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [popStyle, setPopStyle] = useState<CSSProperties>({});
@@ -84,9 +91,9 @@ export function DatePicker({
   const todayIso = toIso(now.getFullYear(), now.getMonth(), now.getDate());
   const effectiveIso = value || fallbackDate || "";
   const displayDateText = value
-    ? formatDisplayDate(value)
+    ? formatDisplayDate(value, displayFormat)
     : fallbackDate
-      ? formatDisplayDate(fallbackDate)
+      ? formatDisplayDate(fallbackDate, displayFormat)
       : placeholder || "Select date";
 
   const parsedValue = parseIso(effectiveIso || todayIso);

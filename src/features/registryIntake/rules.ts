@@ -1,5 +1,6 @@
 import { attributeText, catalogValue, type CatalogValue, type IntakeCatalogs } from "./catalogs";
 import { listKey, type IntakeCondition, type IntakeField, type IntakeForm, type IntakeSection } from "./form";
+import { lacksIncidents, sowingLands, staleSowingLand } from "./sowing";
 
 // What the form's own rules say about a row: which fields show, which are required, what a dropdown offers, and the
 // values the form works out itself (an age, an animal's species, a next due date). Everything is read from the widget
@@ -99,6 +100,8 @@ const ruleHolds = (field: IntakeField, action: string, row: IntakeRow) =>
 /** A field shows unless a hide rule holds or one of its show rules does not. */
 export function isFieldVisible(field: IntakeField, row: IntakeRow): boolean {
   if (field.hidden) return false;
+  // oan-hide-when-empty: a filled column with nothing in it (the land picked has no other Kebele).
+  if (field.hideWhenEmpty && isBlank(row[field.name])) return false;
   if (ruleHolds(field, "hide", row).some(Boolean)) return false;
   return ruleHolds(field, "show", row).every(Boolean);
 }
@@ -143,11 +146,13 @@ export function fieldChoices(section: IntakeSection, field: IntakeField, row: In
   // the key of each value's attributes (get_master_data) it is compared with.
   //  - `field` holds a value: only the values whose `attribute` is that value.
   //  - `field` is empty: only the values that carry no such attribute, when fallback is "unattributed"; none otherwise.
+  //  - `alternatives` are other attribute names tried in turn; `lenient` filters nothing when no value carries any of them.
   const by = field.filterBy;
-  if (by) {
-    const attributeOf = (v: CatalogValue) => v.attributes[by.attribute] ?? v.parent;
+  const names = by ? [by.attribute, ...(by.alternatives ?? [])] : [];
+  const attributeOf = (v: CatalogValue) => names.map((n) => v.attributes[n]).find((a) => !isBlank(a)) ?? v.parent;
+  if (by && !(by.lenient && !values.some((v) => !isBlank(attributeOf(v))))) {
     if (isBlank(row[by.field])) {
-      values = by.fallback === "unattributed" ? values.filter((v) => isBlank(attributeOf(v))) : [];
+      if (by.fallback !== "all") values = by.fallback === "unattributed" ? values.filter((v) => isBlank(attributeOf(v))) : [];
     } else {
       const picked = pickedValue(section, by.field, row, catalogs);
       const keys = (picked ? [picked.id, picked.code, picked.name] : [String(row[by.field])]).map(sameAs);
@@ -373,6 +378,12 @@ function checkField(field: IntakeField, row: IntakeRow): string | undefined {
     const n = Number(value);
     if (!Number.isFinite(n)) return `${field.label} must be a number.`;
     if (field.integer && !Number.isInteger(n)) return `${field.label} must be a whole number.`;
+    // oan-max-column: no more than the row's other column holds, once that holds a number (planned area ≤ land area).
+    const max = field.maxColumn ? Number((row[field.maxColumn.column] ?? "").trim()) : Number.NaN;
+    if (field.maxColumn && (row[field.maxColumn.column] ?? "").trim() && Number.isFinite(max) && n > max) {
+      const said = field.maxColumn.message?.replaceAll("{value}", String(n)).replaceAll("{max}", String(max));
+      return said ?? `${field.label} cannot be more than ${max}.`;
+    }
   }
   if (field.kind === "date") {
     if (field.pastOnly && value > todayIso()) return `${field.label} cannot be in the future.`;
@@ -425,17 +436,56 @@ export function changeField(section: IntakeSection, row: IntakeRow, name: string
       }
     }
   }
-  for (const field of section.fields) {
-    const held = next[field.name];
-    if (field.filterBy?.field !== name || field.name === name || isBlank(held) || !listOf(field, next, catalogs)) continue;
-    const offered = fieldChoices(section, field, { ...next, [field.name]: "" }, catalogs).map((c) => c.value);
-    if (field.kind === "multi") {
-      const kept = multiValues(held).filter((v) => offered.includes(v));
-      if (kept.length !== multiValues(held).length) patch[field.name] = multiValue(kept);
-    } else if (!offered.includes(held)) {
-      patch[field.name] = "";
+  // A dropdown filtered by a field that changed, and in turn one filtered by a dropdown that was emptied (a variety of the
+  // crop emptied because its category changed).
+  const filters = [name];
+  for (let i = 0; i < filters.length; i++) {
+    for (const field of section.fields) {
+      const held = next[field.name];
+      if (field.filterBy?.field !== filters[i] || field.name === name || isBlank(held) || !listOf(field, next, catalogs)) continue;
+      const offered = fieldChoices(section, field, { ...next, [field.name]: "" }, catalogs).map((c) => c.value);
+      if (field.kind === "multi") {
+        const kept = multiValues(held).filter((v) => offered.includes(v));
+        if (kept.length !== multiValues(held).length) patch[field.name] = next[field.name] = multiValue(kept);
+      } else if (!offered.includes(held)) {
+        patch[field.name] = next[field.name] = "";
+        if (!filters.includes(field.name)) filters.push(field.name);
+      }
     }
   }
+  // A changed answer to "Is there an approved plan?" (the question of a land picker's earlier records) empties what the
+  // record or the land filled in its part of the row: the row starts again from an earlier record, or from a land of the
+  // Farmer Registry. The season and its dates, which the form fills from its own season, stay.
+  if ((row[name] ?? "") !== value) {
+    const kept = new Set(section.fields.flatMap((f) => (f.fill === "season" ? [f.name, ...(f.seasonDates ? [f.seasonDates.start, f.seasonDates.end] : [])] : [])));
+    for (const picker of section.fields) {
+      if (!picker.earlier || picker.earlier.question !== name) continue;
+      const filled = [...picker.earlier.fill, ...section.fields.filter((f) => f.part === picker.name && (f.fill === "land" || f.fill === "registered")).map((f) => f.name)];
+      for (const column of filled) if (column !== name && !kept.has(column) && !isBlank(next[column])) patch[column] = next[column] = "";
+    }
+  }
+  const changedField = section.fields.find((f) => f.name === name);
+  if (changedField?.attributeFill && (row[name] ?? "") !== value) Object.assign(patch, attributeFillPatch(changedField, next, catalogs));
+  return patch;
+}
+
+/**
+ * What picking a value of a dropdown with oan-crop-filter fill writes into the row: each `always` column takes the
+ * value's attribute (emptied when it has none, or when nothing is picked); each `ifDefined` column only when the value
+ * carries the attribute. A list not read yet writes nothing.
+ */
+export function attributeFillPatch(field: IntakeField, row: IntakeRow, catalogs: IntakeCatalogs): IntakeRow {
+  const fill = field.attributeFill;
+  const values = listOf(field, row, catalogs);
+  if (!fill || !values) return {};
+  const picked = catalogValue(values, row[field.name]);
+  const read = (attribute: string) => {
+    const raw = picked?.attributes[attribute];
+    return isBlank(raw) || typeof raw === "object" ? "" : String(raw);
+  };
+  const patch: IntakeRow = {};
+  for (const [column, attribute] of Object.entries(fill.always)) patch[column] = read(attribute);
+  for (const [column, attribute] of Object.entries(fill.ifDefined)) if (read(attribute)) patch[column] = read(attribute);
   return patch;
 }
 
@@ -459,7 +509,24 @@ export function validateIntake(form: IntakeForm, values: IntakeValues, only?: st
         if (wrong) errors[fieldId(section.id, index, field.name)] = wrong;
       }
     });
+    if (section.sowingRegister) Object.assign(errors, sowingErrors(form, values, section, rows));
   }
+  return errors;
+}
+
+/**
+ * A table about the Sowing rows' lands (oan-sowing-register): a row whose land the Sowing rows no longer have with its
+ * crop and cluster, and a land whose Sowing row says Pest / Disease Occurrence Yes that no row names.
+ */
+function sowingErrors(form: IntakeForm, values: IntakeValues, section: IntakeSection, rows: IntakeRow[]): IntakeErrors {
+  const errors: IntakeErrors = {};
+  const lands = sowingLands(form, values, section);
+  const column = section.fields.find((f) => f.sowing === "land")?.name;
+  rows.forEach((row, index) => {
+    if (column && staleSowingLand(lands, section, row)) errors[fieldId(section.id, index, column)] = "The Sowing details no longer have this land with this crop and cluster; choose the land again.";
+  });
+  const missing = lacksIncidents(lands, section, rows);
+  if (missing.length) errors[section.id] = `Pest / Disease Occurrence is Yes in the Sowing details; add at least one infestation incident for Land ID: ${missing.join(", ")}`;
   return errors;
 }
 
@@ -579,7 +646,8 @@ export function buildSectionRecords(form: IntakeForm, section: IntakeSection, ro
     for (const field of section.fields) {
       const value = row[field.name];
       if (!field.stored || field.kind === "age" || isBlank(value) || !isFieldVisible(field, row)) continue;
-      if (field.readOnly && !copies.has(field.name)) continue;
+      // A read-only field is saved when the form fills it: a picker's copy, or an oan-fill column (the plot picked).
+      if (field.readOnly && !copies.has(field.name) && !field.fill) continue;
       if (field.geo) {
         record[field.geo.value] = value;
         if (field.geo.hierarchy) record[field.geo.hierarchy] = geoHierarchy(row);
