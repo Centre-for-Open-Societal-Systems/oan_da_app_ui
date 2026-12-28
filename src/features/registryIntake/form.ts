@@ -2,7 +2,7 @@
 // widgets. A list section is one dialog-table whose columns are its fields. readIntakeForm turns that payload into the
 // sections and fields the screen draws; nothing about a particular registry is written here.
 
-export type IntakeFieldKind = "text" | "number" | "date" | "select" | "multi" | "radio" | "animal" | "age" | "geo";
+export type IntakeFieldKind = "text" | "number" | "date" | "select" | "multi" | "radio" | "animal" | "age" | "geo" | "point";
 
 export interface IntakeCondition {
   field: string;
@@ -48,8 +48,17 @@ export interface IntakeField {
   options?: IntakeOption[];
   /** Values of the list the form never offers. */
   hideValues: string[];
-  /** Only the values whose `attribute` is what the row's `field` holds (breeds of the species picked). */
-  filterBy?: { field: string; attribute: string; fallback?: string };
+  /**
+   * Only the values whose `attribute` is what the row's `field` holds (breeds of the species picked). `alternatives` are
+   * other attribute names tried in turn. `lenient` (oan-crop-filter, oan-variety-of): every value while `field` is
+   * empty (fallback "all"), and no filtering at all when no value of the list carries any of the attributes.
+   */
+  filterBy?: { field: string; attribute: string; fallback?: string; alternatives?: string[]; lenient?: boolean };
+  /**
+   * oan-crop-filter fill: picking a value writes its attributes into other columns of the row, by column → attribute.
+   * `ifDefined` only when the value carries the attribute (the user's choice stays otherwise).
+   */
+  attributeFill?: { always: Record<string, string>; ifDefined: Record<string, string> };
   /** The values allowed for what `attribute` of the row's `field` value is, in list `list` (sexes by species). */
   optionsBy?: { field?: string; list?: string; attribute?: string; values: Record<string, string[]>; fallback: string[] };
   /** Writes attributes of the picked value into another column of the row, for rules to read. */
@@ -68,6 +77,78 @@ export interface IntakeField {
   notBefore?: { field: string; message?: string };
   /** A place picker: the fields it writes. */
   geo?: { value: string; hierarchy?: string };
+  /** oan-land-picker: the field names one of the subject's plots (picked from their holdings, or typed when not registered). */
+  landPicker?: boolean;
+  /** oan-fill: where the form fills this field from ("land": the plot picked; "registered": whether it was picked). */
+  fill?: string;
+  /** widget-data-format.dateFormat ("DD/MM/YYYY"): how a date is shown. The value itself stays YYYY-MM-DD. */
+  dateFormat?: string;
+  /**
+   * oan-season-dates on a season dropdown: the row's `start` and `end` date fields take the picked season's dates, in
+   * the year that the form's `year` field holds (a field of a one-row section, crop_year).
+   */
+  seasonDates?: { start: string; end: string; year: string };
+  /**
+   * oan-max-column: the number may not be more than what `column` of the row holds (planned area ≤ land area). The
+   * message has {value} and {max} put in.
+   */
+  maxColumn?: { column: string; message?: string };
+  /** A map point (oan-geo-point with oan-row-paths): writes the device's location into these columns of the row. */
+  point?: { latitude: string; longitude: string };
+  /**
+   * oan-earlier-stages: a Yes / No question ("Is there an approved plan?") whose Yes means the row starts from the
+   * farmer's record of these earlier stages of the survey (planning).
+   */
+  earlierStages?: string[];
+  /**
+   * On a land picker: the farmer's earlier records its row can start from (see EarlierPick). Set by readIntakeForm for
+   * a picker whose part of the row has an oan-earlier-stages question, or that is an oan-cluster-plan picker.
+   */
+  earlier?: EarlierPick;
+  /**
+   * The land picker whose part of the row this column is in (land_id, or cluster_land_id for the cluster columns of a
+   * Sowing row): picking a land fills only the columns of its own part.
+   */
+  part?: string;
+  /** oan-hide-when-empty: shown only while it holds a value (a filled column the land picked has nothing for). */
+  hideWhenEmpty?: boolean;
+  /**
+   * oan-sowing, on a column of a table with oan-sowing-register: what of the Sowing row picked this column takes
+   * ("land", "cluster_status", "cluster_name", "commodity"). The "land" column is the picker of the Sowing rows.
+   */
+  sowing?: string;
+}
+
+/**
+ * A land picker's earlier records: the rows of the farmer's records of earlier stages of the survey (planning,
+ * cultivation, sowing), for the crop year and season of the form.
+ *
+ * - With a `question` (oan-earlier-stages: "Is there an approved plan?", "Is the land recorded earlier?"), a Yes makes
+ *   the picker offer those records, and picking one copies its `fill` columns into the row.
+ * - An oan-cluster-plan picker has no question: it offers the farmer's lands, and the approved cluster plan of the land
+ *   picked (planning stage, cluster register) fills its `earlierColumns`.
+ *
+ * `prefix` is "cluster_" for the cluster part of a row (cluster_land_id, cluster_region…): a record's cluster columns
+ * are read without it. `clustered` records are read from the stages' cluster registers.
+ */
+export interface EarlierPick {
+  prefix: string;
+  question?: string;
+  stages: string[];
+  /** The crop column (commodity) a record is told apart by, in a part without a prefix. */
+  crop?: string;
+  /** The columns a picked record writes: the picker, the land's, whether it is registered, the crop, the earlier ones. */
+  fill: string[];
+  land: string[];
+  earlierColumns: string[];
+  registered?: string;
+  clusterPlan: boolean;
+  clustered: boolean;
+  /** The fields of the form's one-row sections the records are read for (oan-plan-pick names them, else these). */
+  farmer: string;
+  fan?: string;
+  year: string;
+  season: string;
 }
 
 /** The query of one GET /get_master_data read (data_type, field_name, parent, page_size). */
@@ -89,6 +170,8 @@ export interface IntakeSection {
   /** "Add livestock details": the list section's own words for a new row. */
   addTitle?: string;
   fields: IntakeField[];
+  /** oan-sowing-register: the register of the form's Sowing table whose rows this table's land is picked from. */
+  sowingRegister?: string;
 }
 
 export interface IntakeForm {
@@ -130,15 +213,17 @@ function panelWidgets(panels: unknown, found: Json[] = []): Json[] {
 
 function readCondition(raw: unknown): IntakeCondition | null {
   if (!isObject(raw)) return null;
-  const field = text(raw.field);
+  // A rule may name its field by data path ("<register_id>.farmer_id"); the row holds it by its name.
+  const field = lastPart(raw.field);
   const operator = text(raw.operator);
   if (!field || !operator) return null;
   const when = readCondition(raw.when);
   return { field, operator, value: raw.value, ...(when ? { when } : {}) };
 }
 
+/** The rules of widget-data-options: a list of them under `actions`, or one rule written in it directly. */
 function readRules(options: Json): IntakeRule[] {
-  return objects(options.actions).flatMap((a) => {
+  return [...objects(options.actions), ...(options.action ? [options] : [])].flatMap((a) => {
     const condition = readCondition(a.condition);
     return condition && (a.action === "show" || a.action === "hide" || a.action === "require") ? [{ action: a.action, condition }] : [];
   });
@@ -154,7 +239,9 @@ function readField(widget: Json): IntakeField | null {
   const params = isObject(source.params) ? source.params : {};
   const options = isObject(widget["widget-data-options"]) ? widget["widget-data-options"] : {};
   const format = isObject(widget["widget-data-format"]) ? widget["widget-data-format"] : {};
-  const validation = isObject(widget["widget-data-validation"]) ? widget["widget-data-validation"] : {};
+  // oan-row-validation: checks of the row's entry, the same as widget-data-validation.
+  const rowValidation = isObject(widget["oan-row-validation"]) ? widget["oan-row-validation"] : {};
+  const validation = { ...(isObject(widget["widget-data-validation"]) ? widget["widget-data-validation"] : {}), ...rowValidation };
   const filterBy = isObject(widget["widget-filter-by"]) ? widget["widget-filter-by"] : null;
   const optionsBy = isObject(widget["widget-options-by"]) ? widget["widget-options-by"] : null;
   const copy = isObject(widget["widget-copy-attributes"]) ? widget["widget-copy-attributes"] : null;
@@ -167,7 +254,8 @@ function readField(widget: Json): IntakeField | null {
     label: text(widget["widget-label"]) ?? name,
     kind,
     stored: path !== undefined && path !== null && path !== "",
-    required: widget["widget-required"] === true,
+    // oan-required: required whatever widget-required says.
+    required: widget["widget-required"] === true || widget["oan-required"] === true || rowValidation.required === true,
     readOnly: widget["widget-readonly"] === true,
     hidden: widget["column-visible-in-table"] === false,
     integer: format.numericType === "integer",
@@ -194,6 +282,19 @@ function readField(widget: Json): IntakeField | null {
     const values = isObject(optionsBy.values) ? Object.fromEntries(Object.entries(optionsBy.values).map(([k, v]) => [k, strings(v)])) : {};
     field.optionsBy = { field: text(optionsBy.field), list: text(optionsBy.list), attribute: text(optionsBy.attribute), values, fallback: strings(optionsBy.default) };
   }
+  const cropFilter = isObject(widget["oan-crop-filter"]) ? widget["oan-crop-filter"] : null;
+  const category = text(cropFilter?.category);
+  if (category) field.filterBy = { field: category, attribute: category, alternatives: ["category", `${category}_id`], fallback: "all", lenient: true };
+  const earlier = strings(widget["oan-earlier-stages"]).filter(Boolean);
+  if (earlier.length) field.earlierStages = earlier;
+  const maxColumn = text(widget["oan-max-column"]);
+  if (maxColumn) field.maxColumn = { column: maxColumn, message: text(widget["oan-max-message"]) };
+  if (cropFilter && (isObject(cropFilter.fill) || isObject(cropFilter.fill_if_defined))) {
+    const pairs = (raw: unknown) => (isObject(raw) ? Object.fromEntries(Object.entries(raw).flatMap(([column, attribute]) => (text(attribute) ? [[column, String(attribute)]] : []))) : {});
+    field.attributeFill = { always: pairs(cropFilter.fill), ifDefined: pairs(cropFilter.fill_if_defined) };
+  }
+  const varietyOf = text(widget["oan-variety-of"]);
+  if (varietyOf) field.filterBy = { field: varietyOf, attribute: varietyOf, alternatives: [`${varietyOf}_id`, "crop", "crop_commodity"], lenient: true };
   if (copy && text(copy.column)) field.copyAttributes = { column: String(copy.column), attributes: strings(copy.attributes) };
   if (autofill && text(autofill.matchField) && text(autofill.sourceSectionId) && isObject(autofill.fields)) {
     field.autofill = {
@@ -207,6 +308,17 @@ function readField(widget: Json): IntakeField | null {
   }
   if (text(validation.notBeforeField)) field.notBefore = { field: String(validation.notBeforeField), message: text(validation.notBeforeFieldMessage) };
   if (kind === "geo" && isObject(path)) field.geo = { value: name, hierarchy: lastPart(path.hierarchy) };
+  if (widget["oan-land-picker"] === true) field.landPicker = true;
+  if (widget["oan-hide-when-empty"] === true) field.hideWhenEmpty = true;
+  const sowing = text(widget["oan-sowing"]);
+  if (sowing) field.sowing = sowing;
+  const fill = text(widget["oan-fill"]);
+  if (fill) field.fill = fill;
+  const seasonDates = isObject(widget["oan-season-dates"]) ? widget["oan-season-dates"] : null;
+  const [start, end, year] = [lastPart(seasonDates?.start), lastPart(seasonDates?.end), lastPart(seasonDates?.year)];
+  if (start && end && year) field.seasonDates = { start, end, year };
+  const dateFormat = text(format.dateFormat);
+  if (kind === "date" && dateFormat) field.dateFormat = dateFormat;
   return field;
 }
 
@@ -254,14 +366,92 @@ export function listRequest(field: IntakeField, row?: Record<string, string>): L
   return { key, params: parentField ? { ...params, parent: row![parentField].trim() } : params };
 }
 
-/** A map-point widget (oan-geo-point) is drawn as its two coordinates: plain numbers the registry stores as they are. */
-function readPoint(widget: Json): IntakeField[] {
-  const path = isObject(widget["widget-data-path"]) ? widget["widget-data-path"] : {};
+/**
+ * A map-point widget (oan-geo-point) is drawn as its two coordinates: plain numbers the registry stores as they are.
+ * One whose coordinates go to other columns of the row (oan-row-paths) that the table has is drawn as a location
+ * button writing into them (readIntakeForm); without those columns, as the two numbers.
+ */
+function readPoint(widget: Json, columns: Json[]): IntakeField[] {
+  const rowPaths = isObject(widget["oan-row-paths"]) ? widget["oan-row-paths"] : null;
+  const latitude = lastPart(rowPaths?.latitude);
+  const longitude = lastPart(rowPaths?.longitude);
+  const has = (name: string) => columns.some((c) => text(c["column-key"]) === name || lastPart(c["widget-data-path"]) === name);
   const label = text(widget["widget-label"]) ?? "Location";
+  if (latitude && longitude && has(latitude) && has(longitude)) {
+    const name = text(widget["column-key"]) ?? `${latitude}:${longitude}`;
+    // Shown in the entry whatever column-visible-in-table says: that only keeps it out of the table's summary.
+    return [{ name, label, kind: "point", stored: false, required: false, readOnly: widget["widget-readonly"] === true, hidden: false, integer: false, rules: [], hideValues: [], optionFilter: [], defaultToday: false, pastOnly: false, point: { latitude, longitude } }];
+  }
+  const path = isObject(widget["widget-data-path"]) ? widget["widget-data-path"] : (rowPaths ?? {});
   return (["latitude", "longitude"] as const).flatMap((part) => {
     const name = lastPart(path[part]);
     if (!name) return [];
     return [{ name, label: `${label} ${part}`, kind: "number" as const, stored: true, required: false, readOnly: widget["widget-readonly"] === true, hidden: false, integer: false, rules: [], hideValues: [], optionFilter: [], defaultToday: false, pastOnly: false }];
+  });
+}
+
+/** The columns a location button writes into are filled by the form: saved although read-only (oan-fill "point"). */
+function withPointTargets(fields: IntakeField[]): IntakeField[] {
+  const targets = new Set(fields.flatMap((f) => (f.point ? [f.point.latitude, f.point.longitude] : [])));
+  return targets.size ? fields.map((f) => (targets.has(f.name) && !f.fill ? { ...f, fill: "point" } : f)) : fields;
+}
+
+/** Columns a land's or an earlier record's fill leaves alone: what was done this stage (dates, areas, yields, inputs). */
+const OWN_TO_STAGE = /(^|_)(date|area_sown|crop_area|planned_area|area_harvested|growth_duration_days|yield|seed_qty|seed_class|seed_source|fertilizer_type|fertilizer_qty|qty_harvested)$/;
+const fillable = (name: string) => !OWN_TO_STAGE.test(name) && name !== "expected_yield";
+
+/**
+ * Which part of a row a column is in: "cluster_" for the cluster columns of a row that has both an independent and a
+ * cluster land (cluster_land_id, a column shown only for CLUSTERED), "" otherwise. cluster_status is of both.
+ */
+const partOf = (field: IntakeField): string => (/(^|_)cluster_(?!status$)/.test(field.name) || JSON.stringify(field.rules).includes('"CLUSTERED"') ? "cluster_" : "");
+
+/**
+ * The land pickers of a table with their earlier records (EarlierPick), and each column marked with the picker of its
+ * part. `raw` holds each picker's widget, for oan-cluster-plan and oan-plan-pick.
+ */
+function withLandParts(fields: IntakeField[], raw: Map<string, Json>): IntakeField[] {
+  const pickers = fields.filter((f) => f.landPicker);
+  if (!pickers.length) return fields;
+  const parts = new Map<string, string>();
+  const picks = new Map<string, EarlierPick>();
+  for (const picker of pickers) {
+    const widget = raw.get(picker.name) ?? {};
+    const prefix = picker.name.startsWith("cluster_") ? "cluster_" : "";
+    const clusterPlan = widget["oan-cluster-plan"] === true;
+    const members = fields.filter((f) => clusterPlan || partOf(f) === prefix);
+    for (const f of members) if (!parts.has(f.name) || f.name === picker.name) parts.set(f.name, picker.name);
+    const filled = (how: string) => members.filter((f) => f.fill === how && f.name !== picker.name && fillable(f.name)).map((f) => f.name);
+    const question = members.find((f) => f.earlierStages?.length);
+    const crop = prefix ? undefined : fields.find((f) => f.name === "commodity")?.name;
+    const land = filled("land");
+    const earlierColumns = filled("earlier").filter((name) => name !== crop);
+    const registered = members.find((f) => f.fill === "registered")?.name;
+    const stages = clusterPlan ? ["planning"] : (question?.earlierStages ?? []);
+    if (!stages.length) continue;
+    const plan = isObject(widget["oan-plan-pick"]) ? widget["oan-plan-pick"] : null;
+    const planFill = strings(plan?.fill).map((f) => lastPart(f) ?? f);
+    picks.set(picker.name, {
+      prefix,
+      ...(question && !clusterPlan ? { question: question.name } : {}),
+      stages,
+      ...(crop ? { crop } : {}),
+      fill: planFill.length ? [...new Set([picker.name, ...planFill])] : [picker.name, ...land, ...(registered ? [registered] : []), ...(crop ? [crop] : []), ...earlierColumns],
+      land,
+      earlierColumns,
+      ...(registered ? { registered } : {}),
+      clusterPlan,
+      clustered: clusterPlan || prefix !== "",
+      farmer: lastPart(plan?.farmer) ?? "farmer_id",
+      fan: lastPart(plan?.fan) ?? "fayda_fan_id",
+      year: lastPart(plan?.year) ?? "crop_year",
+      season: lastPart(plan?.season) ?? "production_season",
+    });
+  }
+  return fields.map((f) => {
+    const part = parts.get(f.name);
+    const earlier = picks.get(f.name);
+    return part || earlier ? { ...f, ...(part ? { part } : {}), ...(earlier ? { earlier } : {}) } : f;
   });
 }
 
@@ -299,7 +489,11 @@ export function readIntakeForm(answer: { register_id?: string; form_id?: string;
         isList: section.is_list === true || !!table,
         required: table?.["widget-required"] === true,
         addTitle: text(table?.["widget-data-dialog-title-add"]),
-        fields: columns.flatMap((w) => (w.widget === "oan-geo-point" ? readPoint(w) : (readField(w) ?? []))),
+        fields: withLandParts(
+          withPointTargets(columns.flatMap((w) => (w.widget === "oan-geo-point" ? readPoint(w, columns) : (readField(w) ?? [])))),
+          new Map(columns.flatMap((w) => (w["oan-land-picker"] === true && text(w["column-key"]) ? [[String(w["column-key"]), w] as const] : []))),
+        ),
+        ...(text(table?.["oan-sowing-register"]) ? { sowingRegister: String(table!["oan-sowing-register"]) } : {}),
       });
     }
   }

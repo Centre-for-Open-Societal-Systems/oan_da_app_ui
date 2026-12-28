@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api";
 //   GET  /registry_intake_form?form_id=&form_name= the staff render_intake_form payload of one of them, unchanged
 //   POST /registry_intake_form                     one section into a draft
 //   POST /registry_intake_form/finalize            the draft goes for approval
-//   GET  /registry_intake_form/search              the form's own register, searched by text
+//   GET  /registry_intake_form/search              the form's own register, searched by text (a Farmer ID)
 //   GET  /registry_intake_form/section_records     the rows one record of it has on a register of the form
 // authRequest attaches the Bearer token and CSRF value, which DA Services forwards to the registry's staff host.
 
@@ -65,6 +65,31 @@ export async function fetchRegistryIntakeForm(formName: string, formId: string):
 
 export async function saveRegistryIntakeSection(body: IntakeSectionSave): Promise<ApiIntakeSubmission> {
   return (await authRequest<{ data: ApiIntakeSubmission }>(PATH, { method: "POST", body })).data;
+}
+
+/** One record of the form's register (GET /registry_intake_form/search): its id, and its fields as display_fields. */
+export interface ApiIntakeRecord {
+  internal_record_id: string;
+  record_name?: string | null;
+  display_fields?: { field_name: string; value: unknown }[] | null;
+  [key: string]: unknown;
+}
+
+/** GET /registry_intake_form/search?form_name=&search_text=: the records of the form's register the text finds (first 50). */
+export async function searchRegistryIntake(formName: string, searchText: string): Promise<ApiIntakeRecord[]> {
+  const query = new URLSearchParams({ form_name: formName, search_text: searchText });
+  const data = (await authRequest<{ data: ApiIntakeRecord[] | null }>(`${PATH}/search?${query}`)).data;
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * GET /registry_intake_form/section_records?form_name=&record_id=&section_register_id=: the rows record `recordId` has on
+ * register `sectionRegisterId`: its own row when that is the form's register, else its rows of that list section.
+ */
+export async function fetchSectionRecords(formName: string, recordId: string, sectionRegisterId: string): Promise<Record<string, unknown>[]> {
+  const query = new URLSearchParams({ form_name: formName, record_id: recordId, section_register_id: sectionRegisterId });
+  const data = (await authRequest<{ data: Record<string, unknown>[] | null }>(`${PATH}/section_records?${query}`)).data;
+  return Array.isArray(data) ? data : [];
 }
 
 export async function finalizeRegistryIntake(formName: string, formId: string, submissionId: string): Promise<ApiIntakeSubmission> {
