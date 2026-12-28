@@ -97,21 +97,37 @@ export async function finalizeRegistryIntake(formName: string, formId: string, s
   return (await authRequest<{ data: ApiIntakeSubmission }>(`${PATH}/finalize`, { method: "POST", body })).data;
 }
 
+// The route's old fixed messages, which say nothing the status does not: a backend that still sends one gets the
+// portal's own words for that status instead.
+const FIXED_MESSAGES = new Set([
+  "Registry is not configured.",
+  "Registry access is not there. Contact Admin.",
+  "Registry could not complete the request.",
+  "Registry is unavailable. Try again shortly.",
+]);
+
 /**
- * The text to show for a failed call. The route's own messages are fixed per status; when the registry refused the
- * rows and said why, that reason comes beside the message (details.registry_message) and is what the user needs.
+ * The text to show for a failed call. The route writes its message for the user: which registry, what could not be done
+ * and what to do next, with the registry's own reason when it gave one. That message is shown as it is. A signed-out
+ * session, a call that never reached the server, and a backend that still sends its old fixed messages get the portal's
+ * own words.
  */
 export function describeRegistryIntakeError(err: unknown): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : "Could not reach the registry.";
+  if (err.status === 401) return "Your session has ended. Please sign in again.";
+  // The route's own message: ApiError.message puts details first (field errors), and registry_message is one of them.
+  const sent = (err.body as { message?: unknown } | undefined)?.message;
+  const message = (typeof sent === "string" ? sent : err.message).trim();
+  if (err.status !== 0 && message && !FIXED_MESSAGES.has(message)) return message;
   const reason = err.details?.registry_message?.trim();
   switch (err.status) {
-    case 401: return "Your session has ended. Please sign in again.";
+    case 0: return message || "Could not reach the server. Check your connection and try again.";
     // No access to this registry: the portal session itself is still good.
-    case 403: return "You do not have access to this registry. Contact your administrator.";
-    case 500: return "The registry form is not configured. Contact your administrator.";
-    case 502: return reason ? `The registry did not accept the form: ${reason}` : err.message;
+    case 403: return "You do not have access to this registry. Please contact your administrator.";
+    case 500: return "This survey is not set up yet. Please contact your administrator.";
+    case 502: return reason ? `The registry did not accept the survey: ${reason}` : "The registry could not complete the request and did not say why. Please try again; if it keeps failing, contact support.";
     case 503:
-    case 504: return "Registry unavailable, try again.";
-    default: return err.message;
+    case 504: return "The registry could not be reached. Please try again in a few minutes.";
+    default: return message || "Something went wrong. Please try again.";
   }
 }
