@@ -57,6 +57,8 @@ export interface SurveyTask {
   estMinutes: number;
   /** Canonical farmer ids already answered (one response per farmer per survey, across DAs). */
   answered: string[];
+  /** Farmer ids who declined consent for this survey: they cannot respond again either (DA-675). Older backends omit it. */
+  declined?: string[];
   region?: string | null;
   zone?: string | null;
   woreda?: string | null;
@@ -75,3 +77,17 @@ export const SURVEY_STATUS_TONE: Record<SurveyStatus, PillTone> = { Open: "green
 
 /** Prompt in the chosen language, falling back to English. */
 export const promptIn = (p: Parameter, language: string) => (language === "English" ? p.prompt : p.translations?.[language]?.trim() || p.prompt);
+
+/** Why a farmer cannot respond to a survey again: they answered it, or declined consent for it; null when they can. */
+export type FarmerStanding = "answered" | "declined" | null;
+
+/**
+ * Where a farmer stands on a survey, by any of their ids (Farmer ID, registry record id). One response per farmer per
+ * survey, whatever its consent: a farmer who declined cannot be asked again, so the capture screen stops them before
+ * the form, not at submit (DA-675). Declined wins when a farmer is somehow in both lists.
+ */
+export function farmerStanding(task: Pick<SurveyTask, "answered" | "declined"> | null | undefined, ids: (string | null | undefined)[]): FarmerStanding {
+  const known = ids.filter((id): id is string => !!id);
+  if (known.some((id) => task?.declined?.includes(id))) return "declined";
+  return known.some((id) => task?.answered?.includes(id)) ? "answered" : null;
+}
