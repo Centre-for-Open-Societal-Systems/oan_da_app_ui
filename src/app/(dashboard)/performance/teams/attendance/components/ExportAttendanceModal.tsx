@@ -219,10 +219,11 @@ function ExportAttendanceModalContent({
 
             {/* Agents dropdown */}
             <div className="relative" ref={agentDropdownRef}>
-              <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="export-attendance-agents" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
                 Agents
               </label>
               <button
+                id="export-attendance-agents"
                 type="button"
                 onClick={() => {
                   setAgentDropdownOpen((o) => !o);
@@ -264,9 +265,9 @@ function ExportAttendanceModalContent({
           {exportError && <p className="mt-4 rounded-lg bg-danger-wash px-3 py-2 text-[13px] text-danger">{exportError}</p>}
           {!singleAgent && (
           <div className="mt-4">
-            <label className="block text-[13px] font-semibold text-slate-700 mb-2.5">
+            <p className="block text-[13px] font-semibold text-slate-700 mb-2.5">
               Include
-            </label>
+            </p>
             <div className="flex flex-col gap-2.5 text-[13.5px] text-slate-800 font-medium">
               <label className="flex items-center gap-2.5 cursor-pointer">
                 <Checkbox

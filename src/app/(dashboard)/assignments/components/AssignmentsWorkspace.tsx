@@ -471,7 +471,7 @@ export function AssignmentsWorkspace() {
   const cellClass = "px-2.5 sm:px-3.5 whitespace-nowrap";
   const text = (value: string | null | undefined) => (value ? <span className="text-[13px] text-slate-700">{value}</span> : <span className="text-[13px] text-subtle">—</span>);
   const rowMenu = (label: string, href: string) => (
-    <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+    <div className="flex items-center justify-center" role="presentation" onClick={(e) => e.stopPropagation()}>
       <RowMenu openOnHover label={label} items={[{ label: "View", icon: MENU_ICONS.view, href }]} />
     </div>
   );

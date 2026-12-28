@@ -41,6 +41,7 @@ export function SectionCard({
       )}
     >
       <div
+        role="presentation"
         className={cn(
           "flex items-center justify-between gap-3 border-b border-line px-5 py-3.5 transition-colors",
           isFindFarmer ? "bg-white" : "bg-surface",
@@ -59,7 +60,7 @@ export function SectionCard({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2" role="presentation" onClick={(e) => e.stopPropagation()}>
           {action}
           {shouldCollapse && (
             <button

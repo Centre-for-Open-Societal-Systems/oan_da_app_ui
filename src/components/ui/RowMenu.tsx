@@ -188,6 +188,7 @@ export function RowMenu({ items: rawItems, label, openOnHover = false }: RowMenu
             id={menuId}
             style={{ ...menuStyle, zIndex: 120 }}
             role="menu"
+            tabIndex={-1}
             aria-label={label}
             aria-orientation="vertical"
             onKeyDown={onMenuKeyDown}

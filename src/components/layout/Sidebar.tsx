@@ -87,9 +87,11 @@ function NavItem({ item, active, expanded, onNavigate, onHover }: NavItemProps) 
 
 function SectionHeader({ title, open, expanded, onToggle }: { title: string; open: boolean; expanded: boolean; onToggle: () => void }) {
   return (
-    <div
+    <button
+      type="button"
+      aria-expanded={open}
       className={cn(
-        "mt-2 flex items-center justify-between rounded-lg px-4 cursor-pointer select-none overflow-hidden whitespace-nowrap hover:bg-sidebar-hover transition-all duration-300 ease-in-out",
+        "mt-2 flex w-full items-center justify-between rounded-lg px-4 cursor-pointer select-none overflow-hidden whitespace-nowrap hover:bg-sidebar-hover transition-all duration-300 ease-in-out",
         expanded ? "h-8 opacity-100" : "h-8 opacity-100 lg:mt-0 lg:h-0 lg:opacity-0 lg:pointer-events-none"
       )}
       onClick={onToggle}
@@ -98,7 +100,7 @@ function SectionHeader({ title, open, expanded, onToggle }: { title: string; ope
       <svg className={cn("w-4 h-4 text-sidebar-subtext transition-transform", !open && "-rotate-90")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
       </svg>
-    </div>
+    </button>
   );
 }
 

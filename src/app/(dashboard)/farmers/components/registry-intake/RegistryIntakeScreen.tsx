@@ -201,6 +201,7 @@ function RowCard({ title, index, onRemove, children }: { title: string; index: n
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-2xs transition-all duration-200 hover:border-slate-300 hover:shadow-xs">
       <div
+        role="presentation"
         onClick={() => setIsOpen((prev) => !prev)}
         className={cn("flex cursor-pointer select-none items-center justify-between px-4 py-2.5 transition-colors sm:px-5", isOpen ? "border-b border-line bg-slate-50/80 hover:bg-slate-100/70" : "bg-white hover:bg-slate-50")}
       >
@@ -208,7 +209,7 @@ function RowCard({ title, index, onRemove, children }: { title: string; index: n
           <span className="flex h-6 min-w-6 items-center justify-center rounded-md border border-emerald-200/80 bg-emerald-50 px-1.5 text-[11px] font-bold text-brand-green shadow-2xs">#{index + 1}</span>
           <h4 className="text-[14px] font-bold tracking-tight text-ink">{title}</h4>
         </div>
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2" role="presentation" onClick={(e) => e.stopPropagation()}>
           {onRemove && (
             <button
               type="button"

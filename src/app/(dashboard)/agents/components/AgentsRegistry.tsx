@@ -394,7 +394,7 @@ export function AgentsRegistry() {
             align: "center" as const,
             className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
             cell: (a: Agent) => (
-              <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-center" role="presentation" onClick={(e) => e.stopPropagation()}>
                 <RowMenu
                   openOnHover
                   label={`Actions for ${a.fullName}`}

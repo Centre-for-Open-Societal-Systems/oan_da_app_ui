@@ -16,6 +16,7 @@ export function SearchInput({ value, onChange, placeholder = "Search…", classN
         <circle cx="11" cy="11" r="7" />
         <path d="M20 20l-3.5-3.5" />
       </svg>
+      <span className="sr-only">{placeholder}</span>
       <input
         id={id}
         type="search"
