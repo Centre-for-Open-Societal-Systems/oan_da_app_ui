@@ -19,6 +19,8 @@ export interface FilterFieldConfig {
   hint?: string;
   /** Called with the field's search text as it is typed, e.g. to look the options up on the server. */
   onSearch?: (query: string) => void;
+  /** One value at most, picked from a searchable list (a geo level). */
+  single?: boolean;
 }
 
 /** Map of field key -> selected values (empty set = all). */
@@ -206,6 +208,7 @@ export function AdvancedFiltersDrawer({ isOpen, onClose, fields, filters, onAppl
                 selected={draft.selections[field.key] ?? new Set()}
                 onApply={(next) => setSelection(field.key, next)}
                 onSearch={field.onSearch}
+                single={field.single}
               />
             </FormField>
           ))}

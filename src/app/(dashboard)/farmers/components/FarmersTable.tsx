@@ -299,7 +299,7 @@ export function FarmersTable() {
                 <th className="px-4 py-3 font-semibold">Farmer Details</th>
                 <th className="px-4 py-3 font-semibold">
                   {kebeleField ? (
-                    <FilterDropdown label="Kebele" allLabel={kebeleField.allLabel} options={kebeleField.options} emptyText={kebeleField.emptyText} selected={area.applied.kebele} onApply={(next) => area.setLevel("kebele", next)} />
+                    <FilterDropdown label="Kebele" allLabel={kebeleField.allLabel} options={kebeleField.options} emptyText={kebeleField.emptyText} selected={area.applied.kebele} onApply={(next) => area.setLevel("kebele", next)} single />
                   ) : (
                     "Kebele"
                   )}
