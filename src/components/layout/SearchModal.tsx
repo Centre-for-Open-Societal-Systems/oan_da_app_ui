@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
@@ -67,6 +67,12 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
     const t = setTimeout(() => setMounted(true), 0); return () => clearTimeout(t);
   }, []);
 
+  // The search box takes the focus when the modal opens.
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (mounted && isOpen) inputRef.current?.focus();
+  }, [mounted, isOpen]);
+
   // Prevent scrolling when modal is open
   useEffect(() => {
     if (isOpen) {
@@ -110,10 +116,12 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
   return createPortal(
     <div 
       className="fixed inset-0 z-[100] flex items-start justify-center px-3 pt-[10vh] sm:px-4 sm:pt-[12vh] bg-ink/30 backdrop-blur-[2px] animate-in fade-in duration-200"
+      role="presentation"
       onClick={onClose}
     >
       <div 
         className="w-full max-w-[650px] bg-white rounded-xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
+        role="presentation"
         onClick={e => e.stopPropagation()}
       >
         {/* Header / Search Input */}
@@ -121,8 +129,8 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
           <svg className="w-5 h-5 text-brand-green shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
-          <input 
-            autoFocus 
+          <input
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search farmers, agents, kebeles..." 
@@ -186,7 +194,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                 <div className="mb-3">
                   <div className="px-3 py-2 text-[11px] font-bold text-muted tracking-wider uppercase">Farmers</div>
                   {filteredFarmers.map((farmer) => (
-                    <div key={farmer.id} onClick={() => open(farmer.href)} className="flex items-center justify-between px-3 py-2.5 hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
+                    <button type="button" key={farmer.id} onClick={() => open(farmer.href)} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-zinc-100 text-muted group-hover:bg-brand-green/10 group-hover:text-brand-green transition-colors flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -202,7 +210,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                         Select 
                         <kbd className="px-1.5 py-0.5 border border-brand-green/20 rounded text-[10px] font-bold bg-white shadow-sm">Enter</kbd>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -212,7 +220,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                 <div className="mb-3">
                   <div className="px-3 py-2 text-[11px] font-bold text-muted tracking-wider uppercase">Agents</div>
                   {filteredAgents.map(agent => (
-                    <div key={agent.id} onClick={() => open(agent.href)} className="flex items-center justify-between px-3 py-2.5 hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
+                    <button type="button" key={agent.id} onClick={() => open(agent.href)} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-zinc-100 text-muted group-hover:bg-brand-green/10 group-hover:text-brand-green transition-colors flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -228,7 +236,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                         Select 
                         <kbd className="px-1.5 py-0.5 border border-brand-green/20 rounded text-[10px] font-bold bg-white shadow-sm">Enter</kbd>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -238,7 +246,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                 <div className="mb-3">
                   <div className="px-3 py-2 text-[11px] font-bold text-muted tracking-wider uppercase">Kebeles</div>
                   {filteredKebeles.map(kebele => (
-                    <div key={kebele.id} onClick={() => open(kebele.href)} className="flex items-center justify-between px-3 py-2.5 hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
+                    <button type="button" key={kebele.id} onClick={() => open(kebele.href)} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-zinc-50 rounded-lg cursor-pointer transition-colors group">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-zinc-100 text-muted group-hover:bg-brand-green/10 group-hover:text-brand-green transition-colors flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -255,7 +263,7 @@ export function SearchModal({ isOpen, onClose, searchFarmers, searchAgents, sear
                         Select 
                         <kbd className="px-1.5 py-0.5 border border-brand-green/20 rounded text-[10px] font-bold bg-white shadow-sm">Enter</kbd>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}

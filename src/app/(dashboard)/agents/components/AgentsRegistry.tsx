@@ -232,7 +232,7 @@ export function AgentsRegistry() {
   const loading = pageLoaded === null && loadError === null;
   // A specialisation comes as its DA_SPECIALISATION code; the grid, the filter and the export show its name.
   const { nameAgent, specialisations } = useAgentCodeNames();
-  const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map(nameAgent)), [loading, loaded, nameAgent]);
+  const source = useMemo(() => (loading || !loaded ? [] : loaded.rows.map((agent) => nameAgent(agent))), [loading, loaded, nameAgent]);
 
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
 
@@ -299,7 +299,7 @@ export function AgentsRegistry() {
     setExportError(null);
     try {
       // Every DA matching the search and filters: read for the export (every page), not the page on screen.
-      const agents = (await listWholeTeam({ search: searchText, filters: serverFilters })).map(apiAgentToAgent).map(nameAgent);
+      const agents = (await listWholeTeam({ search: searchText, filters: serverFilters })).map(apiAgentToAgent).map((agent) => nameAgent(agent));
       const exported: ExportRow[] = ownRowsFirst(agents, isMe).map((a) => ({ ...a, isMe: isMe(a) }));
       downloadTable(format, `da-registry-${fileDate()}`, exported, showAttendance ? [...CSV_COLUMNS, ...ATTENDANCE_CSV_COLUMNS] : CSV_COLUMNS, "DA master registry");
       setNotice(
@@ -363,7 +363,7 @@ export function AgentsRegistry() {
     },
     {
       key: "kebele",
-      header: ownLevels.includes("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} onOpen={loadFacets} /> : "Assigned Kebele",
+      header: ownLevels.includes("kebele") ? <FilterDropdown label="Assigned Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} onOpen={loadFacets} single /> : "Assigned Kebele",
       className: "px-2.5 sm:px-3.5 whitespace-nowrap",
       cell: (a) => (
         a.kebele === UNASSIGNED ? (
@@ -394,7 +394,7 @@ export function AgentsRegistry() {
             align: "center" as const,
             className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
             cell: (a: Agent) => (
-              <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-center" role="presentation" onClick={(e) => e.stopPropagation()}>
                 <RowMenu
                   openOnHover
                   label={`Actions for ${a.fullName}`}

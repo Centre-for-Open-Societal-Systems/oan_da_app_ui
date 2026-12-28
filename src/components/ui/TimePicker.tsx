@@ -36,8 +36,8 @@ function to24Hour(h: number, m: number, period: "AM" | "PM"): string {
 function from24Hour(str: string): { hour12: number; minute: number; period: "AM" | "PM" } {
   if (!str || !str.includes(":")) return { hour12: 9, minute: 0, period: "AM" };
   const [hStr, mStr] = str.split(":");
-  let h = parseInt(hStr, 10) || 0;
-  const m = parseInt(mStr, 10) || 0;
+  let h = Number.parseInt(hStr, 10) || 0;
+  const m = Number.parseInt(mStr, 10) || 0;
   let period: "AM" | "PM" = "AM";
   if (h >= 12) {
     period = "PM";

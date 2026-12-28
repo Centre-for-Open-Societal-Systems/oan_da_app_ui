@@ -24,7 +24,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
-import { apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
+import { ALL_FARMER_STATUSES, apiFarmerToFarmer, describeFarmerError, FarmerAvatar, listFarmers, useFarmerIdsMatching, useFarmerNames, type Farmer } from "@/features/farmers";
 import {
   addFarmersToSegment,
   CriteriaDialog,
@@ -356,7 +356,7 @@ export function BeneficiariesWorkspace() {
   useEffect(() => {
     if (!filterSearchText) return;
     let current = true;
-    listFarmers({ searchText: filterSearchText, pageSize: PICKER_PAGE_SIZE })
+    listFarmers({ searchText: filterSearchText, pageSize: PICKER_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES })
       .then(({ items }) => current && setRegistryMatches({ key: filterSearchText, farmers: items.map(apiFarmerToFarmer) }))
       .catch(() => current && setRegistryMatches({ key: filterSearchText, farmers: [] }));
     return () => {
@@ -497,7 +497,7 @@ export function BeneficiariesWorkspace() {
       align: "center",
       className: "px-2.5 sm:px-4 text-center whitespace-nowrap",
       cell: (b) => (
-        <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-center" role="presentation" onClick={(e) => e.stopPropagation()}>
           <RowMenu openOnHover label={`Actions for ${b.name}`} items={[{ label: "View", icon: MENU_ICONS.view, href: farmerHref(b) }, { label: "Eligibility record", icon: MENU_ICONS.view, onSelect: () => setRecordFor(b) }]} />
         </div>
       ),

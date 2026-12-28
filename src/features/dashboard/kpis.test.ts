@@ -39,7 +39,8 @@ describe("fetchKpis", () => {
       const url = String(input);
       // Every visit count reads the rows (meta.total is only the page's size).
       if (url.startsWith("/v1/da-services/visits?")) return json({ data: VISITS, meta: { total: VISITS.length } });
-      if (url.startsWith("/v1/da-services/grievances/summary")) return json({ data: { cards: [{ status: "Submitted", label: "Submitted", order: 2, is_open: 1, is_terminal: 0, count: 3 }, { status: "All", label: "All", order: 1, is_open: 0, is_terminal: 0, count: 12 }] } });
+      // The Raised grievances tile reads the list's total for the range, not the undated /grievances/summary.
+      if (url.startsWith("/v1/da-services/grievances?")) return json({ data: { items: [], pagination: { total_count: 12 } } });
       // The Agents tile reads the DA Hierarchy (POST /da-agents), as the Agents screen does; not the DA Registry (GET /agents).
       if (url === "/v1/da-services/da-agents") return json({ data: [], meta: { total: 42 } });
       if (url.startsWith("/v1/da-services/agents?")) return json({ data: { agents: [], total: 999 } });
@@ -61,6 +62,10 @@ describe("fetchKpis", () => {
     const visitUrls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/visits?"));
     const params = visitUrls.map((u) => new URL(u, "http://x").searchParams.toString());
     expect(params).toEqual(["status=Completed&from=2026-10-30&to=2026-11-28&limit=500&start=0"]);
+    // The grievances are asked for the same range (DA-676).
+    const grievanceUrl = fetchMock.mock.calls.map(([u]) => String(u)).find((u) => u.includes("/grievances?")) ?? "";
+    const asked = new URL(grievanceUrl, "http://x").searchParams;
+    expect([asked.get("from_date"), asked.get("to_date"), asked.get("page_size")]).toEqual(["2026-10-30", "2026-11-28", "1"]);
   });
 
   it("counts the Agents tile in the user's own area, as the Agents screen filters its list", async () => {
@@ -86,7 +91,7 @@ describe("fetchKpis", () => {
   });
 
   it("marks only the tile whose call failed", async () => {
-    fetchMock.mockImplementation(async (input) => (String(input).includes("/grievances/summary") ? json({ status: "error", message: "Grievance Service unavailable" }, 503) : json({ data: [], meta: { total: 0 } })));
+    fetchMock.mockImplementation(async (input) => (String(input).includes("/grievances?") ? json({ status: "error", message: "Grievance Service unavailable" }, 503) : json({ data: [], meta: { total: 0 } })));
 
     const kpis = await fetchKpis(["visitsCompleted", "raisedGrievances"], { from: "2026-11-01", to: "2026-11-28" });
 

@@ -3,7 +3,7 @@ import { ApiError } from "@/lib/api";
 import { isLatLng } from "@/lib/coords";
 import { withScheduledAt } from "@/lib/schedule";
 import { labelOfCode } from "./cropSownSpecApply";
-import type { Farmer, FarmerStatus, Plot, Visit } from "./types";
+import { type Farmer, type FarmerRecordStatus, type FarmerStatus, type Plot, type Visit } from "./types";
 
 /**
  * One row of GET /v1/da-services/farmers: a Farmer Registry register row, its display fields as plain keys.
@@ -42,6 +42,8 @@ export interface ApiFarmer {
   foundational_id?: string | null;
   link_internal_record_id?: string | null;
   link_foundational_id?: string | null;
+  /** ACTIVE, INACTIVE or ARCHIVED. */
+  record_status?: string | null;
 }
 
 /** The Farmer-ID of a list row, the internal record id when the registry sent none. */
@@ -59,7 +61,15 @@ export interface FarmerQuery {
    * zone_code, woreda_code, kebele_code) take geo Master Data codes and are checked against the caller's area.
    */
   filterBy?: Record<string, unknown>;
+  /**
+   * The record_status values to list: sent as filter_by.record_status, `{ in: [...] }` for some, `{ eq: "ALL" }` for
+   * every one. Left out, the backend lists ACTIVE farmers only. A record_status in `filterBy` wins.
+   */
+  recordStatus?: FarmerRecordStatus[] | typeof ALL_FARMER_STATUSES;
 }
+
+/** Every record_status: the backend then sends the registry no status filter. */
+export const ALL_FARMER_STATUSES = "ALL";
 
 /** The search text the list used to send for "every farmer"; kept so callers can tell a real search from none. */
 export const ALL_FARMERS_SEARCH = "FR-";
@@ -76,9 +86,11 @@ export interface FarmerPage {
  * GET /farmers?search_text=&current_page=&page_size=: one page of the Farmer Registry register in the caller's scope
  * (a DA's kebele, a supervisor's woreda, all for Admin). Answers `{ data: ApiFarmer[], meta: { number_of_items, number_of_pages } }`.
  */
-export async function listFarmers({ searchText, page = 1, pageSize = 50, filterBy }: FarmerQuery = {}): Promise<FarmerPage> {
+export async function listFarmers({ searchText, page = 1, pageSize = 50, filterBy, recordStatus }: FarmerQuery = {}): Promise<FarmerPage> {
   const query = new URLSearchParams({ search_text: searchText?.trim() ?? "", current_page: String(page), page_size: String(pageSize) });
-  if (filterBy && Object.keys(filterBy).length > 0) query.set("filter_by", JSON.stringify(filterBy));
+  const status = recordStatus === ALL_FARMER_STATUSES ? { eq: ALL_FARMER_STATUSES } : recordStatus?.length ? { in: recordStatus } : undefined;
+  const filters = { ...(status ? { record_status: status } : {}), ...filterBy };
+  if (Object.keys(filters).length > 0) query.set("filter_by", JSON.stringify(filters));
   const res = await authRequest<{ data: ApiFarmer[] | null; meta?: { number_of_items?: number; number_of_pages?: number } }>(`/da-services/farmers?${query}`);
   const items = res.data ?? [];
   const total = res.meta?.number_of_items ?? items.length;
@@ -94,10 +106,10 @@ export const FARMER_PAGE_SIZE = 50;
  * many farmers are read: whatever the API holds is returned. `onPage` gets the farmers read so far after each page, so
  * a list can fill in as it loads; returning false stops the reading (the screen that asked is gone).
  */
-export async function listEveryFarmer({ searchText, filterBy }: Pick<FarmerQuery, "searchText" | "filterBy"> = {}, onPage?: (soFar: ApiFarmer[]) => boolean | void): Promise<ApiFarmer[]> {
+export async function listEveryFarmer({ searchText, filterBy, recordStatus }: Pick<FarmerQuery, "searchText" | "filterBy" | "recordStatus"> = {}, onPage?: (soFar: ApiFarmer[]) => boolean | void): Promise<ApiFarmer[]> {
   const all: ApiFarmer[] = [];
   for (let page = 1; ; page++) {
-    const { items, totalPages } = await listFarmers({ searchText, page, pageSize: FARMER_PAGE_SIZE, filterBy });
+    const { items, totalPages } = await listFarmers({ searchText, page, pageSize: FARMER_PAGE_SIZE, filterBy, recordStatus });
     all.push(...items);
     if (onPage?.([...all]) === false) break;
     if (items.length === 0 || page >= totalPages) break;
@@ -163,7 +175,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function resolveFarmerInternalId(id: string): Promise<string> {
   if (UUID.test(id)) return id;
-  const { items } = await listFarmers({ searchText: id, pageSize: 5 });
+  // Any status: an inactive or archived farmer's profile still opens.
+  const { items } = await listFarmers({ searchText: id, pageSize: 5, recordStatus: ALL_FARMER_STATUSES });
   const row = items.find((f) => f.functional_record_id?.toLowerCase() === id.toLowerCase());
   if (!row) throw new ApiError("Farmer not found.", 404);
   return row.internal_record_id;
@@ -340,6 +353,7 @@ function toNumber(value: string | number | null | undefined): number | null {
 export function apiFarmerToFarmer(f: ApiFarmer): Farmer {
   const approved = splitDateTime(f.last_approved_at);
   const { status, reason } = toFarmerStatus(null);
+  const recordStatus = f.record_status?.trim() || undefined;
   const land = toNumber(f.total_land_area);
   const plots = toNumber(f.total_plots);
   const id = apiFarmerId(f);
@@ -365,6 +379,7 @@ export function apiFarmerToFarmer(f: ApiFarmer): Farmer {
     registeredTime: approved.time,
     status,
     statusReason: reason,
+    recordStatus,
     totalPlots: plots ?? 0,
     visits: 0,
     lastVisit: "—",
@@ -401,6 +416,7 @@ export function profileToFarmer(d: ApiFarmerDetails, visits: { total: number; la
     registeredTime: approved.time,
     status,
     statusReason: reason,
+    recordStatus: d.record_status?.trim() || undefined,
     totalPlots: plots ?? 0,
     visits: visits.total,
     lastVisit: splitDateTime(visits.lastAt ?? null).date,

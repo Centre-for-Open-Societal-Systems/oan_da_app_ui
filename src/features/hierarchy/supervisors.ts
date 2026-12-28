@@ -69,9 +69,9 @@ export function supervisorRows(tree: TeamTreeNode | null): SupervisorRow[] {
         title: node.designation?.trim() || "Supervisor",
         reportsTo: parent?.user ? personName(parent) : null,
         area: areaOfNode(node),
-        covers: Object.fromEntries(AREA_LEVELS.map((l) => [l, [...covers[l]].sort()])) as Record<AreaLevel, string[]>,
+        covers: Object.fromEntries(AREA_LEVELS.map((l) => [l, [...covers[l]].sort((a, b) => a.localeCompare(b))])) as Record<AreaLevel, string[]>,
         agents: agents.size,
-        agentIds: [...agents].sort(),
+        agentIds: [...agents].sort((a, b) => a.localeCompare(b)),
         directReports: (node.reports ?? []).length,
       });
     }

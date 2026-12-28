@@ -96,7 +96,7 @@ function CaseManagement({ onSaved }: { onSaved: (summary: string) => void }) {
 
   const save = () => {
     if (!canSave) return;
-    const parts = [status && `status → ${status}`, officer && `assigned to ${officer}`, department && department, escalated && "escalated"].filter(Boolean);
+    const parts = [status && `status → ${status}`, officer && `assigned to ${officer}`, department, escalated && "escalated"].filter(Boolean);
     onSaved(parts.join(" · "));
   };
 

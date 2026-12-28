@@ -10,7 +10,7 @@ export interface IntakeLand {
   id: string;
   label: string;
   values: Record<string, string>;
-  /** Other ids of the same land an earlier record may name it by (its Land ID as people know it). */
+  /** Other ids of the same land an earlier record may name it by (its registry record id). */
   aliases?: string[];
 }
 

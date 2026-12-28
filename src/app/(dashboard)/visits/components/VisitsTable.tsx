@@ -373,7 +373,7 @@ export function VisitsTable() {
             const row = toVisitRecord(moved);
             setModal(null);
             setReload((r) => r + 1);
-            setNotice(`Visit moved to ${row.date}, ${row.time} as ${row.id}. The old visit is kept as Rescheduled.`);
+            setNotice(`Visit moved to ${row.date}, ${row.time} as ${row.id}. The old visit is kept as Superseded.`);
           }}
         />
       )}

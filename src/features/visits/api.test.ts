@@ -334,6 +334,7 @@ describe("reschedule, cancel and weekly report", () => {
 
   it("offers reschedule and cancel on visits that are still open", () => {
     expect(canReschedule({ physicalStatus: "Confirmed" })).toBe(true);
+    expect(canReschedule({ physicalStatus: "Missed" })).toBe(true);
     expect(canReschedule({ physicalStatus: "In progress" })).toBe(false);
     expect(canCancel({ physicalStatus: "In progress" })).toBe(true);
     expect(canCancel({ physicalStatus: "Physical Visit Complete" })).toBe(false);

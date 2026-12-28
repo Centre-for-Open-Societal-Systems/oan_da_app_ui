@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { authRequest, downloadAuthFile } from "@/features/auth";
 import { queryString } from "@/lib/query";
 import { ApiError } from "@/lib/api";
@@ -124,7 +125,7 @@ export async function listSurveys({ limit = 200, start = 0, ...filters }: Survey
   return page(await authRequest<ListResponse<SurveyTask>>(`${BASE}${query({ ...filters, limit, start })}`));
 }
 
-/** GET /surveys/{id}: one survey with its parameters and answered[] (403 for a DA not assigned in Selected mode). */
+/** GET /surveys/{id}: one survey with its parameters, answered[] and declined[] (403 for a DA not assigned in Selected mode). */
 export async function getSurvey(id: string): Promise<SurveyTask> {
   return (await authRequest<{ data: SurveyTask }>(`${BASE}/${encodeURIComponent(id)}`)).data;
 }
@@ -237,4 +238,4 @@ export function describeSurveyError(err: unknown): string {
 
 /** A fresh operation id for idempotent create / submit; reuse it when retrying the same request. */
 export const newOpId = (prefix: string) =>
-  `${prefix}-${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  `${prefix}-${newOperationId()}`;

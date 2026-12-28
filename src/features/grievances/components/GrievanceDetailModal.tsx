@@ -66,6 +66,7 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/40 p-3 backdrop-blur-[2px] sm:p-6"
+      role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

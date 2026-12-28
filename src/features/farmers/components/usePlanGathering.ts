@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { useState } from "react";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -32,8 +33,7 @@ export interface PlanGatheringResult {
   smsSkipped: string[];
 }
 
-// randomUUID needs a secure context (https or localhost); a plain-http deployment falls back to time + random.
-const newOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+const newOpId = newOperationId;
 
 /**
  * Who gets the SMS invitation. The server's answer wins (it also skips a number it cannot use); a farmer it does not

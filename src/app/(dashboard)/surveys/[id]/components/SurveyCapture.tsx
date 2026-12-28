@@ -27,6 +27,8 @@ import {
   submitSurveyResponse,
   CONSENT_STEP,
   type Parameter,
+  farmerStanding,
+  type FarmerStanding,
   type ResponseStatus,
   type SurveyAnswers,
   type SurveyTask,
@@ -35,11 +37,11 @@ import {
 type CaptureStatus = "Submitting" | ResponseStatus | null;
 
 const agentOption = (a: ApiAgent): DropdownOption => ({ value: a.da_id, label: a.full_name || a.da_id, description: a.da_id });
-const farmerOption = (f: ApiFarmer, answered: boolean): DropdownOption => ({
+const farmerOption = (f: ApiFarmer, standing: FarmerStanding): DropdownOption => ({
   value: apiFarmerId(f),
   label: f.record_name || apiFarmerId(f),
   description: [f.functional_record_id, f.kebele_name].filter(Boolean).join(" · "),
-  ...(answered ? { trailing: "answered" } : {}),
+  ...(standing ? { trailing: standing } : {}),
 });
 
 
@@ -119,9 +121,11 @@ export function SurveyCapture({ id }: { id: string }) {
     (err) => (err instanceof Error && err.message ? err.message : "Could not load the development agents."),
   );
 
-  const answered = useMemo(() => new Set(task?.answered ?? []), [task]);
-  const isAnsweredFarmer = (f: ApiFarmer) => answered.has(apiFarmerId(f)) || answered.has(f.internal_record_id);
-  const duplicate = Boolean(farmer && isAnsweredFarmer(farmer));
+  // One response per farmer per survey, whatever its consent: a farmer who answered or declined is stopped here, before
+  // the form, not by the backend at submit (DA-675).
+  const standingOf = (f: ApiFarmer): FarmerStanding => farmerStanding(task, [apiFarmerId(f), f.internal_record_id]);
+  const standing = farmer ? standingOf(farmer) : null;
+  const duplicate = standing !== null;
 
   // The consent step, then the Supervisor's questions (stored consent / auto rows of older templates are dropped).
   const parameters = useMemo(() => [CONSENT_STEP, ...(task?.parameters ?? []).filter((p) => p.type !== "consent" && p.type !== "auto")], [task]);
@@ -239,7 +243,7 @@ export function SurveyCapture({ id }: { id: string }) {
 
   const onSubmit = () => {
     if (declined) {
-      submit("declined");
+      void submit("declined");
       return;
     }
     if (missing.length > 0) {
@@ -248,7 +252,7 @@ export function SurveyCapture({ id }: { id: string }) {
       setStep(shown.indexOf(missing[0]));
       return;
     }
-    submit("granted");
+    void submit("granted");
   };
 
   const progress = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0;
@@ -400,14 +404,20 @@ export function SurveyCapture({ id }: { id: string }) {
                 setStatus(null);
                 resetCapture();
               }}
-              options={withPicked(farmerPick.items.map((f) => farmerOption(f, isAnsweredFarmer(f))), farmer && farmerOption(farmer, isAnsweredFarmer(farmer)))}
+              options={withPicked(farmerPick.items.map((f) => farmerOption(f, standingOf(f))), farmer && farmerOption(farmer, standing))}
               onSearch={farmerPick.onSearch}
               placeholder="Select farmer…"
               searchPlaceholder="Search name, Farmer-ID or phone…"
               noResultsText={farmerPick.loading ? "Loading farmers…" : (farmerPick.error ?? "No farmer found in your area")}
             />
             {farmerPick.error && <p className="mt-1.5 text-[12.5px] font-medium text-danger">{farmerPick.error}</p>}
-            {duplicate && !done && <p className="mt-1.5 text-[12.5px] font-medium text-danger">A response for this farmer already exists for this survey — one response per farmer.</p>}
+            {duplicate && !done && status !== "Declined" && (
+              <p className="mt-1.5 text-[12.5px] font-medium text-danger">
+                {standing === "declined"
+                  ? "This farmer declined consent for this survey, so it cannot be filled for them again. Select another farmer."
+                  : "This farmer has already answered this survey. One response per farmer: select another farmer."}
+              </p>
+            )}
           </div>
 
           {farmer && (
@@ -497,16 +507,16 @@ export function SurveyCapture({ id }: { id: string }) {
               </div>
               <h2 className="text-[19px] sm:text-[20px] font-bold text-ink">Consent declined — response ended</h2>
               <p className="mt-1.5 max-w-md text-[13px] sm:text-[13.5px] text-ink-soft leading-relaxed">
-                Only the declined consent is recorded. The farmer is not counted as a respondent and can be asked again later.
+                Only the declined consent is recorded. The farmer is not counted as a respondent, and this survey cannot be filled for them again.
               </p>
-              <Button type="button" variant="outline" onClick={() => { setStatus(null); resetCapture(); }} className="mt-6 h-10 px-6">
-                Back to questions
+              <Button type="button" variant="outline" onClick={() => { setFarmer(null); setStatus(null); resetCapture(); }} className="mt-6 h-10 px-6">
+                Next farmer
               </Button>
             </div>
           ) : !canCapture ? (
             <div className="flex flex-1 min-h-[480px] flex-col items-center justify-center gap-2 p-8 text-center">
               <p className="text-[15px] font-semibold text-ink">
-                {readOnly ? "Capture is not available" : duplicate ? "This farmer has already answered" : farmer && needsCollector ? "Select the DA you are collecting for" : "Select a farmer to begin"}
+                {readOnly ? "Capture is not available" : standing === "declined" ? "This farmer declined consent for this survey" : duplicate ? "This farmer has already answered" : farmer && needsCollector ? "Select the DA you are collecting for" : "Select a farmer to begin"}
               </p>
               <p className="max-w-md text-[13.5px] text-ink-soft">{questionTotal} question{questionTotal === 1 ? "" : "s"} · consent is taken first.</p>
             </div>

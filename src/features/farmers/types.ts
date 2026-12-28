@@ -1,7 +1,13 @@
 export type FarmerStatus = "Verified" | "Pending" | "Flagged";
 
-/** What the portal shows for a registry status: an approved farmer is Active, every other one Inactive. */
-export type FarmerActivity = "Active" | "Inactive";
+/** The Farmer Registry's record_status of a farmer. */
+export type FarmerRecordStatus = "ACTIVE" | "INACTIVE" | "ARCHIVED";
+
+/** Every record_status, in the order the Status filter offers them. */
+export const FARMER_RECORD_STATUSES: FarmerRecordStatus[] = ["ACTIVE", "INACTIVE", "ARCHIVED"];
+
+/** What the portal shows for a farmer's status: their record_status (Active, Inactive, Archived). */
+export type FarmerActivity = "Active" | "Inactive" | "Archived";
 
 export interface Farmer {
   id: string;
@@ -29,6 +35,8 @@ export interface Farmer {
   status: FarmerStatus;
   /** Why the record is Pending / Flagged (shown on hover); undefined when Verified. */
   statusReason?: string;
+  /** The registry's record_status (ACTIVE, INACTIVE, ARCHIVED), when it sent one: what the Status column shows. */
+  recordStatus?: string;
   totalPlots: number;
   /** The registry sent no plot count. */
   plotsUnknown?: boolean;

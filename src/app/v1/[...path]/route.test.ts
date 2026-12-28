@@ -146,3 +146,11 @@ it("sends Crop Sown routes to CROP_SOWN_BASE_URL + /v1/... when it is set", asyn
     delete process.env.CROP_SOWN_BASE_URL;
   }
 });
+
+it("sends the language chosen in the portal as Accept-Language, not the browser's own", async () => {
+  const browser = { "accept-language": "om-ET,om;q=0.9" };
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { ...browser, cookie: "portal_language=am" } }));
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { ...browser, cookie: "portal_language=om" } }));
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: browser }));
+  expect(calls.map((c) => c.headers["accept-language"])).toEqual(["am", "en", "en"]);
+});

@@ -17,7 +17,7 @@ import { AddCertificateModal } from "./AddCertificateModal";
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Name", "Organisation", "Credential ID"]);
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 interface CertificateFilters extends FilterSelection {
   provenance: Set<string>;

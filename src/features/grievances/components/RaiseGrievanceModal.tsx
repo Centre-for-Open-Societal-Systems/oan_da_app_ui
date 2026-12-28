@@ -11,7 +11,7 @@ import { LAZY_OPTIONS_LIMIT, useLazyOptions } from "@/components/ui/useLazyOptio
 import { Textarea } from "@/components/ui/Textarea";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Banner } from "@/components/ui/Banner";
-import { cn } from "@/lib/utils";
+import { cn, EMAIL_PATTERN } from "@/lib/utils";
 import { logFailedRequest } from "@/lib/devLog";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
@@ -53,7 +53,7 @@ type Result = { kind: "draft" } | { kind: "sent"; result: SubmitGrievanceResult 
 
 const DA_SUBMITTER_TYPE = "Development Agent";
 /** An email address as the form accepts it: something@domain.tld, no spaces. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = EMAIL_PATTERN;
 const SUBMITTER_TYPES_FALLBACK = ["Individual Farmer", "Cooperative", DA_SUBMITTER_TYPE, "FPO", "NGO", "Woreda/Kebele Body"];
 /** The Grievance Service's min_description_length. */
 const MIN_DESCRIPTION = 20;
@@ -521,12 +521,12 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
           </FormField>
 
           <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3.5 sm:p-4">
-            <label className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
-              <span className="mt-0.5 shrink-0"><Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} /></span>
+            <label htmlFor="grievance-consent" className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
+              <span className="mt-0.5 shrink-0"><Checkbox id="grievance-consent" checked={consent} onChange={(e) => setConsent(e.target.checked)} /></span>
               <span>The submitter consents to sharing this grievance with the Grievance Service.</span>
             </label>
-            <label className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
-              <span className="mt-0.5 shrink-0"><Checkbox checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /></span>
+            <label htmlFor="grievance-anonymous" className="flex items-start gap-2.5 text-[13.5px] text-ink cursor-pointer select-none">
+              <span className="mt-0.5 shrink-0"><Checkbox id="grievance-anonymous" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /></span>
               <span>Submit anonymously (hide the submitter&rsquo;s identity in reports).</span>
             </label>
           </div>

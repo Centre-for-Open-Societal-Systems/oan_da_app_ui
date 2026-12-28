@@ -45,7 +45,7 @@ export function useUserNames(): (id: string | null | undefined) => string | null
   const [names, setNames] = useState<Map<string, string> | null>(null);
   useEffect(() => {
     let live = true;
-    Promise.all([listWholeTeam().catch(() => []), fetchMyTeamTree().then((t) => t.tree).catch(() => null)]).then(
+    void Promise.all([listWholeTeam().catch(() => []), fetchMyTeamTree().then((t) => t.tree).catch(() => null)]).then(
       ([agents, tree]) => live && setNames(userNamesFrom(agents, tree, me)),
     );
     return () => {

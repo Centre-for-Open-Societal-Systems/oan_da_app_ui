@@ -1,3 +1,4 @@
+import { newOperationId } from "@/lib/opId";
 import { authRequest } from "@/features/auth";
 import { scheduledAt, toSchedule } from "@/lib/schedule";
 import { newestFirst } from "@/lib/utils";
@@ -376,15 +377,15 @@ export const canLogOutcome = (v: Pick<VisitRecord, "physicalStatus">) => v.physi
 export const formatVisitTime = (iso: string | null) =>
   iso ? `${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${iso.slice(11, 16)}` : "";
 
-/** Id for one device operation (client_op_id). randomUUID needs https or localhost; plain http falls back to time + random. */
-export const newClientOpId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+/** Id for one device operation (client_op_id). */
+export const newClientOpId = newOperationId;
 
-/** Rescheduling and cancelling work on visits not yet closed; the backend refuses the rest. */
-export const canReschedule = (v: Pick<VisitRecord, "physicalStatus">) => v.physicalStatus === "Planned" || v.physicalStatus === "Confirmed";
+/** The backend reschedules a Planned, Confirmed or Missed visit and cancels one not yet closed; it refuses the rest. */
+export const canReschedule = (v: Pick<VisitRecord, "physicalStatus">) => ["Planned", "Confirmed", "Missed"].includes(v.physicalStatus ?? "");
 export const canCancel = (v: Pick<VisitRecord, "physicalStatus">) => ["Planned", "Confirmed", "In progress"].includes(v.physicalStatus ?? "");
 
 /**
- * POST /visits/{id}/reschedule. The old visit becomes Rescheduled; the answer is the NEW Planned visit
+ * POST /visits/{id}/reschedule. The old visit becomes Superseded; the answer is the NEW Planned visit
  * (its `rescheduled_from` points back).
  */
 export async function rescheduleVisit(visitId: string, { date, time, reason }: { date: string; time: string; reason: string }): Promise<ApiVisit> {

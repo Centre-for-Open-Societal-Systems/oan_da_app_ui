@@ -118,7 +118,7 @@ export function CreateKnowledgeModal({ isOpen, initialKind = "article", editing,
   useEffect(() => {
     if (!isOpen) return;
     let live = true;
-    listKbCategories().then((c) => live && setCategories(c));
+    void listKbCategories().then((c) => live && setCategories(c));
     return () => {
       live = false;
     };

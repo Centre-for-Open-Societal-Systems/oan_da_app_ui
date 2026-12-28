@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
-import { cn } from "@/lib/utils";
+import { cn, EMAIL_PATTERN } from "@/lib/utils";
 import { AreaPicker, EMPTY_AREA, type AreaSelection } from "@/features/geo";
 import { EXPERTISE_AREAS, createAdvisor, describeAdvisorError, type Advisor, type AdvisorStatus, type ExpertiseArea } from "@/features/communication";
 
@@ -71,7 +71,7 @@ export function AddAdvisorModal({ onClose, onAdded }: { onClose: () => void; onA
     if (!form.unit.trim()) next.unit = "Enter the MoA unit or directorate";
     if (!area.region || !area.woreda) next.area = "Select the region, zone and woreda";
     if (!/^\+?251\s?9\d(\s?\d){7}$/.test(form.phone.trim())) next.phone = "Use an Ethiopian mobile number, e.g. +251 91 234 5678";
-    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = "Enter a valid email";
+    if (!EMAIL_PATTERN.test(form.email.trim())) next.email = "Enter a valid email";
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -140,7 +140,7 @@ export function AddAdvisorModal({ onClose, onAdded }: { onClose: () => void; onA
         <FormField label="Mobile number" htmlFor="adv-phone" required {...note("Ethiopian mobile number, e.g. +251 91 234 5678.", errors.phone, breaks(form.phone, /^\+?251\s?9\d(\s?\d){7}$/))} className={FIELD}>
           <Input id="adv-phone" type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+251 91 234 5678" className={CONTROL} />
         </FormField>
-        <FormField label="Email" htmlFor="adv-email" required {...note("A valid email address.", errors.email, breaks(form.email, /^\S+@\S+\.\S+$/))} className={FIELD}>
+        <FormField label="Email" htmlFor="adv-email" required {...note("A valid email address.", errors.email, breaks(form.email, EMAIL_PATTERN))} className={FIELD}>
           <Input id="adv-email" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="name@moa.gov.et" className={CONTROL} />
         </FormField>
         <FormField label="Availability" htmlFor="adv-availability" className={cn(FIELD, "sm:col-span-2")}>

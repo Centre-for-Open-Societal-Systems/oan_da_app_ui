@@ -58,6 +58,7 @@ export function DeferSlaModal({ onClose, onSubmit }: DeferSlaModalProps) {
   return createPortal(
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px]"
+      role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -12,7 +12,7 @@ export function useKbCategoryLabels(version = 0): (categoryId: string | null | u
   const [labels, setLabels] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
-    kbCategoryLabels().then((map) => live && setLabels(map));
+    void kbCategoryLabels().then((map) => live && setLabels(map));
     return () => {
       live = false;
     };

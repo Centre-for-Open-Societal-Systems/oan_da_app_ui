@@ -1,10 +1,20 @@
 import type { FilterFieldConfig, FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import type { FilterOption } from "@/components/ui/FilterDropdown";
-import type { Farmer, FarmerActivity, FarmerStatus } from "./types";
+import { FARMER_RECORD_STATUSES, type Farmer, type FarmerActivity, type FarmerStatus } from "./types";
 
 export type { FilterOption };
 
-export const farmerActivity = (status: FarmerStatus): FarmerActivity => (status === "Verified" ? "Active" : "Inactive");
+const ACTIVITY: Record<string, FarmerActivity> = { ACTIVE: "Active", INACTIVE: "Inactive", ARCHIVED: "Archived" };
+
+/**
+ * The status a farmer shows: their record_status (ACTIVE → Active, INACTIVE → Inactive, ARCHIVED → Archived). A
+ * farmer without one reads from the registration state: an approved farmer is Active, every other one Inactive.
+ */
+export function farmerActivity(status: FarmerStatus, recordStatus?: string | null): FarmerActivity {
+  const known = ACTIVITY[(recordStatus ?? "").trim().toUpperCase()];
+  if (known) return known;
+  return status === "Verified" ? "Active" : "Inactive";
+}
 
 // Option lists (with registry-wide counts) for the column filter dropdowns and the Advanced Filters panel.
 export const CROP_OPTIONS: FilterOption[] = [
@@ -23,13 +33,8 @@ export const LIVESTOCK_OPTIONS: FilterOption[] = [
   { value: "Poultry", label: "Poultry", count: 197 },
 ];
 
-export const STATUS_OPTIONS: FilterOption[] = [
-  { value: "Verified", label: "Verified", count: 109 },
-  { value: "Pending", label: "Pending approval", count: 109 },
-  { value: "Enrolling", label: "Enrolling", count: 109 },
-  { value: "Inactive", label: "Inactive", count: 109 },
-  { value: "Flagged", label: "Flagged", count: 2 },
-];
+/** The Status filter: the registry's record_status values, by their code. */
+export const STATUS_OPTIONS: FilterOption[] = FARMER_RECORD_STATUSES.map((value) => ({ value, label: ACTIVITY[value] }));
 
 export const EDUCATION_OPTIONS: FilterOption[] = [
   { value: "None", label: "No formal education", count: 512 },
@@ -75,7 +80,7 @@ export function applyFilters(farmers: Farmer[], filters: FarmerFilters): Farmer[
     (farmer) =>
       matchesKebele(farmer, filters.kebele) &&
       (filters.crop.size === 0 || filters.crop.has(farmer.crop)) &&
-      (filters.livestock.size === 0 || filters.livestock.has(farmer.livestock)) &&
-      (filters.status.size === 0 || filters.status.has(farmerActivity(farmer.status))),
+      // Status is not checked here: the list asks the backend for it (filter_by.record_status).
+      (filters.livestock.size === 0 || filters.livestock.has(farmer.livestock)),
   );
 }

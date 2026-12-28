@@ -66,7 +66,7 @@ export function parentCodesFor(
 ): string[] | null {
   const parent = PARENT[level];
   if (!parent) return [GEO_ROOT];
-  if (selection[parent].size > 0) return [...selection[parent]].sort();
+  if (selection[parent].size > 0) return [...selection[parent]].sort((a, b) => a.localeCompare(b));
   if (fixed[parent]) return [fixed[parent]];
   const grand = PARENT[parent];
   if (grand && (selection[grand].size > 0 || fixed[grand])) return loaded[parent] ?? null;
@@ -107,7 +107,7 @@ export const countAreaFilters = (selection: AreaFilterSelection): number => AREA
 export function areaFilterBy(selection: AreaFilterSelection): Record<string, { in: string[] }> {
   const out: Record<string, { in: string[] }> = {};
   for (const level of AREA_LEVELS) {
-    if (selection[level].size > 0) out[`${level}_code`] = { in: [...selection[level]].sort() };
+    if (selection[level].size > 0) out[`${level}_code`] = { in: [...selection[level]].sort((a, b) => a.localeCompare(b)) };
   }
   return out;
 }
@@ -129,6 +129,8 @@ export interface AreaFilterField {
   emptyText?: string;
   /** Shown under the field when it narrows several areas chosen one level up. */
   hint?: string;
+  /** Always true: one area per level, picked from a searchable list. */
+  single: true;
 }
 
 /** The filter fields of `levels`, with their options (values are geo codes), placeholder, empty text and hint. */
@@ -146,6 +148,7 @@ export function areaFilterFields(levels: AreaLevel[], selection: AreaFilterSelec
       options: (areas ?? []).map((a) => ({ value: a.code, label: a.name })),
       emptyText: chooseParent ?? (areas === null ? "Loading…" : undefined),
       hint: narrows ? `Only the chosen ${PLURAL[level]} are listed: a ${AREA_LABELS[parent]} with none chosen here is left out.` : undefined,
+      single: true,
     };
   });
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { mapWithLimit } from "@/lib/async";
 import { logFailedRequest } from "@/lib/devLog";
-import { apiFarmerToFarmer, fetchFarmerDetails, listFarmers } from "./farmersApi";
+import { ALL_FARMER_STATUSES, apiFarmerToFarmer, fetchFarmerDetails, listFarmers } from "./farmersApi";
 
 /** Farmer-ID lookups run at once. */
 const NAME_LOOKUP_CONCURRENCY = 4;
@@ -37,7 +37,7 @@ async function lookupFarmer(farmerId: string): Promise<FarmerRef | null> {
   if (!id) return null;
   if (known.has(id)) return known.get(id) ?? null;
   try {
-    const { items } = await listFarmers({ searchText: id, pageSize: NAME_LOOKUP_PAGE_SIZE });
+    const { items } = await listFarmers({ searchText: id, pageSize: NAME_LOOKUP_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES });
     const row = items.find((f) => f.functional_record_id?.toLowerCase() === id.toLowerCase() || f.internal_record_id === id);
     if (!row) {
       // An internal UUID the list search does not find (e.g. a farmer outside a DA's own list): the farmer's record
@@ -74,7 +74,7 @@ export async function lookupFarmerName(farmerId: string): Promise<string | null>
  * Farmer-ID maps to itself without a call.
  */
 export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<string, string | null> {
-  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort().join("|");
+  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).join("|");
   const [ids, setIds] = useState<Record<string, string | null>>({});
   useEffect(() => {
     if (!key) return;
@@ -82,7 +82,7 @@ export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<str
     const all = key.split("|");
     const direct = Object.fromEntries(all.filter((id) => /^FR-/i.test(id)).map((id) => [id, id]));
     const todo = all.filter((id) => !/^FR-/i.test(id));
-    mapWithLimit(todo, NAME_LOOKUP_CONCURRENCY, async (id) => [id, (await lookupFarmer(id))?.functionalId ?? null] as const).then(
+    void mapWithLimit(todo, NAME_LOOKUP_CONCURRENCY, async (id) => [id, (await lookupFarmer(id))?.functionalId ?? null] as const).then(
       (pairs) => current && setIds((prev) => ({ ...prev, ...direct, ...Object.fromEntries(pairs) })),
     );
     return () => {
@@ -97,13 +97,13 @@ export function useFarmerFunctionalIds(farmerIds: readonly string[]): Record<str
  * entry while it is still being looked up.
  */
 export function useFarmerNames(farmerIds: readonly string[]): Record<string, string | null> {
-  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort().join("|");
+  const key = [...new Set(farmerIds.map((id) => id.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).join("|");
   const [names, setNames] = useState<Record<string, string | null>>({});
   useEffect(() => {
     if (!key) return;
     let current = true;
     const ids = key.split("|");
-    mapWithLimit(ids, NAME_LOOKUP_CONCURRENCY, async (id) => [id, await lookupFarmerName(id)] as const).then(
+    void mapWithLimit(ids, NAME_LOOKUP_CONCURRENCY, async (id) => [id, await lookupFarmerName(id)] as const).then(
       (pairs) => current && setNames((prev) => ({ ...prev, ...Object.fromEntries(pairs) })),
     );
     return () => {
@@ -125,7 +125,7 @@ export function useFarmerIdsMatching(query: string): ReadonlySet<string> | null 
     if (!search) return;
     let current = true;
     const timer = setTimeout(() => {
-      listFarmers({ searchText: search, pageSize: FARMER_SEARCH_PAGE_SIZE }).then(
+      listFarmers({ searchText: search, pageSize: FARMER_SEARCH_PAGE_SIZE, recordStatus: ALL_FARMER_STATUSES }).then(
         ({ items }) => {
           const ids = new Set<string>();
           for (const row of items) {

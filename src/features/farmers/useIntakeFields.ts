@@ -16,7 +16,7 @@ export function useIntakeFields(tab: string) {
   useEffect(() => {
     if (!form) return;
     let live = true;
-    loadIntakeForm(form).then((intake) => live && intake && setLoaded({ form, intake }));
+    void loadIntakeForm(form).then((intake) => live && intake && setLoaded({ form, intake }));
     return () => {
       live = false;
     };

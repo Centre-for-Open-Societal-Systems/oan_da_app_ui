@@ -25,6 +25,7 @@ import {
   yesValue,
   planQuestion,
   deriveValues,
+  describeIntakeSubmitError,
   describeRegistryIntakeError,
   emptyValues,
   fieldId,
@@ -201,6 +202,7 @@ function RowCard({ title, index, onRemove, children }: { title: string; index: n
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-2xs transition-all duration-200 hover:border-slate-300 hover:shadow-xs">
       <div
+        role="presentation"
         onClick={() => setIsOpen((prev) => !prev)}
         className={cn("flex cursor-pointer select-none items-center justify-between px-4 py-2.5 transition-colors sm:px-5", isOpen ? "border-b border-line bg-slate-50/80 hover:bg-slate-100/70" : "bg-white hover:bg-slate-50")}
       >
@@ -208,7 +210,7 @@ function RowCard({ title, index, onRemove, children }: { title: string; index: n
           <span className="flex h-6 min-w-6 items-center justify-center rounded-md border border-emerald-200/80 bg-emerald-50 px-1.5 text-[11px] font-bold text-brand-green shadow-2xs">#{index + 1}</span>
           <h4 className="text-[14px] font-bold tracking-tight text-ink">{title}</h4>
         </div>
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2" role="presentation" onClick={(e) => e.stopPropagation()}>
           {onRemove && (
             <button
               type="button"
@@ -780,7 +782,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
       setProgress(done);
       setReference(done.reference ?? null);
     } catch (err) {
-      setNotice({ tone: "error", title: `${title} not submitted`, body: `${describeRegistryIntakeError(err)} Submit again to retry: sections already saved are not sent twice.` });
+      setNotice({ tone: "error", title: `${title} not submitted`, body: describeIntakeSubmitError(err) });
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setConfirming(false);
@@ -822,7 +824,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
         if (field.landPicker && !field.readOnly) {
           const earlier = field.earlier && (field.earlier.clusterPlan || refusesPlan(s, field, row)) ? plansFor(s, field) : undefined;
           const records = earlier ? plansOf(earlier.state, field) : [];
-          // The ids the land picked goes by: its record id, and its Land ID as people know it.
+          // The ids the land picked goes by: its Land ID, and its registry record id.
           const idsOf = (landId: string | undefined, land?: IntakeLand | null) => [landId ?? "", ...((land ?? (lands.status === "ready" ? lands.lands.find((l) => l.id === landId) : undefined))?.aliases ?? [])].filter(Boolean);
           const clusterPlan = (rec: Parameters<typeof clusterPlanPatch>[1], next: IntakeRow) => clusterPlanPatch(field, rec, next, heldClusterPlan(records, field, row));
           const overlooked = earlier && !field.earlier?.clusterPlan ? overlookedPlan(records, field, row) : undefined;

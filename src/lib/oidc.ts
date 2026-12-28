@@ -2,6 +2,7 @@
 // Keycloak client. No cookie or server is involved, so it works the same on localhost and on the deployed host.
 //   Keycloak client: public (Client authentication Off), Standard flow On, PKCE S256, with this app's
 //   /auth/callback as a valid redirect URI and this app's origin as a web origin (the token calls are cross-origin).
+import { stripEnd } from "./utils";
 import { ApiError } from "@/lib/api";
 
 /** Client id of the public Keycloak client. Leave unset to sign in through IAM instead. */
@@ -20,7 +21,7 @@ interface Pending {
   verifier: string;
 }
 
-const base64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const base64Url = (bytes: Uint8Array) => stripEnd(btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_"), "=");
 const randomString = (bytes = 32) => base64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 const challengeOf = async (verifier: string) => base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
 

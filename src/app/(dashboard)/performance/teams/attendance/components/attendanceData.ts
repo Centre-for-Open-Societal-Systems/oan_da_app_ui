@@ -210,7 +210,7 @@ export interface AttendanceSource {
 export const EMPTY_SOURCE: AttendanceSource = { agents: [], day: () => undefined };
 
 function parseHoursToMinutes(hoursStr: string): number {
-  const match = hoursStr.match(/(\d+)h\s*(\d+)m/);
+  const match = hoursStr.match(/(\d{1,5})h\s{0,5}(\d{1,5})m/);
   if (!match) return 0;
   return Number(match[1]) * 60 + Number(match[2]);
 }

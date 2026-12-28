@@ -161,7 +161,7 @@ export function templatePatch(before: TemplateInput, after: TemplateInput): Temp
   if (!same(after.languages, before.languages)) patch.languages = after.languages;
   if (after.targetFarmers !== before.targetFarmers) patch.targetFarmers = after.targetFarmers;
   if (!same(questionBodies(after), questionBodies(before))) patch.questions = questionBodies(after);
-  if (after.assignmentMode !== before.assignmentMode || (after.assignmentMode === "Selected" && !same([...after.assignedUsers].sort(), [...before.assignedUsers].sort()))) {
+  if (after.assignmentMode !== before.assignmentMode || (after.assignmentMode === "Selected" && !same([...after.assignedUsers].sort((a, b) => a.localeCompare(b)), [...before.assignedUsers].sort((a, b) => a.localeCompare(b))))) {
     patch.assignmentMode = after.assignmentMode;
     patch.assignedUsers = after.assignmentMode === "Selected" ? after.assignedUsers : [];
   }

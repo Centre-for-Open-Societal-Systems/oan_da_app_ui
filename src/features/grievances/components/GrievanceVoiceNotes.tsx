@@ -24,7 +24,7 @@ export function GrievanceVoiceNotes({ ticketId }: { ticketId: string }) {
   useEffect(() => {
     let live = true;
     const urls: string[] = [];
-    (async () => {
+    void (async () => {
       const audio = (await listGrievanceEvidence(ticketId).catch(() => [])).filter(isVoiceAttachment);
       const items = await Promise.all(
         audio.map(async (attachment): Promise<Voice> => {

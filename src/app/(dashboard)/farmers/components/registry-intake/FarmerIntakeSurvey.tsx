@@ -72,16 +72,17 @@ const landIdOf = (land: ApiLandRecord): string => {
 
 /**
  * A plot as the land picker offers it, "Land ID BLEN-LAND-1 · Owner · Adi Hageray": its id, ownership and Kebele by
- * name, leaving out what the registry does not hold. Stored by its record id.
+ * name, leaving out what the registry does not hold. Stored by its Land ID (land_id, BLEN-LAND-1); its record id
+ * only when the registry sends no Land ID.
  */
 function toIntakeLand(land: ApiLandRecord): IntakeLand {
   const plot = apiPlotToPlot(land);
   const kebele = areaName(land.land_kebele);
   const known = landIdOf(land);
   return {
-    id: land.internal_record_id,
-    // An earlier record (a cluster plan) may name the land by its Land ID instead.
-    ...(known !== land.internal_record_id ? { aliases: [known] } : {}),
+    id: known,
+    // An earlier record (a cluster plan) may name the land by its record id instead.
+    ...(known !== land.internal_record_id ? { aliases: [land.internal_record_id] } : {}),
     label: [`Land ID ${known}`, plot.tenure !== "—" ? plot.tenure : null, kebele && kebele !== AREA_NOT_FOUND ? kebele : null].filter(Boolean).join(" · "),
     values: Object.fromEntries(Object.entries(LAND_FILL).map(([column, read]) => [column, read(land)])),
   };

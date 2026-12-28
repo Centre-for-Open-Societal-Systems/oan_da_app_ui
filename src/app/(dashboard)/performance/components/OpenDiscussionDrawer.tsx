@@ -21,7 +21,7 @@ const DISCUSSION = {
   suggests: 45,
 };
 
-const numericTarget = (target: string) => (target.endsWith("%") ? parseInt(target, 10) : null);
+const numericTarget = (target: string) => (target.endsWith("%") ? Number.parseInt(target, 10) : null);
 
 // Right-hand drawer to answer an agent's target discussion: keep the target or change it, with a reply.
 export function OpenDiscussionDrawer({ kpi, onClose, onSend }: OpenDiscussionDrawerProps) {
@@ -52,7 +52,7 @@ export function OpenDiscussionDrawer({ kpi, onClose, onSend }: OpenDiscussionDra
 
   return createPortal(
     <div className="fixed inset-0 z-[100]">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/30" />
+      <div role="presentation" onClick={onClose} className="absolute inset-0 bg-ink/30" />
       <aside role="dialog" aria-modal="true" aria-labelledby={`${uid}-title`} className="absolute right-0 top-0 flex h-full w-full max-w-[420px] flex-col bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-3">
