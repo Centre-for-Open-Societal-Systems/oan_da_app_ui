@@ -18,8 +18,10 @@ import {
   fetchGrievanceOptions,
   grievanceDescription,
   grievanceClassification,
+  grievanceTypesOf,
   isVoiceNote,
   newClientOpId,
+  otherCategoryOf,
   selfSubmitter,
   submitGrievance,
   toEthiopianMobile,
@@ -154,6 +156,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   // Classification
   const [serviceCategory, setServiceCategory] = useState("");
   const [grievanceType, setGrievanceType] = useState("");
+  // The category starts on the first one in the list; this tells a category the user picked from that default.
+  const [categoryChosen, setCategoryChosen] = useState(false);
 
   // Administrative area: the Kebele from the Master Data picker (AreaPicker). The levels /me gives are locked; the rest are picked.
   const [kebeleCode, setKebeleCode] = useState("");
@@ -203,14 +207,16 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const minDescription = options?.minDescriptionLength ?? MIN_DESCRIPTION;
   // A voice note can stand in for the typed description.
   const hasVoiceNote = !!voiceNote || attachments.some(isVoiceNote);
-  const grievanceTypes = useMemo(() => {
-    const sub = options?.categories.find((c) => c.value === serviceCategory)?.subcategories ?? [];
-    if (sub.length > 0) return sub;
-    // A flat list narrowed to the category when its types name one; otherwise every type.
-    const all = options?.grievanceTypes ?? [];
-    const mine = all.filter((t) => t.category === serviceCategory);
-    return mine.length > 0 ? mine : all;
-  }, [options, serviceCategory]);
+  // A voice grievance the user has not classified goes under the service's "Other" category, and the form shows it.
+  const otherCategory = otherCategoryOf(options);
+  const autoOther = hasVoiceNote && !categoryChosen && !!otherCategory;
+  const shownCategory = autoOther ? otherCategory : serviceCategory;
+  const grievanceTypes = useMemo(() => grievanceTypesOf(options, shownCategory), [options, shownCategory]);
+  // A type picked under another category is not carried over.
+  const shownType = grievanceTypes.some((t) => t.value === grievanceType) ? grievanceType : "";
+  const classification = grievanceClassification(options, shownCategory, shownType, hasVoiceNote);
+  // With a voice note the type may stay empty when the category has an "Other" type to send in its place.
+  const typeOptional = hasVoiceNote && !!grievanceClassification(options, shownCategory, "", true).type;
 
   const submitterTypes = options?.submitterTypes?.length ? options.submitterTypes : SUBMITTER_TYPES_FALLBACK;
 
@@ -247,7 +253,7 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const reset = () => {
     setDescription(""); setDesiredOutcome("");
     setSubmitterName(""); setContactMobile(""); setContactEmail(""); setFarmerRef(farmerId ?? ""); setPickedFarmer(null); setLookup(null);
-    setGrievanceType(""); clearArea();
+    setGrievanceType(""); setCategoryChosen(false); clearArea();
     setConsent(true); setAnonymous(false); setAttachments([]); setVoiceNote(null);
     setError(null); setResult(null);
     setClientOpId(newClientOpId());
@@ -257,7 +263,6 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     setSubmitting(true);
     setError(null);
     try {
-      const classification = grievanceClassification(options, serviceCategory, grievanceType, hasVoiceNote);
       const sent = await submitGrievance({
         // The form has no Subject (DA-619), as on the Grievance Service's own form, but POST /grievances still asks for
         // one: the grievance type's name is sent, which is what the lists show as a grievance's title.
@@ -297,8 +302,10 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const canSubmit =
     (forWhom !== "farmer" || !!farmerRef.trim()) &&
     (hasVoiceNote || description.trim().length >= minDescription) &&
-    // With a voice note the type may stay empty: category and type are then sent as "Other".
-    (hasVoiceNote || (!!serviceCategory && !!grievanceType)) &&
+    // The service's lists must have loaded: the category and type sent are always ones it offers.
+    !!options &&
+    !!classification.category &&
+    !!classification.type &&
     effectiveName.trim().length >= 2 &&
     !!mobileToSend &&
     emailValid &&
@@ -497,14 +504,14 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
           {/* Classification */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <FormField label="Service category" htmlFor="grv-cat" required={!hasVoiceNote}>
-              <Select id="grv-cat" value={serviceCategory} disabled={!options} onChange={(e) => { setServiceCategory(e.target.value); setGrievanceType(""); }}>
+            <FormField label="Service category" htmlFor="grv-cat" required {...(autoOther ? { hint: "Set to Other for a voice recording. Choose another category if you know it." } : {})}>
+              <Select id="grv-cat" value={shownCategory} disabled={!options} onChange={(e) => { setServiceCategory(e.target.value); setCategoryChosen(true); setGrievanceType(""); }}>
                 {!options && <option value="">Loading…</option>}
                 {options?.categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </Select>
             </FormField>
-            <FormField label="Grievance type" htmlFor="grv-type" required={!hasVoiceNote} {...(hasVoiceNote && !grievanceType ? { hint: "Optional with a voice recording: left empty, category and type are sent as Other." } : {})}>
-              <Select id="grv-type" value={grievanceType} disabled={grievanceTypes.length === 0} onChange={(e) => setGrievanceType(e.target.value)}>
+            <FormField label="Grievance type" htmlFor="grv-type" required={!typeOptional} {...(typeOptional && !shownType ? { hint: "Optional with a voice recording: left empty, it is sent as Other." } : {})}>
+              <Select id="grv-type" value={shownType} disabled={grievanceTypes.length === 0} onChange={(e) => setGrievanceType(e.target.value)}>
                 <option value="">{grievanceTypes.length === 0 ? "—" : "Select…"}</option>
                 {grievanceTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>

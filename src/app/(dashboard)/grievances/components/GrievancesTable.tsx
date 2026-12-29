@@ -133,7 +133,13 @@ export function GrievancesTable() {
   const locationText = useAreaText([...pageRows.map((g) => g.location), ...(lists?.locations ?? [])]);
   const rows = useMemo(() => pageRows.map((g) => (g.location ? { ...g, location: locationText(g.location) } : g)), [pageRows, locationText]);
   /** Opens a ticket by its number (the original of a duplicate): the row when it is on this page, else read from the API. */
-  const openTicket = (ticketId: string) => setSelected(rows.find((g) => g.ticketId === ticketId) ?? grievanceStub(ticketId));
+  const ticketOf = (ticketId: string) => rows.find((g) => g.ticketId === ticketId) ?? grievanceStub(ticketId);
+  // The duplicate an original was opened from in the detail view, so the user can go back to it.
+  const [cameFrom, setCameFrom] = useState<Grievance | null>(null);
+  const openTicket = (ticketId: string) => {
+    setCameFrom(null);
+    setSelected(ticketOf(ticketId));
+  };
 
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<Grievance | null>(null);
@@ -343,7 +349,16 @@ export function GrievancesTable() {
         }}
       />
 
-      {selected && <GrievanceDetailModal key={selected.ticketId} grievance={selected} onClose={() => setSelected(null)} onOpenTicket={openTicket} />}
+      {selected && (
+        <GrievanceDetailModal
+          key={selected.ticketId}
+          grievance={selected}
+          onClose={() => { setSelected(null); setCameFrom(null); }}
+          onOpenTicket={(ticketId) => { setCameFrom(selected); setSelected(ticketOf(ticketId)); }}
+          backTo={cameFrom?.ticketId}
+          onBack={() => { setSelected(cameFrom); setCameFrom(null); }}
+        />
+      )}
       {uploading && (
         <UploadEvidenceModal
           key={uploading.ticketId}

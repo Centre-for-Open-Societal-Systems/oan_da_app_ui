@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   caseFromApi,
   fetchGrievance,
   fetchGrievanceOptions,
   grievanceStub,
+  ticketUnavailable,
   fetchGrievanceSummary,
   fetchGrievanceTimeline,
   listEveryGrievance,
@@ -267,6 +269,14 @@ describe("mapping", () => {
     expect(caseFromApi(toGrievance(row), { ...detail, duplicate_of: "3-001-002A-0" }, []).grievance.duplicateOf).toBe("3-001-002A-0");
     expect(caseFromApi(toGrievance({ ...row, duplicate_of: "3-001-002A-0" }), detail, []).grievance.duplicateOf).toBe("3-001-002A-0");
     expect(caseFromApi(toGrievance(row), detail, []).grievance.duplicateOf).toBeUndefined();
+  });
+
+  it("says why a ticket cannot be shown", () => {
+    expect(ticketUnavailable(new ApiError("Forbidden", 403))).toBe("You can't view this ticket: it is outside your area.");
+    expect(ticketUnavailable(new ApiError("Not found", 404))).toBe("This ticket was not found.");
+    // Any other failure keeps its own message.
+    expect(ticketUnavailable(new ApiError("Service down", 503))).toBeNull();
+    expect(ticketUnavailable(new Error("offline"))).toBeNull();
   });
 
   it("opens a ticket known only by its number, filled from the detail", () => {

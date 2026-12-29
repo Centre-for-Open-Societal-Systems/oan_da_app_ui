@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grievanceClassification, grievanceDescription, isVoiceNote, VOICE_NOTE_DESCRIPTION, type GrievanceOptions } from "./api";
+import { grievanceClassification, grievanceDescription, grievanceTypesOf, isVoiceNote, otherCategoryOf, VOICE_NOTE_DESCRIPTION, type GrievanceOptions } from "./api";
 
 describe("description with a voice note", () => {
   it("keeps a typed description that meets the minimum", () => {
@@ -28,6 +28,7 @@ describe("category and type with a voice note", () => {
   const options: GrievanceOptions = {
     categories: [
       { value: "Water & Resources", label: "Water & Resources", subcategories: [{ value: "Canal maintenance problems", label: "Canal maintenance problems" }] },
+      { value: "Inputs", label: "Agricultural inputs", subcategories: [{ value: "Late delivery", label: "Late delivery" }, { value: "GT-IN-OTHER", label: "Other" }] },
       { value: "099", label: "Other", subcategories: [{ value: "GT-OTHER", label: "Others" }, { value: "GT-1", label: "Late answer" }] },
     ],
     grievanceTypes: [],
@@ -35,17 +36,26 @@ describe("category and type with a voice note", () => {
     submitterTypes: [],
   };
 
-  it("sends Other for both when a voice grievance leaves them empty", () => {
-    // The service's own "Other" options when its lists have them.
-    expect(grievanceClassification(options, "", "", true)).toEqual({ category: "099", type: "GT-OTHER", typeLabel: "Others" });
-    // The plain word when they do not, or the lists did not load.
-    expect(grievanceClassification(null, "", "", true)).toEqual({ category: "Other", type: "Other", typeLabel: "Other" });
-    // The form's default category is not a choice: with no type picked, both go as Other.
-    expect(grievanceClassification(options, "Water & Resources", "", true)).toEqual({ category: "099", type: "GT-OTHER", typeLabel: "Others" });
+  it("finds the service's own Other category and a category's types", () => {
+    expect(otherCategoryOf(options)).toBe("099");
+    expect(otherCategoryOf({ ...options, categories: options.categories.slice(0, 2) })).toBeUndefined();
+    expect(otherCategoryOf(null)).toBeUndefined();
+    expect(grievanceTypesOf(options, "099").map((t) => t.value)).toEqual(["GT-OTHER", "GT-1"]);
+  });
+
+  it("keeps the category on screen and sends its own Other type for an empty type", () => {
+    expect(grievanceClassification(options, "099", "", true)).toEqual({ category: "099", type: "GT-OTHER", typeLabel: "Others" });
+    // A category the DA picked is never replaced.
+    expect(grievanceClassification(options, "Inputs", "", true)).toEqual({ category: "Inputs", type: "GT-IN-OTHER", typeLabel: "Other" });
+  });
+
+  it("makes nothing up: a category without an Other type, or lists that did not load, still need a type", () => {
+    expect(grievanceClassification(options, "Water & Resources", "", true)).toEqual({ category: "Water & Resources", type: "", typeLabel: "" });
+    expect(grievanceClassification(null, "", "", true)).toEqual({ category: "", type: "", typeLabel: "" });
   });
 
   it("keeps what was chosen, and fills nothing without a voice note", () => {
     expect(grievanceClassification(options, "Water & Resources", "Canal maintenance problems", true)).toEqual({ category: "Water & Resources", type: "Canal maintenance problems", typeLabel: "Canal maintenance problems" });
-    expect(grievanceClassification(options, "Water & Resources", "", false)).toEqual({ category: "Water & Resources", type: "", typeLabel: "" });
+    expect(grievanceClassification(options, "099", "", false)).toEqual({ category: "099", type: "", typeLabel: "" });
   });
 });

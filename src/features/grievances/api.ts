@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api";
 import { newOperationId } from "@/lib/opId";
 import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
@@ -417,26 +418,29 @@ export function grievanceDescription(text: string, hasVoiceNote: boolean, min: n
   return typed ? `${typed}. ${VOICE_NOTE_DESCRIPTION}` : VOICE_NOTE_DESCRIPTION;
 }
 
-/** Sent as the category and the type of a voice grievance when none is chosen. */
-export const OTHER_CLASSIFICATION = "Other";
-
 const isOther = (o: { value: string; label: string }) => /^others?$/i.test(o.label.trim()) || /^others?$/i.test(o.value.trim());
 
+/** The service's own "Other" category, when its list has one. */
+export const otherCategoryOf = (options: GrievanceOptions | null | undefined): string | undefined => options?.categories.find(isOther)?.value;
+
+/** The grievance types offered under a category: its subcategories, else the flat list narrowed to it when the types name their category. */
+export function grievanceTypesOf(options: GrievanceOptions | null | undefined, category: string): { value: string; label: string }[] {
+  const sub = options?.categories.find((c) => c.value === category)?.subcategories ?? [];
+  if (sub.length > 0) return sub;
+  const all = options?.grievanceTypes ?? [];
+  const mine = all.filter((t) => t.category === category);
+  return mine.length > 0 ? mine : all;
+}
+
 /**
- * The category and type to send. With a voice note they are optional on the form: when no type is chosen both go as
- * "Other" (the form's category is then only its default, not a choice), as the service's own "Other" options when
- * its lists have them.
+ * The category and type to send. The category is always the one the form shows. With a voice note the type may stay
+ * empty: the category's own "Other" type is then sent. A category without one still needs a type (type comes back
+ * empty), and nothing is made up when the service's lists did not load.
  */
 export function grievanceClassification(options: GrievanceOptions | null | undefined, category: string, type: string, hasVoiceNote: boolean): { category: string; type: string; typeLabel: string } {
-  const categories = options?.categories ?? [];
-  const unclassified = hasVoiceNote && !type;
-  const sentCategory = unclassified ? categories.find(isOther)?.value ?? OTHER_CLASSIFICATION : category;
-  const sub = categories.find((c) => c.value === sentCategory)?.subcategories ?? [];
-  const flat = options?.grievanceTypes ?? [];
-  const mine = flat.filter((t) => t.category === sentCategory);
-  const types = sub.length > 0 ? sub : mine.length > 0 ? mine : flat;
-  const sentType = unclassified ? types.find(isOther)?.value ?? OTHER_CLASSIFICATION : type;
-  return { category: sentCategory, type: sentType, typeLabel: types.find((t) => t.value === sentType)?.label || sentType };
+  const types = grievanceTypesOf(options, category);
+  const sentType = type || (hasVoiceNote ? types.find(isOther)?.value ?? "" : "");
+  return { category, type: sentType, typeLabel: types.find((t) => t.value === sentType)?.label || sentType };
 }
 
 /**
@@ -512,6 +516,17 @@ export function toGrievance(g: ApiGrievance): Grievance {
     fromApi: true,
     ...(g.duplicate_of ? { duplicateOf: g.duplicate_of } : {}),
   };
+}
+
+/**
+ * Why a ticket cannot be shown, in words for the user: it is outside the caller's area (403) or does not exist (404).
+ * Null for any other failure, which keeps its own message.
+ */
+export function ticketUnavailable(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 403) return "You can't view this ticket: it is outside your area.";
+  if (err.status === 404) return "This ticket was not found.";
+  return null;
 }
 
 /** A ticket known only by its number (the original of a duplicate): the detail view fills the rest from the API. */
