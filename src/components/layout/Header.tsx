@@ -1,15 +1,12 @@
 "use client";
 
 import { useState, useEffect, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { cn } from "@/lib/utils";
 import { UserProfile } from "@/components/layout/UserProfile";
 import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { SearchModal, type SearchFn } from "@/components/layout/SearchModal";
-import { pageTitleFor } from "@/lib/rbac";
-import { useAuthStore } from "@/store/useAuthStore";
 
 interface HeaderProps {
   /** The notification bell; it talks to the backend, so the layout passes it in (components never import features). */
@@ -22,11 +19,11 @@ interface HeaderProps {
   passwordChange?: PasswordChangeApi;
 }
 
+/** The header shows the service name on every page; each page names itself in its own heading. */
+const APP_TITLE = "Development Agent Services";
+
 export function Header({ notifications, searchFarmers, searchAgents, searchKebeles, passwordChange }: HeaderProps) {
   const { toggle, isOpen, toggleMobile } = useSidebar();
-  const pathname = usePathname();
-  const role = useAuthStore((s) => s.role);
-  const pageTitle = pageTitleFor(pathname, role);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -65,10 +62,10 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
           <span className="block h-[2px] w-4 sm:w-5 rounded-full bg-current transition-all duration-300 ease-in-out" />
         </button>
         <h2 
-          title={pageTitle}
+          title={APP_TITLE}
           className="truncate text-[16px] font-bold tracking-tight text-ink sm:text-[18px] md:text-[20px] lg:text-[22px]"
         >
-          {pageTitle}
+          {APP_TITLE}
         </h2>
       </div>
 

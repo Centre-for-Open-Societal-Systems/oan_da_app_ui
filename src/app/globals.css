@@ -6,7 +6,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1a1d1a;
 }
 
 @theme inline {
@@ -16,33 +16,34 @@
   /* Colors: use these tokens (text-ink, bg-surface, border-line …), never raw hex in class names.
      A new color gets a token here first. */
 
-  /* Brand — matches the Grievance Management portal so the OpenAgriNet apps share one look */
-  --color-brand-green: #16a34a;
-  --color-brand-green-dark: #10883c;
-  --color-brand-green-bright: #0b8535; /* active nav pill, accents */
-  --color-brand-green-deep: #0e3b25; /* sidebar, tooltips */
-  --color-brand-gold: #e3b755;
-  --color-brand-wash: #f0fdf4; /* selected rows, soft green panels */
-  --color-brand-mint: #ecfdf3;
-  --color-brand-tint: #e6f4ea; /* icon tiles, verified pills */
-  --color-brand-border-soft: #dcfce7;
-  --color-brand-border: #99e8b5;
+  /* Brand — the ATI (Default) palette shared by the OAN service front ends */
+  --color-brand-green: #008240;
+  --color-brand-green-dark: #00632f;
+  --color-brand-green-bright: #00632f; /* active nav pill, accents */
+  --color-brand-green-deep: #00632f; /* tooltips, dark green panels */
+  --color-brand-gold: #ffdb00;
+  --color-brand-wash: #e3f4ea; /* selected rows, soft green panels */
+  --color-brand-mint: #e3f4ea;
+  --color-brand-tint: #e3f4ea; /* icon tiles, verified pills */
+  --color-brand-border-soft: #e3f4ea;
+  --color-brand-border: #009147;
 
-  /* Sidebar */
-  --color-sidebar-line: #184d31;
-  --color-sidebar-hover: #144f33;
-  --color-sidebar-text: #a3cca8;
-  --color-sidebar-subtext: #91bf8a;
-  --color-sidebar-scrollbar: #2a6a47; /* lighter than the sidebar so the thumb stands out */
+  /* Sidebar: ATI primary; the active link is primary dark, a hovered one takes the light tint */
+  --color-sidebar: #008240;
+  --color-sidebar-line: rgb(255 255 255 / 0.18);
+  --color-sidebar-hover: #e3f4ea;
+  --color-sidebar-text: #ffffff;
+  --color-sidebar-subtext: #e3f4ea;
+  --color-sidebar-scrollbar: #e3f4ea; /* lighter than the sidebar so the thumb stands out */
 
   /* Text */
-  --color-ink: #1e293b; /* headings and primary text */
+  --color-ink: #1a1d1a; /* headings and primary text */
   --color-ink-soft: #4a5568; /* body copy */
   --color-muted: #64748b; /* secondary text, labels */
   --color-subtle: #94a3b8; /* hints, timestamps, placeholders */
 
   /* Surfaces and lines */
-  --color-page: #f3f4f6; /* app background behind the cards */
+  --color-page: #f6f7f8; /* app background behind the cards */
   --color-surface: #f8fafc; /* table headers, input fills */
   --color-surface-alt: #fafbfc;
   --color-line: #e5e7eb; /* input borders */
@@ -52,25 +53,25 @@
   --shadow-card: 0px 4px 6px -1px rgba(0, 0, 0, 0.05), 0px 2px 4px -1px rgba(0, 0, 0, 0.03);
 
   /* Status */
-  --color-danger: #dc2626;
-  --color-danger-wash: #fff1f1;
-  --color-danger-tint: #feecec;
-  --color-danger-border: #fcc4c4;
-  --color-warning-wash: #fff7eb;
-  --color-warning-border: #fcd9a8;
-  --color-warning-border-strong: #f5c48b;
-  --color-success-ink: #0f5132;
-  --color-info-tint: #e6f0fd;
-  --color-violet-tint: #f1eafe;
+  --color-danger: #db2727;
+  --color-danger-wash: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-danger-tint: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-danger-border: #db2727;
+  --color-warning-wash: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-warning-border: #faa819;
+  --color-warning-border-strong: #faa819;
+  --color-success-ink: #00632f;
+  --color-info-tint: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-violet-tint: color-mix(in srgb, #6fccdd 18%, #ffffff);
   /* Beneficiary segment cards (panel wash + left accent) */
-  --color-segment-green-wash: #e8f5e9;
-  --color-segment-green: #2e7d32;
-  --color-segment-blue-wash: #e3f2fd;
-  --color-segment-blue: #1565c0;
-  --color-segment-orange-wash: #fff3e0;
-  --color-segment-orange: #ef6c00;
-  --color-segment-purple-wash: #f3e5f5;
-  --color-segment-purple: #6a1b9a;
+  --color-segment-green-wash: #e3f4ea;
+  --color-segment-green: #008240;
+  --color-segment-blue-wash: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-segment-blue: #6fccdd;
+  --color-segment-orange-wash: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-segment-orange: #faa819;
+  --color-segment-purple-wash: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-segment-purple: #6fccdd;
 
   /* Tailwind palette shades in use, pinned to their exact v3 hex (v4 defaults are OKLCH and render slightly differently). */
   --color-slate-100: #f1f5f9;
@@ -84,53 +85,150 @@
   --color-gray-400: #9ca3af;
   --color-gray-500: #6b7280;
   --color-zinc-50: #fafafa;
-  --color-red-50: #fef2f2;
-  --color-red-200: #fecaca;
-  --color-red-500: #ef4444;
-  --color-red-700: #b91c1c;
-  --color-red-800: #991b1b;
-  --color-orange-50: #fff7ed;
-  --color-orange-100: #ffedd5;
-  --color-orange-200: #fed7aa;
-  --color-orange-500: #f97316;
-  --color-orange-600: #ea580c;
-  --color-orange-700: #c2410c;
-  --color-orange-800: #9a3412;
-  --color-amber-50: #fffbeb;
-  --color-amber-100: #fef3c7;
-  --color-amber-200: #fde68a;
-  --color-amber-500: #f59e0b;
-  --color-amber-600: #d97706;
-  --color-amber-700: #b45309;
-  --color-yellow-50: #fefce8;
-  --color-yellow-100: #fef9c3;
-  --color-yellow-600: #ca8a04;
-  --color-yellow-700: #a16207;
-  --color-green-100: #dcfce7;
-  --color-emerald-50: #ecfdf5;
-  --color-emerald-100: #d1fae5;
-  --color-emerald-600: #059669;
-  --color-emerald-800: #065f46;
-  --color-cyan-50: #ecfeff;
-  --color-cyan-200: #a5f3fc;
-  --color-cyan-600: #0891b2;
-  --color-cyan-700: #0e7490;
-  --color-blue-50: #eff6ff;
-  --color-blue-100: #dbeafe;
-  --color-blue-200: #bfdbfe;
-  --color-blue-500: #3b82f6;
-  --color-blue-600: #2563eb;
-  --color-blue-700: #1d4ed8;
-  --color-blue-900: #1e3a8a;
-  --color-indigo-50: #eef2ff;
-  --color-indigo-600: #4f46e5;
-  --color-violet-50: #f5f3ff;
-  --color-violet-100: #ede9fe;
-  --color-violet-200: #ddd6fe;
-  --color-violet-500: #8b5cf6;
-  --color-violet-600: #7c3aed;
-  --color-violet-700: #6d28d9;
-  --color-purple-100: #f3e8ff;
+  --color-red-50: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-red-200: #db2727;
+  --color-red-500: #db2727;
+  --color-red-700: #db2727;
+  --color-red-800: #db2727;
+  --color-orange-50: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-orange-100: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-orange-200: #faa819;
+  --color-orange-500: #faa819;
+  --color-orange-600: #faa819;
+  --color-orange-700: #faa819;
+  --color-orange-800: #faa819;
+  --color-amber-50: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-amber-100: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-amber-200: #faa819;
+  --color-amber-500: #faa819;
+  --color-amber-600: #faa819;
+  --color-amber-700: #faa819;
+  --color-amber-800: #faa819;
+  --color-yellow-50: color-mix(in srgb, #ffdb00 18%, #ffffff);
+  --color-yellow-100: color-mix(in srgb, #ffdb00 18%, #ffffff);
+  --color-yellow-600: #ffdb00;
+  --color-yellow-700: #ffdb00;
+  --color-green-100: #e3f4ea;
+  --color-emerald-50: #e3f4ea;
+  --color-emerald-100: #e3f4ea;
+  --color-emerald-600: #009147;
+  --color-emerald-800: #00632f;
+  --color-cyan-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-cyan-200: #6fccdd;
+  --color-cyan-600: #6fccdd;
+  --color-cyan-700: #6fccdd;
+  --color-blue-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-blue-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-blue-200: #6fccdd;
+  --color-blue-500: #6fccdd;
+  --color-blue-600: #6fccdd;
+  --color-blue-700: #6fccdd;
+  --color-blue-900: #6fccdd;
+  --color-indigo-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-indigo-600: #6fccdd;
+  --color-violet-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-violet-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-violet-200: #6fccdd;
+  --color-violet-500: #6fccdd;
+  --color-violet-600: #6fccdd;
+  --color-violet-700: #6fccdd;
+  --color-purple-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+
+  /* ATI status colours on the shades the screens use but the list above did not pin. */
+  --color-red-600: #db2727;
+  --color-emerald-200: #009147;
+  --color-emerald-300: #009147;
+  --color-emerald-500: #009147;
+  --color-emerald-700: #00632f;
+  --color-amber-300: #faa819;
+  --color-blue-800: #6fccdd;
+  --color-violet-800: #6fccdd;
+  --color-purple-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-purple-200: #6fccdd;
+  --color-purple-500: #6fccdd;
+  --color-purple-700: #6fccdd;
+
+  /* ATI has no blue or violet: info is Aqua Cyan (#6fccdd) as a fill. Warning (#faa819) likewise. Neither is readable
+     as text on white, so text utilities of these families use ATI body text (#1a1d1a). Only ATI colours are used. */
+  --text-color-blue-500: #1a1d1a;
+  --text-color-blue-600: #1a1d1a;
+  --text-color-indigo-600: #1a1d1a;
+  --text-color-violet-500: #1a1d1a;
+  --text-color-violet-600: #1a1d1a;
+  --text-color-cyan-600: #1a1d1a;
+  --text-color-amber-500: #1a1d1a;
+  --text-color-amber-600: #1a1d1a;
+  --text-color-orange-500: #1a1d1a;
+  --text-color-orange-600: #1a1d1a;
+
+  /* Shades some screens use that were not listed above. ATI has one danger red and no pink, indigo, sky or teal:
+     rose follows Danger, the blue / violet / teal families follow Info (Aqua Cyan), dark greens follow Primary dark. */
+  --color-rose-50: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-rose-100: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-rose-200: #db2727;
+  --color-rose-300: #db2727;
+  --color-rose-500: #db2727;
+  --color-rose-600: #db2727;
+  --color-rose-700: #db2727;
+  --color-rose-800: #db2727;
+  --color-rose-950: #db2727;
+  --color-red-100: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-red-400: #db2727;
+  --color-indigo-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-indigo-200: #6fccdd;
+  --color-indigo-300: #6fccdd;
+  --color-indigo-500: #6fccdd;
+  --color-indigo-700: #6fccdd;
+  --color-indigo-800: #6fccdd;
+  --color-purple-300: #6fccdd;
+  --color-purple-600: #6fccdd;
+  --color-purple-800: #6fccdd;
+  --color-violet-300: #6fccdd;
+  --color-sky-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-sky-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-sky-200: #6fccdd;
+  --color-sky-300: #6fccdd;
+  --color-sky-500: #6fccdd;
+  --color-sky-700: #6fccdd;
+  --color-sky-800: #6fccdd;
+  --color-teal-50: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-teal-100: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-teal-200: #6fccdd;
+  --color-teal-300: #6fccdd;
+  --color-teal-500: #6fccdd;
+  --color-teal-800: #6fccdd;
+  --color-emerald-400: #009147;
+  --color-emerald-900: #00632f;
+  --color-emerald-950: #00632f;
+  --color-orange-400: #faa819;
+  /* Aqua as text is not readable on white: text utilities of these shades use ATI body text. */
+  --text-color-indigo-500: #1a1d1a;
+  --text-color-purple-500: #1a1d1a;
+  --text-color-purple-600: #1a1d1a;
+  --text-color-sky-500: #1a1d1a;
+  --text-color-teal-500: #1a1d1a;
+  --text-color-orange-400: #1a1d1a;
+  /* Dark shades of the Info family as text: ATI body text. */
+  --text-color-cyan-700: #1a1d1a;
+  --text-color-blue-700: #1a1d1a;
+  --text-color-blue-900: #1a1d1a;
+  --text-color-violet-700: #1a1d1a;
+  --text-color-blue-800: #1a1d1a;
+  --text-color-violet-800: #1a1d1a;
+  --text-color-purple-700: #1a1d1a;
+  --text-color-indigo-700: #1a1d1a;
+  --text-color-indigo-800: #1a1d1a;
+  --text-color-purple-800: #1a1d1a;
+  --text-color-sky-700: #1a1d1a;
+  --text-color-sky-800: #1a1d1a;
+  --text-color-teal-800: #1a1d1a;
+  /* Dark shades of the Warning and Gold families as text: ATI body text. */
+  --text-color-orange-700: #1a1d1a;
+  --text-color-orange-800: #1a1d1a;
+  --text-color-amber-700: #1a1d1a;
+  --text-color-amber-800: #1a1d1a;
+  --text-color-yellow-600: #1a1d1a;
+  --text-color-yellow-700: #1a1d1a;
 
   /* Entrance animations shared by modals, dropdown panels, banners and confirmation ticks */
   --animate-fade-in: fade-in 160ms ease-out both;

@@ -24,13 +24,12 @@ export function BrandPanel() {
 
       {/* Hero copy */}
       <div className="relative z-10 flex flex-1 flex-col lg:justify-center lg:py-8 lg:short:py-5 lg:tiny:py-3">
-        <h1 className="max-w-md text-3xl font-bold leading-[1.05] tracking-tight text-white sm:text-4xl md:text-5xl lg:text-[44px] xl:text-[52px] lg:short:text-[40px] lg:tiny:text-[34px]">
-          Every plot,
+        <h1 className="max-w-xl text-3xl font-bold leading-[1.05] tracking-tight text-white sm:text-4xl md:text-5xl lg:text-[44px] xl:text-[52px] lg:short:text-[40px] lg:tiny:text-[34px]">
+          Welcome to
           <br />
-          every farmer,
-          <br />
-          accounted for.
+          OpenAgriNet Ethiopia
         </h1>
+        <p className="mt-3 text-xl font-semibold text-brand-gold sm:text-2xl md:text-[28px] lg:short:text-[24px] lg:tiny:text-[20px]">Development Agent Services</p>
 
         {/* Dashed route line — spans the full viewport width and runs behind the sign-in card */}
         <div className="pointer-events-none relative z-0 my-4 -ml-5 h-12 w-screen sm:-ml-6 md:my-5 lg:h-14 md:-ml-10 lg:mt-10 lg:mb-5 lg:-ml-12 xl:-ml-16 lg:short:mt-6 lg:short:mb-3" aria-hidden={true}>
@@ -56,7 +55,7 @@ export function BrandPanel() {
         <div className="flex flex-col gap-3 md:gap-4">
           <p className="text-base font-medium text-brand-gold md:text-[17px]">OpenAgriNet — Development Agent Portal</p>
           <p className="max-w-[440px] text-sm leading-relaxed text-white/70 md:text-base">
-            Supporting 12,450 registered farmers across six regions of Ethiopia, one recorded plot at a time.
+            Your gateway to access OAN modules and functionality.
           </p>
         </div>
       </div>

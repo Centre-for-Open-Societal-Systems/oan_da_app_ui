@@ -56,27 +56,27 @@ export const CATEGORY_TAG_MAP: Record<string, CategoryConfig> = {
   "crop production": {
     icon: "🌾",
     label: "Crop production",
-    className: "border-[#a3e6b5] bg-[#ebf8ef] text-[#15803d]",
+    className: "border-emerald-300 bg-emerald-50 text-emerald-700",
   },
   "pest & disease": {
     icon: "🐛",
     label: "Pest & disease",
-    className: "border-[#fbcba8] bg-[#fff2e8] text-[#c2410c]",
+    className: "border-orange-200 bg-orange-50 text-orange-700",
   },
   "livestock": {
     icon: "🐄",
     label: "Livestock",
-    className: "border-[#fcd34d] bg-[#fff9db] text-[#854d0e]",
+    className: "border-amber-300 bg-yellow-50 text-yellow-700",
   },
   "soil & water": {
     icon: "💧",
     label: "Soil & water",
-    className: "border-[#9ee0ff] bg-[#e6f6ff] text-[#0284c7]",
+    className: "border-blue-200 bg-blue-50 text-blue-700",
   },
   "markets & credit": {
     icon: "📊",
     label: "Markets & credit",
-    className: "border-[#d8b4fe] bg-[#f3e8ff] text-[#6d28d9]",
+    className: "border-violet-200 bg-violet-50 text-violet-700",
   },
 };
 
