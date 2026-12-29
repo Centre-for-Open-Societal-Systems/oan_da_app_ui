@@ -229,10 +229,17 @@ export function PlanVisitModal({ farmer, farmers, isOpen, onClose, mode = "plan"
           isFull={v.isFull}
           matches={v.matches}
           emptyText={v.emptyText}
-          query={v.query}
-          showCount={v.searched && !!v.term}
-          onClearSearch={() => v.changeQuery("")}
+          query={v.listSearch}
+          showCount={!!v.listSearch}
+          onClearSearch={v.clearSearch}
           renderDetails={farmerDetails}
+          total={v.farmersTotal}
+          hasMore={v.hasMore}
+          loadingMore={v.loadingMore}
+          moreError={v.moreError}
+          onLoadMore={v.loadMore}
+          searching={v.searching}
+          listFailed={v.listFailed}
         />
         </>
         )}

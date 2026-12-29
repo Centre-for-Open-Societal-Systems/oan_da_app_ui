@@ -153,8 +153,8 @@ export function GrievancesTable() {
   const statusOptions: FilterOption[] = (lists?.cards ?? []).filter((c) => c.status !== "All").map((c) => ({ value: c.status, label: c.label, count: c.count }));
   const locationOptions: FilterOption[] = (lists?.locations ?? []).map((value) => ({ value, label: locationText(value) })).sort((a, b) => a.label.localeCompare(b.label));
   const filterFields: FilterFieldConfig[] = [
-    ...(categoryOptions.length > 0 ? [{ key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions, hint: "One category at a time." }] : []),
-    ...(statusOptions.length > 0 ? [{ key: "status", label: "Status", allLabel: "All statuses", placeholder: "All Statuses", options: statusOptions, hint: "One status at a time." }] : []),
+    ...(categoryOptions.length > 0 ? [{ key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions, single: true }] : []),
+    ...(statusOptions.length > 0 ? [{ key: "status", label: "Status", allLabel: "All statuses", placeholder: "All Statuses", options: statusOptions, single: true }] : []),
     ...(canFilterLocation && locationOptions.length > 0 ? [{ key: "location", label: "Location", allLabel: "All locations", placeholder: "All Locations", options: locationOptions, hint: "One location at a time." }] : []),
   ];
 
@@ -249,14 +249,14 @@ export function GrievancesTable() {
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Details</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">
-                  <FilterDropdown label="Category" allLabel="All categories" options={categoryOptions} selected={filters.category} onApply={setFilter("category")} />
+                  <FilterDropdown label="Category" allLabel="All categories" options={categoryOptions} selected={filters.category} onApply={setFilter("category")} single />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Location</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold" aria-sort={ariaSort("creation")}>
                   <SortHeader label="Submitted on" by="creation" sort={sort} onSort={onSort} />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 text-center font-semibold">
-                  <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />
+                  <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={filters.status} onApply={setFilter("status")} single />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 text-center font-semibold whitespace-nowrap">Actions</th>
               </tr>

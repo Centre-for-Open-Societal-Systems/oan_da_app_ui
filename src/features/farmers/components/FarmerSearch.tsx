@@ -26,7 +26,7 @@ export function FarmerSearch({ query, onQueryChange, onSearch }: FarmerSearchPro
               }
             }}
             aria-label="Search farmers"
-            placeholder="Search name, phone, kebele..."
+            placeholder="Search name or Farmer ID..."
             className="h-10 w-full rounded-lg border border-zinc-300 bg-white pl-10 pr-3 text-[14px] text-ink placeholder:text-muted focus:border-brand-green focus:outline-none"
           />
         </label>

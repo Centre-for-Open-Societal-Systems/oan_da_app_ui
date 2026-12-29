@@ -24,10 +24,11 @@ export interface PlanVisitRequest {
   priority: "Low" | "Medium" | "High";
   priority_reason?: string;
   /**
-   * The farmer's plot the visit is for (a plot id from the farmer's land details). Required: a second open visit for
-   * the same farmer and plot with an overlapping specialization is refused (409).
+   * The farmer's plot the visit is for (a plot id from the farmer's land details). Optional in the form: left out when
+   * no plot is picked. With one, a second open visit for the same farmer and plot with an overlapping specialization is
+   * refused (409).
    */
-  plot_ref: string;
+  plot_ref?: string;
   /** The plot as the form shows it, stored as sent. */
   plot_name?: string;
   /** The visit's area: one Region / Zone / Woreda / Kebele chain inside the caller's own area. All four are required. */

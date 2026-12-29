@@ -1,10 +1,11 @@
 import { newOperationId } from "@/lib/opId";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { Farmer } from "../types";
 import { useAuthStore } from "@/store/useAuthStore";
 import { agentEmail, type ApiAgent } from "@/features/agents";
 import type { BatchVisitItem } from "../visitsApi";
-import { apiFarmerToFarmer, describeFarmerError, listEveryFarmer } from "../farmersApi";
+import { describeFarmerError } from "../farmersApi";
+import { useFarmerPool } from "./useFarmerPool";
 import {
   ADVISORY_VISIT,
   durationMinutes,
@@ -18,7 +19,6 @@ import {
   type PlotLocation,
   joinNames,
   isPastTimeToday,
-  matchFarmers,
   mergeBatchRows,
   type BatchRow,
   MAX_BATCH_FARMERS,
@@ -99,47 +99,51 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
 
   // The farmers in the visit's Kebele, from GET /farmers (exact code, on the server; the caller's own farmers only, as
   // GET /farmers scopes them). The Kebele is the area's (the DA's own, or the one the officer picked), else the Kebele
-  // of the DA the officer picked. An officer with neither is offered nothing, so nothing is read. Kept with the Kebele
-  // it was read for, so a farmer list of another Kebele is never shown. The list is read page by page and fills in as
-  // the pages arrive.
+  // of the DA the officer picked. An officer with neither is offered nothing, so nothing is read. One page at a time:
+  // the next is read when the picker's list is scrolled to its end (useFarmerPool). The search is the registry's own
+  // (name or Farmer ID), so it finds farmers of pages not read yet; it is sent on Search / Enter only, not while typing.
   const poolKebele = kebele ?? (isOfficer ? assignee?.kebele?.trim() || null : null);
   const nothingToRead = isOfficer && !poolKebele;
-  const [farmerPool, setFarmerPool] = useState<{ kebele: string | null; farmers: Farmer[] } | null>(null);
-  const [farmersError, setFarmersError] = useState<string | null>(null);
-  useEffect(() => {
-    if (nothingToRead) return;
-    let current = true;
-    listEveryFarmer({ filterBy: poolKebele ? { kebele_code: { eq: poolKebele } } : undefined }, (soFar) => {
-      if (current) setFarmerPool({ kebele: poolKebele, farmers: soFar.map(apiFarmerToFarmer) });
-      return current;
-    }).catch((err: unknown) => current && setFarmersError(describeFarmerError(err)));
-    return () => {
-      current = false;
-    };
-  }, [poolKebele, nothingToRead]);
-  const apiFarmers = farmerPool?.kebele === poolKebele ? farmerPool.farmers : null;
+  const term = query.trim();
+  const farmerPool = useFarmerPool(poolKebele, !nothingToRead);
 
   const isFull = selected.length >= MAX_BATCH_FARMERS;
 
   const toggle = (farmer: Farmer) => setSelected((prev) => toggleFarmer(prev, farmer));
   const remove = (farmer: Farmer) => setSelected((prev) => prev.filter((f) => f.id !== farmer.id));
 
-  // Search button / Enter: show the results list; a single hit is added straight away.
+  // Search button / Enter: search now and show the results; a single hit is added straight away, once it is in.
+  const [pickOne, setPickOne] = useState<string | null>(null);
   const runSearch = () => {
     setSearched(true);
-    if (term && matches.length === 1 && !selected.some((f) => f.id === matches[0].id)) toggle(matches[0]);
+    farmerPool.searchNow(term);
+    if (term) setPickOne(term);
   };
+  // Once the results of that search are in (set while rendering, not in an effect: React then redraws at once).
+  if (pickOne && farmerPool.search === pickOne && farmerPool.farmers) {
+    const only = farmerPool.total === 1 ? farmerPool.farmers[0] : undefined;
+    setPickOne(null);
+    if (only && !selected.some((f) => f.id === only.id)) setSelected((prev) => toggleFarmer(prev, only));
+  }
 
+  // Typing only changes the box: the list keeps the last search's farmers until Search is pressed.
   const changeQuery = (value: string) => {
     setQuery(value);
     setSearched(false);
+    setPickOne(null);
+  };
+  // "Clear search": the box emptied and every farmer listed again.
+  const clearSearch = () => {
+    changeQuery("");
+    farmerPool.searchNow("");
   };
 
-  // The farmers to pick from: null while loading. An officer who has chosen neither a Kebele nor a DA with a Kebele is
-  // offered none.
-  const pool: Farmer[] | null = nothingToRead ? [] : apiFarmers;
-  const term = query.trim().toLowerCase();
-  const matches = matchFarmers(term, pool ?? []);
+  // The farmers to pick from: null while the first page is on its way. An officer who has chosen neither a Kebele nor
+  // a DA with a Kebele is offered none.
+  const pool: Farmer[] | null = nothingToRead ? [] : farmerPool.farmers;
+  const matches = pool ?? [];
+  // An error before any farmer is in takes the list's place; one on a later page is said under the list.
+  const farmersError = farmerPool.error && !matches.length ? farmerPool.error : null;
   const emptyText =
     farmersError ??
     (nothingToRead
@@ -215,14 +219,8 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
       setError("Your account could not be read. Sign in again and retry.");
       return;
     }
-    // Every farmer needs a registered plot picked (a farmer with none cannot be visited), and the plot's latitude /
-    // longitude must be in range before anything is sent.
+    // The plot is optional. A picked plot's latitude / longitude must be in range before anything is sent.
     for (const f of selected) {
-      if (!(locations[f.id] ?? EMPTY_LOCATION).plotRef) {
-        const noPlot = "Pick the plot to visit. A farmer with no registered plot cannot be visited.";
-        setError(selected.length > 1 ? `${f.name}: ${noPlot}` : noPlot);
-        return;
-      }
       const { error: bad } = parseLocation(locations[f.id] ?? EMPTY_LOCATION);
       if (bad) {
         setError(selected.length > 1 ? `${f.name}: ${bad}` : bad);
@@ -278,8 +276,9 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
         duration_min: own?.duration_min ?? durationMinutes(details.duration),
         priority,
         ...(reason && { priority_reason: reason }),
-        plot_ref: loc.plotRef,
-        ...(loc.plotName && { plot_name: loc.plotName }),
+        // Only a picked plot is sent: a visit without one has no plot_ref.
+        ...(loc.plotRef && { plot_ref: loc.plotRef }),
+        ...(loc.plotRef && loc.plotName && { plot_name: loc.plotName }),
         ...geo,
         ...(location && { location }),
         // The backend needs farmer_mobile with an SMS, so a farmer without a number is planned without one.
@@ -337,5 +336,5 @@ export function usePlanVisit(initial: Farmer[], preset: VisitPreset | undefined,
     await send(rows, owner);
   };
 
-  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, mobiles, setMobile, noSms, locations, setLocation, detailsOf, setDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, result, finish, submitting, error };
+  return { priority, setPriority, priorityReason, setPriorityReason, notifySms, setNotifySms, mobiles, setMobile, noSms, locations, setLocation, detailsOf, setDetails, view, batch, discard, discardFailed, resubmit, retryFailed, isOfficer, assignee, setAssignee, selected, toggle, remove, isFull, visitType, setVisitType, advisoryQa, setAdvisoryQa, query, changeQuery, searched, term, matches, emptyText, runSearch, farmersTotal: farmerPool.total, hasMore: farmerPool.hasMore, loadingMore: farmerPool.loading && matches.length > 0, moreError: matches.length ? farmerPool.error : null, loadMore: farmerPool.loadMore, searching: !nothingToRead && farmerPool.farmers === null && !farmerPool.error, listFailed: !!farmersError, listSearch: farmerPool.search, clearSearch, result, finish, submitting, error };
 }

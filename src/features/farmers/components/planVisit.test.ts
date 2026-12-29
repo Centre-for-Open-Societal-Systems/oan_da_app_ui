@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { Farmer } from "../types";
-import { applyLocked, EMPTY_PLAN_AREA, farmerDetailsProblem, farmerMobile, farmersWithoutMobile, fromVisitEdit, mobileProblem, newFarmerVisitDetails, visitMobile, isPastTimeToday, joinNames, matchFarmers, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer, toVisitEdit, visitGeoCodes } from "./planVisit";
+import { applyLocked, EMPTY_PLAN_AREA, farmerDetailsProblem, farmerMobile, farmersWithoutMobile, fromVisitEdit, mobileProblem, newFarmerVisitDetails, visitMobile, isPastTimeToday, joinNames, MAX_BATCH_FARMERS, mergeBatchRows, parseLocation, PAST_TIME_GRACE_MIN, pickPlanArea, planAreaFilters, planFarmers, toggleFarmer, toVisitEdit, visitGeoCodes } from "./planVisit";
 import { visitAreaScope } from "./planVisitArea";
 import { addAreaRows, resetAreaNames } from "@/features/masterData";
 
@@ -96,18 +96,6 @@ describe("a mobile number typed for a farmer without one", () => {
   });
 });
 
-describe("matchFarmers", () => {
-  const f = (id: string, name: string, phone: string, kebele: string) => ({ id, name, phone, kebele }) as Farmer;
-  const farmers = [f("a", "Abebe Kebede", "+251911234567", "Gedo"), f("b", "Chaltu Dinkesa", "+251922334455", "Lume"), f("c", "No Phone", "", "Gedo")];
-  const ids = (term: string) => matchFarmers(term, farmers).map((x) => x.id);
-
-  it("finds by name and kebele, and lists everyone for an empty term", () => {
-    expect(ids("chaltu")).toEqual(["b"]);
-    expect(ids("gedo")).toEqual(["a", "c"]);
-    expect(ids("")).toEqual(["a", "b", "c"]);
-  });
-});
-
 describe("a failed visit's edit", () => {
   const sent = { farmer_id: "FR-1", farmer_name: "Abebe", date: "2026-11-20", time: "10:00", visit_type: "Advisory", purpose: " Advice ", duration_min: 45, priority: "High" as const, priority_reason: "Overdue", plot_ref: "plot-1", region_code: "ET04", zone_code: "ET0401", woreda_code: "ET040101", kebele_code: "ET04010105", location: { lat: 9.01, lng: 38.75 }, notify_farmer_sms: true, farmer_mobile: "+251911234567", advisory_qa: [{ question: "When to sow?", answer: "June" }], client_op_id: "op-1" };
   const now = new Date("2026-11-01T08:00:00");
@@ -133,9 +121,17 @@ describe("a failed visit's edit", () => {
     expect(fromVisitEdit({ ...edit, request: { ...edit.request, visit_type: "Crop Survey" } }, now).request).not.toHaveProperty("advisory_qa");
   });
 
-  it("refuses an edit without a plot, with a bad location or with an SMS and no number", () => {
+  it("sends an edit without a plot, leaving plot_ref, plot_name and location out", () => {
+    const edit = toVisitEdit({ ...sent, plot_name: "2 ha · Maize" });
+    const { request, error } = fromVisitEdit({ ...edit, location: { plotRef: "", plotName: "2 ha · Maize", lat: "", lng: "" } }, now);
+    expect(error).toBeUndefined();
+    expect(request).not.toHaveProperty("plot_ref");
+    expect(request).not.toHaveProperty("plot_name");
+    expect(request).not.toHaveProperty("location");
+  });
+
+  it("refuses an edit with a bad location or with an SMS and no number", () => {
     const edit = toVisitEdit(sent);
-    expect(fromVisitEdit({ ...edit, location: { plotRef: "", lat: "", lng: "" } }, now).error).toMatch(/Pick the plot/);
     expect(fromVisitEdit({ ...edit, location: { plotRef: "plot-1", lat: "200", lng: "38" } }, now).error).toMatch(/Latitude/);
     expect(fromVisitEdit({ ...edit, request: { ...sent, farmer_mobile: undefined } }, now).error).toMatch(/no phone number/);
   });
