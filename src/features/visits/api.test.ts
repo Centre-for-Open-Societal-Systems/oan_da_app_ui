@@ -149,6 +149,11 @@ describe("toVisitRecord", () => {
     });
   });
 
+  it("keeps the plot's name as planned beside its id, and no name when none was sent", () => {
+    expect(toVisitRecord({ ...apiVisit, plot_ref: "a870f9a5-9639-4aaa-8fb7-631658b1b463", plot_name: " Land ID BLEN-LAND-1 · Owner " })).toMatchObject({ plotRef: "a870f9a5-9639-4aaa-8fb7-631658b1b463", plotName: "Land ID BLEN-LAND-1 · Owner" });
+    expect(toVisitRecord({ ...apiVisit, plot_ref: "a870f9a5", plot_name: " " })).not.toHaveProperty("plotName");
+  });
+
   it("shows a cancelled visit as Missed and falls back to the visit type", () => {
     expect(toVisitRecord({ ...apiVisit, ui_status: "Cancelled", purpose: null })).toMatchObject({ status: "Missed", purpose: "Advisory" });
   });

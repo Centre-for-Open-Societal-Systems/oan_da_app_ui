@@ -8,7 +8,8 @@ import { LANGUAGE_COOKIE, languageOf } from "@/lib/language";
 // Forwards this app's /v1/* to the DA Services API as API_BASE_URL + /v1/... (Crop Sown routes use CROP_SOWN_BASE_URL when set).
 // It uses node:http(s) rather than a Next rewrite or fetch because both lowercase header names, and the backend wants
 // X-CSRF-Token exactly in that spelling. Also adds ngrok-skip-browser-warning (ngrok's free tunnels otherwise answer a
-// browser's request with an interstitial page) and sends the target's own Host.
+// browser's request with an interstitial page), names this app to the backend as X-Client: DA Web on every call, and
+// sends the target's own Host.
 //
 // IAM sign-in (the OAN standard, as in the grievance and registry portals): IAM keeps the session in its own cookies on
 // the shared parent domain (X-Access-Token HttpOnly, X-ID-Token, X-Session-Id, X-CSRF-Token). The browser never holds
@@ -23,7 +24,10 @@ const CROP_SOWN = /^\/v1\/da-services\/(crop-sown\/|farmers\/[^/]+\/crops$)/;
 const IAM_TOKEN_ROUTES = new Set(["/v1/auth/refresh", "/v1/auth/logout"]);
 /** Sign-in calls: a leftover (expired) session cookie must not ride along as Bearer, the backend would reject it. */
 const LOGIN_ROUTES = new Set(["/v1/da-services/sso/login", "/v1/da-services/auth/login", "/v1/auth/login"]);
-const DROP_REQUEST = new Set(["host", "connection", "content-length", "accept-encoding", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port", "transfer-encoding"]);
+/** Sent on every call to the backend so it can tell this portal's requests from other clients'. */
+export const CLIENT_NAME = "DA Web";
+
+const DROP_REQUEST = new Set(["x-client", "host", "connection", "content-length", "accept-encoding", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port", "transfer-encoding"]);
 const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"]);
 /** Header names the backend matches by exact spelling; everything else goes out as the browser named it (lowercase). */
 const EXACT_CASE: Record<string, string> = { "x-csrf-token": "X-CSRF-Token" };
@@ -77,7 +81,7 @@ interface Upstream {
 
 function send(target: URL, method: string, headers: Record<string, string>, body?: Buffer): Promise<Upstream | null> {
   const transport = target.protocol === "https:" ? https : http;
-  const out: Record<string, string> = { ...headers, "ngrok-skip-browser-warning": "1", Host: target.host };
+  const out: Record<string, string> = { ...headers, "X-Client": CLIENT_NAME, "ngrok-skip-browser-warning": "1", Host: target.host };
   if (body) out["Content-Length"] = String(body.length);
   return new Promise((resolve) => {
     const req = transport.request(target, { method, headers: out }, (res) => {

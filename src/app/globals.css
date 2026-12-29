@@ -6,7 +6,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1a1d1a;
 }
 
 @theme inline {
@@ -16,33 +16,35 @@
   /* Colors: use these tokens (text-ink, bg-surface, border-line …), never raw hex in class names.
      A new color gets a token here first. */
 
-  /* Brand — matches the Grievance Management portal so the OpenAgriNet apps share one look */
-  --color-brand-green: #16a34a;
-  --color-brand-green-dark: #10883c;
-  --color-brand-green-bright: #0b8535; /* active nav pill, accents */
-  --color-brand-green-deep: #0e3b25; /* sidebar, tooltips */
-  --color-brand-gold: #e3b755;
-  --color-brand-wash: #f0fdf4; /* selected rows, soft green panels */
-  --color-brand-mint: #ecfdf3;
-  --color-brand-tint: #e6f4ea; /* icon tiles, verified pills */
-  --color-brand-border-soft: #dcfce7;
-  --color-brand-border: #99e8b5;
+  /* Brand — the ATI (Default) palette shared by the OAN service front ends. ATI colours sit on these project
+     tokens (brand, sidebar, status, segments); the Tailwind shades further down keep their own values. */
+  --color-brand-green: #008240;
+  --color-brand-green-dark: #00632f;
+  --color-brand-green-bright: #00632f; /* active nav pill, accents */
+  --color-brand-green-deep: #00632f; /* tooltips, dark green panels */
+  --color-brand-gold: #ffdb00;
+  --color-brand-wash: #e3f4ea; /* selected rows, soft green panels */
+  --color-brand-mint: #e3f4ea;
+  --color-brand-tint: #e3f4ea; /* icon tiles, verified pills */
+  --color-brand-border-soft: #e3f4ea;
+  --color-brand-border: #009147;
 
-  /* Sidebar */
-  --color-sidebar-line: #184d31;
-  --color-sidebar-hover: #144f33;
-  --color-sidebar-text: #a3cca8;
-  --color-sidebar-subtext: #91bf8a;
-  --color-sidebar-scrollbar: #2a6a47; /* lighter than the sidebar so the thumb stands out */
+  /* Sidebar: ATI primary; the active link is primary dark, a hovered one takes the light tint */
+  --color-sidebar: #008240;
+  --color-sidebar-line: rgb(255 255 255 / 0.18);
+  --color-sidebar-hover: #e3f4ea;
+  --color-sidebar-text: #ffffff;
+  --color-sidebar-subtext: #ffffff;
+  --color-sidebar-scrollbar: #e3f4ea; /* lighter than the sidebar so the thumb stands out */
 
   /* Text */
-  --color-ink: #1e293b; /* headings and primary text */
+  --color-ink: #1a1d1a; /* headings and primary text */
   --color-ink-soft: #4a5568; /* body copy */
   --color-muted: #64748b; /* secondary text, labels */
   --color-subtle: #94a3b8; /* hints, timestamps, placeholders */
 
   /* Surfaces and lines */
-  --color-page: #f3f4f6; /* app background behind the cards */
+  --color-page: #f6f7f8; /* app background behind the cards */
   --color-surface: #f8fafc; /* table headers, input fills */
   --color-surface-alt: #fafbfc;
   --color-line: #e5e7eb; /* input borders */
@@ -52,23 +54,23 @@
   --shadow-card: 0px 4px 6px -1px rgba(0, 0, 0, 0.05), 0px 2px 4px -1px rgba(0, 0, 0, 0.03);
 
   /* Status */
-  --color-danger: #dc2626;
-  --color-danger-wash: #fff1f1;
-  --color-danger-tint: #feecec;
-  --color-danger-border: #fcc4c4;
-  --color-warning-wash: #fff7eb;
-  --color-warning-border: #fcd9a8;
-  --color-warning-border-strong: #f5c48b;
-  --color-success-ink: #0f5132;
-  --color-info-tint: #e6f0fd;
+  --color-danger: #db2727;
+  --color-danger-wash: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-danger-tint: color-mix(in srgb, #db2727 10%, #ffffff);
+  --color-danger-border: color-mix(in srgb, #db2727 30%, #ffffff);
+  --color-warning-wash: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-warning-border: color-mix(in srgb, #faa819 45%, #ffffff);
+  --color-warning-border-strong: color-mix(in srgb, #faa819 60%, #ffffff);
+  --color-success-ink: #00632f;
+  --color-info-tint: color-mix(in srgb, #6fccdd 18%, #ffffff);
   --color-violet-tint: #f1eafe;
-  /* Beneficiary segment cards (panel wash + left accent) */
-  --color-segment-green-wash: #e8f5e9;
-  --color-segment-green: #2e7d32;
-  --color-segment-blue-wash: #e3f2fd;
-  --color-segment-blue: #1565c0;
-  --color-segment-orange-wash: #fff3e0;
-  --color-segment-orange: #ef6c00;
+  /* Beneficiary segment cards (panel wash + left accent). ATI has no purple, so that card keeps its own. */
+  --color-segment-green-wash: #e3f4ea;
+  --color-segment-green: #008240;
+  --color-segment-blue-wash: color-mix(in srgb, #6fccdd 18%, #ffffff);
+  --color-segment-blue: #6fccdd;
+  --color-segment-orange-wash: color-mix(in srgb, #faa819 18%, #ffffff);
+  --color-segment-orange: #faa819;
   --color-segment-purple-wash: #f3e5f5;
   --color-segment-purple: #6a1b9a;
 

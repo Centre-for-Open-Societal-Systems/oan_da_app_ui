@@ -194,7 +194,8 @@ export function VisitsTable() {
               // A single day replaces the date range.
               setRange(NO_VISIT_RANGE);
             }}
-            className="h-9 sm:h-10 min-w-[145px] sm:min-w-[160px]"
+            // As wide as the date it shows, not the whole toolbar row (the picker is full width by default, for forms).
+            className="h-9 sm:h-10 w-auto min-w-[145px] sm:min-w-[160px]"
           />
           {/* The Date Range in force, with a way out of it. */}
           {inRange && (

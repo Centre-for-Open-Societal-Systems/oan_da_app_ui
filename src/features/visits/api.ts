@@ -182,6 +182,7 @@ export function toVisitRecord(v: ApiVisit): VisitRecord {
     purpose: v.purpose || v.visit_type,
     status: (UI_STATUSES as readonly string[]).includes(v.ui_status) ? (v.ui_status as VisitStatus) : "Missed",
     plotRef: v.plot_ref ?? "—",
+    ...(v.plot_name?.trim() && { plotName: v.plot_name.trim() }),
     durationMin: v.duration_min,
     assignedBy: v.assigned_by ?? undefined,
     physicalStatus: v.physical_status,

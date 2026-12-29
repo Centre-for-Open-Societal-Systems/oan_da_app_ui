@@ -59,9 +59,9 @@ interface RowProps {
 
 const hasCoords = (p: Plot | undefined): p is Plot => !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
 
-// One farmer's location, all from GET /farmers/{id}/land_details: the plot (required) and that plot's latitude /
-// longitude, read only and as the API gives them. Picking another plot shows the other's. A farmer with no registered
-// plot cannot be visited (usePlanVisit refuses to plan without a plot). A farmer with one plot gets it picked.
+// One farmer's location, all from GET /farmers/{id}/land_details: the plot (optional) and that plot's latitude /
+// longitude, read only and as the API gives them. Picking another plot shows the other's. A visit may be planned
+// without a plot (a farmer with none too); a farmer with one plot gets it picked, and "Select a plot" takes it off.
 export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = "visit" }: RowProps) {
   const registryId = farmer.internalId ?? registryCode(farmer);
   const { plots, failed } = useFarmerPlots(registryId);
@@ -93,9 +93,8 @@ export function PlotLocationRow({ farmer, value, onChange, showName, idPrefix = 
         <FormField
           label="Plot reference"
           htmlFor={id("plot")}
-          required
-          hint={noPlots ? (failed ? "The farmer's plots could not be loaded, so a visit cannot be planned." : "This farmer has no registered plot, so a visit cannot be planned.") : "From the farmer's registered plots"}
-          hintTone={noPlots ? "error" : "muted"}
+          hint={noPlots ? (failed ? "The farmer's plots could not be loaded. The visit can be planned without a plot." : "This farmer has no registered plot. The visit can be planned without one.") : "Optional. From the farmer's registered plots"}
+          hintTone="muted"
         >
           <Select id={id("plot")} className="h-10" value={value.plotRef} onChange={(e) => onChange(farmer, { plotRef: e.target.value, plotName: plotNameOf(plots, e.target.value) })} disabled={!plots || plots.length === 0}>
             <option value="">{placeholder}</option>

@@ -90,7 +90,7 @@ export function SingleAgentWeeklyView({
                 return (
                   <div
                     key={day.dateStr}
-                    className="flex flex-col justify-between rounded-2xl border border-emerald-200/90 bg-[#f0fdf4] p-4 min-h-[220px] shadow-2xs"
+                    className="flex flex-col justify-between rounded-2xl border border-emerald-200/90 bg-brand-wash p-4 min-h-[220px] shadow-2xs"
                   >
                     <div>
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-brand-green shadow-2xs">
@@ -141,7 +141,7 @@ export function SingleAgentWeeklyView({
                 return (
                   <div
                     key={day.dateStr}
-                    className="flex flex-col justify-between rounded-2xl border border-rose-200/90 bg-[#fff1f2] p-4 min-h-[220px] shadow-2xs"
+                    className="flex flex-col justify-between rounded-2xl border border-rose-200/90 bg-danger-wash p-4 min-h-[220px] shadow-2xs"
                   >
                     <div>
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-danger shadow-2xs">

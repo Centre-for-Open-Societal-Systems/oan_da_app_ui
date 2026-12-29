@@ -79,7 +79,8 @@ function VisitDetails({ visit: row, onClose, onReschedule, canReschedule = true 
     { label: "Date & time", value: isApiVisit ? `${visit.date}, ${visit.time}` : `Today - ${visit.time}`, highlight: true },
     { label: "Estimated duration", value: `${visit.durationMin} min`, highlight: true },
     ...(detail?.priority ? [{ label: "Priority", value: detail.priority_reason ? `${detail.priority} · ${detail.priority_reason}` : detail.priority }] : []),
-    { label: "Plot reference", value: visit.plotRef, small: true },
+    // The plot's name as planned, never its id (plot_ref); a visit planned without a name shows none.
+    { label: "Plot reference", value: visit.plotName ?? "—", small: true },
     ...(hasLocation ? [{ label: "Location (lat, lng)", value: `${detail!.location_lat}, ${detail!.location_lng}`, small: true }] : []),
     { label: "Kebele", value: visit.kebele, small: true },
     ...(visit.assignedBy ? [{ label: "Assigned by", value: visit.assignedBy, small: true }] : []),

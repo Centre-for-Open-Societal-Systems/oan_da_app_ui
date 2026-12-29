@@ -38,7 +38,7 @@ export function LivestockDetailsSection({ tabs }: { tabs: LivestockDetailsTab[] 
                     <dd className="mt-1 break-words text-[15px] font-bold text-ink">
                       {field.isFarmerAvatar ? (
                         <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#dcfce7] text-[15px] font-bold text-[#16a34a]">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-[15px] font-bold text-emerald-600">
                             {field.initials ?? "LG"}
                           </div>
                           <span>{field.value}</span>

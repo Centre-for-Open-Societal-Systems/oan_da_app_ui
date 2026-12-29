@@ -162,17 +162,19 @@ export function toVisitEdit(request: BatchVisitItem): VisitEdit {
 }
 
 /**
- * The request to send again from an edit, or what is wrong with it. The plot, its latitude / longitude, the priority
+ * The request to send again from an edit, or what is wrong with it. The plot (optional), its latitude / longitude, the priority
  * reason and the Advisory questions are written back as POST /visits takes them; questions go only with an Advisory visit.
  */
 export function fromVisitEdit({ request, location, advisoryQa }: VisitEdit, now: Date = new Date()): { request?: BatchVisitItem; error?: string } {
-  if (!location.plotRef) return { error: "Pick the plot to visit. A farmer with no registered plot cannot be visited." };
   const parsed = parseLocation(location);
   if (parsed.error) return { error: parsed.error };
   if (isPastTimeToday(request.date, request.time, now)) return { error: "For today, pick the current time or later." };
   if (request.notify_farmer_sms && !request.farmer_mobile) return { error: "This farmer has no phone number for the SMS." };
-  const next: BatchVisitItem = { ...request, purpose: request.purpose.trim(), plot_ref: location.plotRef };
-  if (location.plotName) next.plot_name = location.plotName;
+  // The plot is optional: one taken off is left out of the request, with its name.
+  const next: BatchVisitItem = { ...request, purpose: request.purpose.trim() };
+  if (location.plotRef) next.plot_ref = location.plotRef;
+  else delete next.plot_ref;
+  if (location.plotRef && location.plotName) next.plot_name = location.plotName;
   else delete next.plot_name;
   if (parsed.location) next.location = parsed.location;
   else delete next.location;
@@ -253,10 +255,6 @@ export function isPastTimeToday(date: string, time: string, now: Date = new Date
 }
 
 export const FORM_ID = "plan-visit-form";
-
-/** Farmers whose name, phone or kebele contains the (lower-cased, trimmed) term; all of them when it is empty. */
-export const matchFarmers = (term: string, choices: Farmer[]) =>
-  term ? choices.filter((f) => `${f.name} ${f.phone} ${f.kebele}`.toLowerCase().includes(term)) : choices;
 
 const isSampleFarmer = (farmer: Farmer) => FARMERS.some((f) => f.id === farmer.id);
 

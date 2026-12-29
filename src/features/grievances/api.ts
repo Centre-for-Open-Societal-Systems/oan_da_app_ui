@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api";
 import { newOperationId } from "@/lib/opId";
 import { authRequest } from "@/features/auth";
 import { newestFirst } from "@/lib/utils";
@@ -160,6 +161,8 @@ export interface ApiGrievance {
   woreda_code?: string | null;
   /** Geo code of the grievance's Kebele (administrative_hierarchy.kebele_id), for counts per Kebele. */
   kebele_code?: string | null;
+  /** The original ticket's number, once an officer confirmed this one as a duplicate. */
+  duplicate_of?: string | null;
 }
 
 /** Page size the API allows at most. */
@@ -209,6 +212,7 @@ export function toApiGrievance(row: unknown): ApiGrievance {
     farmer_id: text(r.farmer_id, rawObj(r.submitter).farmer_id),
     ...(text(place.woreda_id) ? { woreda_code: text(place.woreda_id) } : {}),
     ...(text(place.kebele_id) ? { kebele_code: text(place.kebele_id) } : {}),
+    ...(text(r.duplicate_of) ? { duplicate_of: text(r.duplicate_of) } : {}),
   };
 }
 
@@ -269,6 +273,8 @@ export interface ApiGrievanceDetail {
   updated_at?: string | null;
   /** The detail echoes the timeline too; the modal also fetches /timeline for the same data. */
   timeline?: ApiGrievanceEvent[];
+  /** The original ticket's number, once an officer confirmed this one as a duplicate. */
+  duplicate_of?: string | null;
 }
 
 /** The case as the detail view reads it, from the service's timeline envelope ({description, service_category,
@@ -300,6 +306,7 @@ export function toApiGrievanceDetail(detail: unknown): ApiGrievanceDetail {
     created_at: text(r.submitted_on, r.created_at, r.creation) ?? timeline[0]?.timestamp ?? null,
     updated_at: text(r.updated_at, r.modified),
     timeline,
+    ...(text(r.duplicate_of) ? { duplicate_of: text(r.duplicate_of) } : {}),
   };
 }
 
@@ -411,9 +418,36 @@ export function grievanceDescription(text: string, hasVoiceNote: boolean, min: n
   return typed ? `${typed}. ${VOICE_NOTE_DESCRIPTION}` : VOICE_NOTE_DESCRIPTION;
 }
 
+const isOther = (o: { value: string; label: string }) => /^others?$/i.test(o.label.trim()) || /^others?$/i.test(o.value.trim());
+
+/** The service's own "Other" category, when its list has one. */
+export const otherCategoryOf = (options: GrievanceOptions | null | undefined): string | undefined => options?.categories.find(isOther)?.value;
+
+/** The grievance types offered under a category: its subcategories, else the flat list narrowed to it when the types name their category. */
+export function grievanceTypesOf(options: GrievanceOptions | null | undefined, category: string): { value: string; label: string }[] {
+  const sub = options?.categories.find((c) => c.value === category)?.subcategories ?? [];
+  if (sub.length > 0) return sub;
+  const all = options?.grievanceTypes ?? [];
+  const mine = all.filter((t) => t.category === category);
+  return mine.length > 0 ? mine : all;
+}
+
+/**
+ * The category and type to send. The category is always the one the form shows. With a voice note the type may stay
+ * empty: the category's own "Other" type is then sent. A category without one still needs a type (type comes back
+ * empty), and nothing is made up when the service's lists did not load.
+ */
+export function grievanceClassification(options: GrievanceOptions | null | undefined, category: string, type: string, hasVoiceNote: boolean): { category: string; type: string; typeLabel: string } {
+  const types = grievanceTypesOf(options, category);
+  const sentType = type || (hasVoiceNote ? types.find(isOther)?.value ?? "" : "");
+  return { category, type: sentType, typeLabel: types.find((t) => t.value === sentType)?.label || sentType };
+}
+
 /**
  * POST /grievances: JSON, or multipart with the same fields plus `files` when evidence is attached (JPG, PNG, PDF, MP3
  * voice notes). The backend needs `client_op_id` with files so a retry does not file a second ticket.
+ * With a voice note `skip_duplicate_check` is sent: voice grievances share one description, so the service's
+ * duplicate check would take a new one for an earlier one.
  */
 export async function submitGrievance(body: SubmitGrievanceRequest, files: readonly File[] = []): Promise<SubmitGrievanceResult> {
   let payload: SubmitGrievanceRequest | FormData = body;
@@ -423,6 +457,7 @@ export async function submitGrievance(body: SubmitGrievanceRequest, files: reado
       if (value !== undefined && value !== null) form.append(key, String(value));
     }
     for (const f of files) form.append("files", f, f.name);
+    if (files.some(isVoiceNote)) form.append("skip_duplicate_check", "1");
     payload = form;
   }
   const data = (await authRequest<{ data: Partial<SubmitGrievanceResult> }>("/da-services/grievances", { method: "POST", body: payload })).data || {};
@@ -479,8 +514,24 @@ export function toGrievance(g: ApiGrievance): Grievance {
     responses: 0,
     raisedBy: "DA",
     fromApi: true,
+    ...(g.duplicate_of ? { duplicateOf: g.duplicate_of } : {}),
   };
 }
+
+/**
+ * Why a ticket cannot be shown, in words for the user: it is outside the caller's area (403) or does not exist (404).
+ * Null for any other failure, which keeps its own message.
+ */
+export function ticketUnavailable(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 403) return "You can't view this ticket: it is outside your area.";
+  if (err.status === 404) return "This ticket was not found.";
+  return null;
+}
+
+/** A ticket known only by its number (the original of a duplicate): the detail view fills the rest from the API. */
+export const grievanceStub = (ticketId: string): Grievance =>
+  toGrievance({ ticket_number: ticketId, status: "", category: "", subject: "", created_at: null, location: null });
 
 /** Case view for an API ticket: its description and timeline as the thread, submitter + SLA from the detail. */
 export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, timeline: ApiGrievanceEvent[] = []): GrievanceCase {
@@ -515,6 +566,7 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
     grievance: detail
       ? {
           ...grievance,
+          title: grievance.title || detail.subject,
           status: detail.status || grievance.status,
           category: detail.category || grievance.category,
           type: detail.subcategory ?? grievance.type,
@@ -522,6 +574,7 @@ export function caseFromApi(grievance: Grievance, detail?: ApiGrievanceDetail, t
           woreda: detail.woreda ?? grievance.woreda,
           // "Submitted on" from the case itself (its submitted_on), else the list row's.
           submittedAt: createdAt ? formatGrievanceTime(createdAt) : grievance.submittedAt,
+          ...(detail.duplicate_of || grievance.duplicateOf ? { duplicateOf: detail.duplicate_of || grievance.duplicateOf } : {}),
         }
       : grievance,
     thread,

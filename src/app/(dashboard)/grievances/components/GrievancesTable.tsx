@@ -15,7 +15,7 @@ import { AdvancedFiltersDrawer, type FilterFieldConfig } from "@/components/ui/A
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { TablePagination } from "@/components/ui/TablePagination";
 import { useServerPagination } from "@/components/ui/useServerPagination";
-import { fetchGrievanceOptions, fetchGrievanceSummary, listEveryGrievance, listGrievances, toGrievance, type GrievanceSortBy, type GrievanceSummaryCard } from "@/features/grievances";
+import { fetchGrievanceOptions, fetchGrievanceSummary, grievanceStub, listEveryGrievance, listGrievances, toGrievance, type GrievanceSortBy, type GrievanceSummaryCard } from "@/features/grievances";
 import { logFailedRequest } from "@/lib/devLog";
 import { GrievanceStatusPill } from "@/features/grievances";
 import { GrievanceDetailModal, UploadEvidenceModal, uploadEvidenceDocument } from "@/features/grievances";
@@ -132,6 +132,14 @@ export function GrievancesTable() {
   // A ticket's location may be a geo code ("kebele-ET…"): it is shown by its name, and filtered by the value the row carries.
   const locationText = useAreaText([...pageRows.map((g) => g.location), ...(lists?.locations ?? [])]);
   const rows = useMemo(() => pageRows.map((g) => (g.location ? { ...g, location: locationText(g.location) } : g)), [pageRows, locationText]);
+  /** Opens a ticket by its number (the original of a duplicate): the row when it is on this page, else read from the API. */
+  const ticketOf = (ticketId: string) => rows.find((g) => g.ticketId === ticketId) ?? grievanceStub(ticketId);
+  // The duplicate an original was opened from in the detail view, so the user can go back to it.
+  const [cameFrom, setCameFrom] = useState<Grievance | null>(null);
+  const openTicket = (ticketId: string) => {
+    setCameFrom(null);
+    setSelected(ticketOf(ticketId));
+  };
 
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<Grievance | null>(null);
@@ -145,8 +153,8 @@ export function GrievancesTable() {
   const statusOptions: FilterOption[] = (lists?.cards ?? []).filter((c) => c.status !== "All").map((c) => ({ value: c.status, label: c.label, count: c.count }));
   const locationOptions: FilterOption[] = (lists?.locations ?? []).map((value) => ({ value, label: locationText(value) })).sort((a, b) => a.label.localeCompare(b.label));
   const filterFields: FilterFieldConfig[] = [
-    ...(categoryOptions.length > 0 ? [{ key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions, hint: "One category at a time." }] : []),
-    ...(statusOptions.length > 0 ? [{ key: "status", label: "Status", allLabel: "All statuses", placeholder: "All Statuses", options: statusOptions, hint: "One status at a time." }] : []),
+    ...(categoryOptions.length > 0 ? [{ key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions, single: true }] : []),
+    ...(statusOptions.length > 0 ? [{ key: "status", label: "Status", allLabel: "All statuses", placeholder: "All Statuses", options: statusOptions, single: true }] : []),
     ...(canFilterLocation && locationOptions.length > 0 ? [{ key: "location", label: "Location", allLabel: "All locations", placeholder: "All Locations", options: locationOptions, hint: "One location at a time." }] : []),
   ];
 
@@ -241,14 +249,14 @@ export function GrievancesTable() {
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Details</th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">
-                  <FilterDropdown label="Category" allLabel="All categories" options={categoryOptions} selected={filters.category} onApply={setFilter("category")} />
+                  <FilterDropdown label="Category" allLabel="All categories" options={categoryOptions} selected={filters.category} onApply={setFilter("category")} single />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 font-semibold">Location</th>
                 <th className="whitespace-nowrap px-3.5 sm:px-4 py-3 font-semibold" aria-sort={ariaSort("creation")}>
                   <SortHeader label="Submitted on" by="creation" sort={sort} onSort={onSort} />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 text-center font-semibold">
-                  <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={filters.status} onApply={setFilter("status")} />
+                  <FilterDropdown label="Status" allLabel="All statuses" options={statusOptions} selected={filters.status} onApply={setFilter("status")} single />
                 </th>
                 <th className="px-3.5 sm:px-4 py-3 text-center font-semibold whitespace-nowrap">Actions</th>
               </tr>
@@ -309,6 +317,11 @@ export function GrievancesTable() {
                     </td>
                     <td className="whitespace-nowrap px-3.5 sm:px-4 py-3 text-center align-middle">
                       <GrievanceStatusPill status={g.status} />
+                      {g.duplicateOf && (
+                        <button type="button" onClick={() => openTicket(g.duplicateOf!)} title={`Open ${g.duplicateOf}`} className="mt-1 block w-full text-[11.5px] text-muted hover:text-brand-green-dark cursor-pointer">
+                          Duplicate of <span className="font-semibold underline underline-offset-2">{g.duplicateOf}</span>
+                        </button>
+                      )}
                     </td>
                     <td className="px-3.5 sm:px-4 py-3 text-center align-middle">
                       <GrievanceActionMenu ticketId={g.ticketId} onUploadEvidence={readOnly ? undefined : () => setUploading(g)} onView={() => setSelected(g)} />
@@ -336,7 +349,16 @@ export function GrievancesTable() {
         }}
       />
 
-      {selected && <GrievanceDetailModal key={selected.ticketId} grievance={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <GrievanceDetailModal
+          key={selected.ticketId}
+          grievance={selected}
+          onClose={() => { setSelected(null); setCameFrom(null); }}
+          onOpenTicket={(ticketId) => { setCameFrom(selected); setSelected(ticketOf(ticketId)); }}
+          backTo={cameFrom?.ticketId}
+          onBack={() => { setSelected(cameFrom); setCameFrom(null); }}
+        />
+      )}
       {uploading && (
         <UploadEvidenceModal
           key={uploading.ticketId}
