@@ -135,7 +135,7 @@ export function AgentDropdownMenu({
               onClick={() => toggleAgent(agent.id)}
               className={cn(
                 "flex w-full items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer transition-colors text-[13px]",
-                isChecked ? "bg-[#ecfdf3]" : "bg-white hover:bg-slate-50"
+                isChecked ? "bg-brand-mint" : "bg-white hover:bg-slate-50"
               )}
             >
               {/* Checkbox on LEFT */}

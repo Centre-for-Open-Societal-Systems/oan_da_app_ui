@@ -288,9 +288,9 @@ function FormatBrandIcon({ format, className = "h-3.5 w-3.5" }: { format: string
 }
 
 const FORMAT_STYLES: Record<ExportFormat, string> = {
-  csv: "bg-emerald-50/90 text-[#047857] border border-[#059669]/35 hover:bg-emerald-100 hover:border-[#059669]/60 focus:ring-2 focus:ring-emerald-500/20",
-  xlsx: "bg-emerald-50/90 text-[#107C41] border border-[#107C41]/35 hover:bg-emerald-100 hover:border-[#107C41]/60 focus:ring-2 focus:ring-[#107C41]/20",
-  pdf: "bg-red-50/90 text-[#DC2626] border border-[#DC2626]/35 hover:bg-red-100 hover:border-[#DC2626]/60 focus:ring-2 focus:ring-[#DC2626]/20",
+  csv: "bg-emerald-50/90 text-emerald-700 border border-emerald-600/35 hover:bg-emerald-100 hover:border-emerald-600/60 focus:ring-2 focus:ring-emerald-500/20",
+  xlsx: "bg-emerald-50/90 text-emerald-600 border border-emerald-600/35 hover:bg-emerald-100 hover:border-emerald-600/60 focus:ring-2 focus:ring-emerald-600/20",
+  pdf: "bg-red-50/90 text-danger border border-danger/35 hover:bg-red-100 hover:border-danger/60 focus:ring-2 focus:ring-danger/20",
 };
 
 const SCOPE_STYLES: Record<string, string> = {
@@ -356,19 +356,19 @@ const FORMAT_OPTIONS: FormatOption[] = [
     value: "csv",
     label: "CSV",
     description: "Comma-separated raw data table",
-    iconBg: "bg-emerald-50 text-[#047857] border border-[#059669]/30",
+    iconBg: "bg-emerald-50 text-emerald-700 border border-emerald-600/30",
   },
   {
     value: "xlsx",
     label: "Excel (XLSX)",
     description: "Microsoft Excel spreadsheet workbook",
-    iconBg: "bg-emerald-50 text-[#107C41] border border-[#107C41]/30",
+    iconBg: "bg-emerald-50 text-emerald-600 border border-emerald-600/30",
   },
   {
     value: "pdf",
     label: "PDF",
     description: "Adobe Acrobat print-ready summary",
-    iconBg: "bg-red-50 text-[#DC2626] border border-[#DC2626]/30",
+    iconBg: "bg-red-50 text-danger border border-danger/30",
   },
 ];
 

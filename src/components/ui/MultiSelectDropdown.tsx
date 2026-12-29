@@ -103,7 +103,7 @@ export function MultiSelectDropdown({
         <div className="flex shrink-0 items-center gap-2">
           {selected.length > 2 && (
             <span
-              className="inline-flex items-center justify-center rounded-md border border-brand-green/30 bg-[#ECFDF3] px-2 py-0.5 text-[11.5px] font-bold text-brand-green shadow-2xs"
+              className="inline-flex items-center justify-center rounded-md border border-brand-green/30 bg-brand-mint px-2 py-0.5 text-[11.5px] font-bold text-brand-green shadow-2xs"
               title={selected.slice(2).join(", ")}
             >
               +{selected.length - 2}

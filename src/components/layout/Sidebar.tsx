@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -32,8 +33,8 @@ function NavItem({ item, active, expanded, onNavigate, onHover }: NavItemProps) 
   const label = disabled ? `${item.title} · Part 2 preview` : item.title;
   const className = cn(
     "flex items-center gap-3.5 h-11 rounded-lg text-[14.5px] transition-all duration-200",
-    active ? "bg-brand-green-bright text-white font-semibold shadow-sm" : "text-sidebar-text",
-    !active && !disabled && "hover:bg-sidebar-hover hover:text-white",
+    active ? "bg-brand-green-dark text-white font-semibold shadow-sm" : "text-sidebar-text",
+    !active && !disabled && "hover:bg-sidebar-hover hover:text-brand-green-dark",
     disabled && "cursor-not-allowed opacity-45",
     // Collapsed rail: the icon is centred in the link and the (hidden) label leaves no gap behind it.
     expanded ? "px-4" : "px-4 lg:justify-center lg:gap-0 lg:px-0"
@@ -49,7 +50,7 @@ function NavItem({ item, active, expanded, onNavigate, onHover }: NavItemProps) 
         )}
       >
         <span className="truncate">{item.title}</span>
-        {disabled && <span className="shrink-0 rounded bg-white/15 px-1.5 py-px text-[10px] font-semibold ">Part 2 preview</span>}
+        {disabled && <span className="shrink-0 rounded bg-ink/10 px-1.5 py-px text-[10px] font-semibold ">Part 2 preview</span>}
       </span>
     </>
   );
@@ -91,13 +92,13 @@ function SectionHeader({ title, open, expanded, onToggle }: { title: string; ope
       type="button"
       aria-expanded={open}
       className={cn(
-        "mt-2 flex w-full items-center justify-between rounded-lg px-4 cursor-pointer select-none overflow-hidden whitespace-nowrap hover:bg-sidebar-hover transition-all duration-300 ease-in-out",
+        "group mt-2 flex w-full items-center justify-between rounded-lg px-4 cursor-pointer select-none overflow-hidden whitespace-nowrap hover:bg-sidebar-hover transition-all duration-300 ease-in-out",
         expanded ? "h-8 opacity-100" : "h-8 opacity-100 lg:mt-0 lg:h-0 lg:opacity-0 lg:pointer-events-none"
       )}
       onClick={onToggle}
     >
-      <span className="text-[11px] font-semibold text-sidebar-subtext tracking-wider uppercase">{title}</span>
-      <svg className={cn("w-4 h-4 text-sidebar-subtext transition-transform", !open && "-rotate-90")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <span className="text-[11px] font-semibold text-sidebar-subtext tracking-wider uppercase group-hover:text-brand-green-dark">{title}</span>
+      <svg className={cn("w-4 h-4 text-sidebar-subtext transition-transform group-hover:text-brand-green-dark", !open && "-rotate-90")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
       </svg>
     </button>
@@ -115,7 +116,7 @@ function IdentityFooter({ expanded }: { expanded: boolean }) {
       <div className="flex items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-gold text-[13px] font-bold text-brand-green-deep" title={`${name} · ${profile?.roleLabel ?? ROLE_LABELS[role]}`}>{initials}</div>
         <div className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-all duration-300", expanded ? "max-w-[170px] opacity-100" : "max-w-[170px] opacity-100 lg:max-w-0 lg:opacity-0")}>
-          <p className="truncate text-[13px] font-semibold text-white">{name}</p>
+          <p className="truncate text-[13px] font-semibold text-sidebar-text">{name}</p>
           <p className="truncate text-[11px] text-sidebar-subtext">{profile?.scopeLabel ?? ROLE_SCOPES[role]}</p>
         </div>
       </div>
@@ -200,30 +201,24 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-[80] flex h-full w-[260px] shrink-0 flex-col bg-brand-green-deep text-white shadow-xl transition-[transform,width] duration-300 ease-in-out",
+          "fixed inset-y-0 left-0 z-[80] flex h-full w-[260px] shrink-0 flex-col border-r border-sidebar-line bg-sidebar text-sidebar-text shadow-xl lg:shadow-none transition-[transform,width] duration-300 ease-in-out",
           "lg:static lg:translate-x-0",
           isMobileOpen ? "translate-x-0" : "-translate-x-full",
           isOpen ? "lg:w-[260px]" : "lg:w-[72px]"
         )}
       >
         {/* Brand Header */}
-        <div className={cn("flex items-center gap-3.5 shrink-0 border-b border-sidebar-line h-16 transition-[padding] duration-300 ease-in-out", isOpen ? "px-5" : "px-5 lg:px-[18px]")}>
-          <div className="w-9 h-9 shrink-0 bg-white rounded-lg flex items-center justify-center text-brand-green">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M10.4993 7.152V5.25C10.4993 4.45435 10.8153 3.69129 11.3778 3.12868C11.9404 2.56607 12.7034 2.25 13.499 2.25H14.6238C14.7233 2.25 14.8187 2.28951 14.889 2.35984C14.9593 2.43016 14.9988 2.52554 14.9988 2.625V3.75C14.9988 4.54565 14.6828 5.30871 14.1202 5.87132C13.5577 6.43393 12.7947 6.75 11.9991 6.75C11.2035 6.75 10.4405 7.06607 9.87799 7.62868C9.31544 8.19129 8.9994 8.95435 8.9994 9.75M8.9994 9.75C8.9994 11.25 9.74933 12 9.74933 13.5C9.74933 14.3114 9.48618 15.1009 8.9994 15.75M8.9994 9.75C8.9994 9.05358 8.80549 8.37092 8.4394 7.77851C8.0733 7.1861 7.54949 6.70735 6.92666 6.3959C6.30382 6.08445 5.60657 5.95261 4.91304 6.01515C4.2195 6.0777 3.55708 6.33215 3 6.75C3 7.44642 3.19391 8.12908 3.56 8.72149C3.9261 9.3139 4.44991 9.79265 5.07274 10.1041C5.69558 10.4156 6.39283 10.5474 7.08636 10.4848C7.7799 10.4223 8.44232 10.1679 8.9994 9.75ZM3.74993 15.75H14.2489" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div className={cn("flex min-w-0 flex-col whitespace-nowrap overflow-hidden transition-all duration-300 ease-in-out", isOpen ? "max-w-[170px] opacity-100 translate-x-0" : "max-w-[170px] opacity-100 translate-x-0 lg:max-w-0 lg:opacity-0 lg:-translate-x-2")}>
-            <span className="text-[16px] font-semibold leading-tight tracking-wide">Development Agent</span>
-            <span className="mt-1 text-[12px] tracking-wide text-sidebar-subtext">Ethiopia OpenAgriNet</span>
-          </div>
-
+        {/* The brand band stays white so the logo keeps its own colours. */}
+        <div className={cn("relative flex items-center justify-center gap-3 shrink-0 bg-white text-ink h-16 transition-[padding] duration-300 ease-in-out", isOpen ? "px-4" : "px-4 lg:px-[17px]")}>
+          <Image src="/images/ethiopian-arti-logo.png" alt="Ethiopian ARTI" width={720} height={142} preload className={cn("h-auto w-[200px] max-w-none", !isOpen && "lg:hidden")} />
+          {/* Collapsed rail: only the emblem. */}
+          <Image src="/images/arti-emblem.png" alt="Ethiopian ARTI" width={145} height={127} className={cn("hidden h-auto w-[42px] max-w-none", !isOpen && "lg:block")} />
           {/* Close (mobile drawer only) */}
           <button
             type="button"
             onClick={closeMobile}
             aria-label="Close menu"
-            className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
+            className="absolute right-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-brand-wash hover:text-ink lg:hidden"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
               <path d="M6 6l12 12M18 6L6 18" />

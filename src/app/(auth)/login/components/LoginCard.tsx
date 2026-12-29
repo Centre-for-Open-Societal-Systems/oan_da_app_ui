@@ -138,7 +138,7 @@ export function LoginCard() {
                 <input
                   type="checkbox"
                   name="remember"
-                  className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(22,163,74,0.12)] group-active:scale-95"
+                  className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(0,130,64,0.12)] group-active:scale-95"
                 />
                 <svg
                   className="pointer-events-none absolute h-3.5 w-3.5 scale-50 text-white opacity-0 transition-all duration-300 ease-out peer-checked:scale-100 peer-checked:opacity-100"
@@ -163,7 +163,7 @@ export function LoginCard() {
             </button>
           </div>
 
-          <Button type="submit" variant="brand" size="lg" disabled={isSubmitting} className="group/submit mt-2 short:mt-1 h-11 short:h-10 w-full gap-2 rounded-md shadow-[0_8px_20px_-8px_rgba(22,163,74,0.6)] transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_12px_24px_-8px_rgba(22,163,74,0.7)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 disabled:hover:scale-100">
+          <Button type="submit" variant="brand" size="lg" disabled={isSubmitting} className="group/submit mt-2 short:mt-1 h-11 short:h-10 w-full gap-2 rounded-md shadow-[0_8px_20px_-8px_rgba(0,130,64,0.6)] transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_12px_24px_-8px_rgba(0,130,64,0.7)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 disabled:hover:scale-100">
             {isSubmitting ? (
               <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity={0.3} strokeWidth={3} />

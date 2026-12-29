@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 export type PillTone = "green" | "amber" | "red" | "slate" | "blue" | "purple";
 
 const TONES: Record<PillTone, string> = {
-  green: "border-brand-border bg-brand-mint text-brand-green",
+  green: "border-brand-border bg-brand-mint text-brand-green-dark",
   amber: "border-warning-border bg-warning-wash text-orange-700",
   red: "border-danger-border bg-danger-wash text-danger",
   slate: "border-slate-200 bg-surface text-slate-600",
