@@ -34,6 +34,8 @@ export interface Grievance {
   raisedBy: "OnBehalf" | "Farmer" | "DA";
   /** Set on records loaded from GET /grievances: the detail modal then reads the ticket from the API. */
   fromApi?: boolean;
+  /** The original ticket's number, on a grievance an officer confirmed as a duplicate (duplicate_of). */
+  duplicateOf?: string;
 }
 
 /** Statuses the table, its filter and the stat cards work with. */

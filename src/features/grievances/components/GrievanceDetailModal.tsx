@@ -14,9 +14,11 @@ import { GrievanceVoiceNotes } from "./GrievanceVoiceNotes";
 interface GrievanceDetailModalProps {
   grievance: Grievance;
   onClose: () => void;
+  /** Opens another ticket in this view: the original of a duplicate. Without it the number is plain text. */
+  onOpenTicket?: (ticketId: string) => void;
 }
 
-export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModalProps) {
+export function GrievanceDetailModal({ grievance, onClose, onOpenTicket }: GrievanceDetailModalProps) {
   // API tickets start from the table row and fill in from GET /grievances/{id} and its timeline; sample rows use the sample case.
   const [data, setData] = useState(() => (grievance.fromApi ? caseFromApi(grievance) : buildCase(grievance)));
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,21 +48,34 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  // The ticket as the case reads it: the table row, completed from the detail (a ticket opened by number has only that).
+  const shown = data.grievance;
   // The location may come as geo codes: it is shown by name.
-  const areaText = useAreaText([grievance.location, grievance.woreda, grievance.region]);
+  const areaText = useAreaText([shown.location, shown.woreda, shown.region]);
 
   if (!mounted) return null;
 
-  const location = areaText(grievance.location) || [areaText(grievance.woreda), areaText(grievance.region)].filter(Boolean).join(", ");
+  const location = areaText(shown.location) || [areaText(shown.woreda), areaText(shown.region)].filter(Boolean).join(", ");
+  const original = shown.duplicateOf;
   const slaDue = data.sla.dueOn;
   const summary: { label: string; value: React.ReactNode }[] = [
     { label: "Ticket ID", value: grievance.ticketId },
     { label: "Submitted on", value: <span className="whitespace-nowrap">{data.grievance.submittedAt}</span> },
-    { label: "Category", value: grievance.category || "—" },
+    { label: "Category", value: shown.category || "—" },
     ...(data.submitter.name && data.submitter.name !== "—" ? [{ label: "Submitted by", value: data.submitter.name }] : []),
     ...(location ? [{ label: "Location", value: location }] : []),
     ...(slaDue && slaDue !== "—" ? [{ label: "SLA due", value: slaDue }] : []),
-    { label: "Status", value: <GrievanceStatusPill status={grievance.status} className="px-2.5 py-0.5" /> },
+    { label: "Status", value: shown.status ? <GrievanceStatusPill status={shown.status} className="px-2.5 py-0.5" /> : "—" },
+    ...(original
+      ? [{
+          label: "Duplicate of",
+          value: onOpenTicket ? (
+            <button type="button" onClick={() => onOpenTicket(original)} className="font-semibold text-brand-green underline underline-offset-2 hover:text-brand-green-dark cursor-pointer">
+              {original}
+            </button>
+          ) : original,
+        }]
+      : []),
   ];
 
   return createPortal(
@@ -83,7 +98,7 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-medium text-slate-600">{grievance.ticketId}</span>
             </div>
-            <h2 id="grievance-title" className="mt-2 text-[17px] font-semibold text-ink">{grievance.title}</h2>
+            <h2 id="grievance-title" className="mt-2 text-[17px] font-semibold text-ink">{shown.title}</h2>
             {loadError && <p className="mt-1 text-[13px] text-danger">{loadError}</p>}
           </div>
           <button
@@ -108,7 +123,7 @@ export function GrievanceDetailModal({ grievance, onClose }: GrievanceDetailModa
             ))}
           </dl>
 
-          <GrievanceTimeline messages={data.thread} status={grievance.status} submissionExtra={grievance.fromApi ? <GrievanceVoiceNotes ticketId={grievance.ticketId} /> : undefined} />
+          <GrievanceTimeline messages={data.thread} status={shown.status} submissionExtra={grievance.fromApi ? <GrievanceVoiceNotes ticketId={grievance.ticketId} /> : undefined} />
 
           {/* Sample rows are not on the Grievance Service, so they have no evidence to read. */}
           {grievance.fromApi && <GrievanceEvidenceList ticketId={grievance.ticketId} />}

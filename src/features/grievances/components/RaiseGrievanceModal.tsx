@@ -17,6 +17,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import {
   fetchGrievanceOptions,
   grievanceDescription,
+  grievanceClassification,
   isVoiceNote,
   newClientOpId,
   selfSubmitter,
@@ -256,10 +257,11 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
     setSubmitting(true);
     setError(null);
     try {
+      const classification = grievanceClassification(options, serviceCategory, grievanceType, hasVoiceNote);
       const sent = await submitGrievance({
         // The form has no Subject (DA-619), as on the Grievance Service's own form, but POST /grievances still asks for
         // one: the grievance type's name is sent, which is what the lists show as a grievance's title.
-        subject: grievanceTypes.find((t) => t.value === grievanceType)?.label || grievanceType,
+        subject: classification.typeLabel,
         description: grievanceDescription(description, hasVoiceNote, minDescription),
         raised_for: forWhom === "farmer" ? "Farmer" : "Self",
         farmer_id: forWhom === "farmer" ? farmerRef.trim() : undefined,
@@ -270,8 +272,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
         ...(emailToSend ? { contact_email: emailToSend } : {}),
         administrative_area: kebeleCode.trim(),
         administrative_unit: kebeleName.trim(),
-        service_category: serviceCategory,
-        grievance_type: grievanceType,
+        service_category: classification.category,
+        grievance_type: classification.type,
         desired_outcome: desiredOutcome.trim(),
         consent_given: consent ? 1 : 0,
         is_anonymous: anonymous ? 1 : 0,
@@ -295,8 +297,8 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
   const canSubmit =
     (forWhom !== "farmer" || !!farmerRef.trim()) &&
     (hasVoiceNote || description.trim().length >= minDescription) &&
-    !!serviceCategory &&
-    !!grievanceType &&
+    // With a voice note the type may stay empty: category and type are then sent as "Other".
+    (hasVoiceNote || (!!serviceCategory && !!grievanceType)) &&
     effectiveName.trim().length >= 2 &&
     !!mobileToSend &&
     emailValid &&
@@ -495,13 +497,13 @@ export function RaiseGrievanceModal({ isOpen, onClose, farmerId, farmerName, onS
 
           {/* Classification */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <FormField label="Service category" htmlFor="grv-cat" required>
+            <FormField label="Service category" htmlFor="grv-cat" required={!hasVoiceNote}>
               <Select id="grv-cat" value={serviceCategory} disabled={!options} onChange={(e) => { setServiceCategory(e.target.value); setGrievanceType(""); }}>
                 {!options && <option value="">Loading…</option>}
                 {options?.categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </Select>
             </FormField>
-            <FormField label="Grievance type" htmlFor="grv-type" required>
+            <FormField label="Grievance type" htmlFor="grv-type" required={!hasVoiceNote} {...(hasVoiceNote && !grievanceType ? { hint: "Optional with a voice recording: left empty, category and type are sent as Other." } : {})}>
               <Select id="grv-type" value={grievanceType} disabled={grievanceTypes.length === 0} onChange={(e) => setGrievanceType(e.target.value)}>
                 <option value="">{grievanceTypes.length === 0 ? "—" : "Select…"}</option>
                 {grievanceTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

@@ -4,6 +4,7 @@ import {
   caseFromApi,
   fetchGrievance,
   fetchGrievanceOptions,
+  grievanceStub,
   fetchGrievanceSummary,
   fetchGrievanceTimeline,
   listEveryGrievance,
@@ -210,6 +211,12 @@ describe("grievances api", () => {
     expect(form.get("client_op_id")).toBe("op-1");
     expect(form.has("farmer_id")).toBe(false);
     expect((form.getAll("files")[0] as File).name).toBe("note.mp3");
+    // A voice note skips the service's duplicate check; a photo alone does not.
+    expect(form.get("skip_duplicate_check")).toBe("1");
+
+    fetchMock.mockResolvedValueOnce(json({ data: { ticket_number: "0-004-0010-0" } }, 201));
+    await submitGrievance(body, [new File(["x"], "photo.jpg", { type: "image/jpeg" })]);
+    expect((fetchMock.mock.calls[2][1]!.body as FormData).has("skip_duplicate_check")).toBe(false);
   });
 
   it("reads the status PIN of a sensitive grievance only", async () => {
@@ -251,6 +258,21 @@ describe("mapping", () => {
     expect(c.grievance).toMatchObject({ status: "In Progress", type: "Canal maintenance problems" });
     expect(c.submitter).toMatchObject({ name: "Abebe Bikila", kind: "Individual Farmer" });
     expect(c.sla.consumedPct).toBe(40);
+  });
+
+  it("carries the original ticket of a duplicate", () => {
+    expect(toGrievance({ ...row, status: "Duplicate", duplicate_of: "3-001-002A-0" }).duplicateOf).toBe("3-001-002A-0");
+    expect(toGrievance(row).duplicateOf).toBeUndefined();
+    // From the detail when the row has none, and from the row when the detail has none.
+    expect(caseFromApi(toGrievance(row), { ...detail, duplicate_of: "3-001-002A-0" }, []).grievance.duplicateOf).toBe("3-001-002A-0");
+    expect(caseFromApi(toGrievance({ ...row, duplicate_of: "3-001-002A-0" }), detail, []).grievance.duplicateOf).toBe("3-001-002A-0");
+    expect(caseFromApi(toGrievance(row), detail, []).grievance.duplicateOf).toBeUndefined();
+  });
+
+  it("opens a ticket known only by its number, filled from the detail", () => {
+    const stub = grievanceStub("GRV-000001");
+    expect(stub).toMatchObject({ ticketId: "GRV-000001", fromApi: true });
+    expect(caseFromApi(stub, detail, []).grievance).toMatchObject({ ticketId: "GRV-000001", status: "In Progress", title: detail.subject });
   });
 });
 
