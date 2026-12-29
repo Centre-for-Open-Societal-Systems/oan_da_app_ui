@@ -18,6 +18,8 @@ export interface VisitRecord {
   purpose: string;
   status: VisitStatus;
   plotRef: string;
+  /** The plot as it was shown when the visit was planned (plot_name): what the screens show, never the plot id. */
+  plotName?: string;
   durationMin: number;
   /** Supervisor who assigned this visit to the DA; absent when the DA planned it themselves. */
   assignedBy?: string;

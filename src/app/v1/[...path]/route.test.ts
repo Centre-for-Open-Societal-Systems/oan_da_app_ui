@@ -154,3 +154,17 @@ it("sends the language chosen in the portal as Accept-Language, not the browser'
   await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: browser }));
   expect(calls.map((c) => c.headers["accept-language"])).toEqual(["am", "en", "en"]);
 });
+
+it("names this app as X-Client: DA Web on every call, in place of any value the caller sent", async () => {
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { "x-client": "other" } }));
+  const [seen] = calls;
+  expect(seen.raw).toContain("X-Client");
+  expect(seen.raw.filter((h) => h.toLowerCase() === "x-client")).toHaveLength(1);
+  expect(seen.headers["x-client"]).toBe("DA Web");
+});
+
+it("sends X-Client on IAM's session renewal and the retried call too", async () => {
+  answer = (call) => (call.url === "/api/v1/auth/refresh" ? { cookies: ["X-Access-Token=new"] } : call.headers.authorization === "Bearer old" ? { status: 401 } : {});
+  await GET(new NextRequest("http://localhost:3000/v1/da-services/farmers", { headers: { cookie: IAM_COOKIES } }));
+  expect(calls.map((c) => c.headers["x-client"])).toEqual(["DA Web", "DA Web", "DA Web"]);
+});
