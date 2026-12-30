@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { Spinner } from "@/components/ui/Spinner";
 import { PAGE_SIZES, TablePagination } from "@/components/ui/TablePagination";
-import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, requestSection, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus } from "@/features/profile";
+import { CHANGE_REQUEST_STATUSES, changedFields, changeRows, isPendingChange, describeProfileError, listChangeRequests, profileFieldLabel, requestSection, useChangeValueNames, type ChangeRequest, type ChangeRequestStatus, useEditsNeedApproval } from "@/features/profile";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS: { value: "" | ChangeRequestStatus; label: string }[] = [
@@ -69,6 +69,7 @@ const sectionIcon = (section?: string) => {
 // changes, so expanding one shows each property's old → new value, the decision so far and the registry's outcome
 // without another call. Requests are approved or rejected in the Approvals inbox, not here.
 export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = false }: Props) {
+  const needsApproval = useEditsNeedApproval();
   const [status, setStatus] = useState<"" | ChangeRequestStatus>("");
   const [read, setRead] = useState<Loaded | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -111,7 +112,7 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
       <div className="flex flex-col gap-3 border-b border-line bg-surface/40 px-5 py-3.5 sm:px-6 sm:py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-[15px] font-semibold text-ink">My change requests</h2>
+            <h2 className="text-[15px] font-semibold text-ink">{needsApproval ? "My change requests" : "My Edits"}</h2>
             {loaded && (
               <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-soft shadow-2xs">
                 {loaded.total}
@@ -119,7 +120,7 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
             )}
           </div>
           <p className="mt-0.5 text-[12.5px] text-ink-soft">
-            Each edit you submit waits for approval before your profile changes
+            {needsApproval ? "Each edit you submit waits for approval before your profile changes" : "The edits you have made to your profile"}
           </p>
         </div>
         <Dropdown value={status} onChange={(v) => goTo({ status: v as "" | ChangeRequestStatus })} options={STATUS_OPTIONS} className="w-full sm:w-52 [&>button]:h-10" />
@@ -130,9 +131,16 @@ export function ChangeRequestsSection({ refreshKey, userId, resolvingUser = fals
           <Spinner className="h-4 w-4 text-brand-green" /> Loading your requests…
         </div>
       ) : loaded.error ? (
-        <EmptyState tone="error" title="Could not load your change requests" hint={loaded.error} />
+        <EmptyState tone="error" title={needsApproval ? "Could not load your change requests" : "Could not load your edits"} hint={loaded.error} />
       ) : loaded.items.length === 0 ? (
-        <EmptyState title="No change requests" hint={status ? `You have no ${status.toLowerCase()} requests.` : "Use “Edit profile” to request a change to your contact details, specialisation or marital status."} />
+        <EmptyState
+          title={needsApproval ? "No change requests" : "No edits"}
+          hint={
+            needsApproval
+              ? status ? `You have no ${status.toLowerCase()} requests.` : "Use “Edit profile” to request a change to your contact details, specialisation or marital status."
+              : status ? `You have no ${status.toLowerCase()} edits.` : "Use “Edit profile” to change your contact details, specialisation or marital status."
+          }
+        />
       ) : (
         <ul className={cn("divide-y divide-line transition-opacity", paging && "opacity-60")} aria-busy={paging}>
           {loaded.items.map((r) => {

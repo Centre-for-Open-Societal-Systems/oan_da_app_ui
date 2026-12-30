@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { familyAddRequest, familyDeleteRequest, familyUpdateRequest, type FamilyMemberInput, type ProfileFamilyMember, type ProfileListRequest } from "@/features/profile";
+import { familyAddRequest, familyDeleteRequest, familyUpdateRequest, type FamilyMemberInput, type ProfileFamilyMember, type ProfileListRequest, useEditsNeedApproval } from "@/features/profile";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -33,6 +33,7 @@ interface Props {
 // "Family members"); the table shows the approved record, and a request still waiting is listed under "My change
 // requests".
 export function DependentsSection({ members = [], onRequest, whose = "your" }: Props) {
+  const needsApproval = useEditsNeedApproval();
   // The form: closed, open for a new member, or open on the member being edited.
   const [form, setForm] = useState<{ member: ProfileFamilyMember | null } | null>(null);
   const [removing, setRemoving] = useState<ProfileFamilyMember | null>(null);
@@ -99,7 +100,7 @@ export function DependentsSection({ members = [], onRequest, whose = "your" }: P
               {members.length}
             </span>
           </div>
-          <p className="mt-0.5 text-[12.5px] text-ink-soft">{onRequest ? "Add, edit or remove a family member; each change needs approval" : `The family members on ${whose} registry record`}</p>
+          <p className="mt-0.5 text-[12.5px] text-ink-soft">{onRequest ? (needsApproval ? "Add, edit or remove a family member; each change needs approval" : "Add, edit or remove a family member") : `The family members on ${whose} registry record`}</p>
         </div>
         {onRequest && (
           <Button type="button" variant="brandOutline" size="md" onClick={() => setForm({ member: null })} className="w-fit shrink-0">
@@ -116,7 +117,7 @@ export function DependentsSection({ members = [], onRequest, whose = "your" }: P
         paginate={false}
         itemLabel="family members"
         emptyTitle="No family members yet"
-        emptyHint={onRequest ? "Add a family member to send it for approval." : undefined}
+        emptyHint={onRequest ? (needsApproval ? "Add a family member to send it for approval." : "Add a family member.") : undefined}
       />
 
       <AddDependentModal isOpen={form !== null} member={form?.member} onClose={() => setForm(null)} onSubmit={save} />

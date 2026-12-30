@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CODE_ATTRIBUTES, CodeSelect, codeName, useCodeLists, type CodeAttribute } from "@/features/codes";
 import { ProfilePhotoUpload, getInitials } from "@/features/farmers";
-import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocumentOnce, type ChangeRequestGroup, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection } from "@/features/profile";
+import { describeChangeRequestError, PROFILE_EDIT_FIELDS, PROFILE_UPLOAD_MAX_BYTES, uploadProfileDocumentOnce, type ChangeRequestGroup, type DaProfile, type ProfileChange, type ProfileEditField, type ProfileSection, useEditsNeedApproval } from "@/features/profile";
 import { ETHIOPIAN_MONTHS } from "@/lib/ethiopian";
 import { cn } from "@/lib/utils";
 import { LOCKED, READ, ReadOnlyField } from "./DemographicsSection";
@@ -129,6 +129,7 @@ interface Props {
 // carries its document_id; removing the photo is the same section with action "delete". Everything changed in the
 // form is sent as one request, a group per section (contact details, specialisation, marital status, photo).
 export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSubmit }: Props) {
+  const needsApproval = useEditsNeedApproval();
   // The photo picked in the open form (a File), null once the current photo is removed, undefined while untouched.
   const [photo, setPhoto] = useState<File | null | undefined>(undefined);
   const p = valuesOf(profile);
@@ -358,7 +359,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
               <line x1="12" y1="8" x2="12.01" y2="8" />
             </svg>
             <span>
-              You can edit your profile photo, your contact details (phone, Telegram), your specialisation and your marital status. Change as many of them as you need and save once: they are sent together for approval. The other details are verified by Fayda or managed by the DA Registry.
+              You can edit your profile photo, your contact details (phone, Telegram), your specialisation and your marital status. Change as many of them as you need and save once: {needsApproval ? "they are sent together for approval." : "they are saved together."} The other details are verified by Fayda or managed by the DA Registry.
             </span>
           </div>
 
