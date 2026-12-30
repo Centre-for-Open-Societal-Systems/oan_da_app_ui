@@ -13,6 +13,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   SuperAdmin: "Super Admin",
 };
 
+/** The service's name, shown in the header on every page. */
+export const SERVICE_NAME = "Development Agent Services";
+
 /** Scope line shown under the role in the sidebar footer (Appendix D: identity shown in the sidebar footer). */
 export const ROLE_SCOPES: Record<Role, string> = {
   DA: "Own record · Bako Tibe",
