@@ -104,12 +104,24 @@ describe("toMeSession", () => {
     expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", mobile_number: null } }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
   });
 
-  it("keeps who the user reports to, trimmed and without blank parts, and leaves it out when /me names no one", () => {
-    const reports_to = { id: " sup-1 ", name: " Almaz Tesfaye ", email: "almaz@x", mobile_number: "0911223344" };
-    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to } }))!.user.reportsTo).toEqual({ id: "sup-1", name: "Almaz Tesfaye", email: "almaz@x", mobile: "0911223344" });
-    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to: { name: "Almaz", mobile_number: " " } } }))!.user.reportsTo).toEqual({ name: "Almaz" });
+  it("keeps who the user reports to from the top-level reports_to, trimmed and without blank parts", () => {
+    // The shape /me sends: reports_to beside user, not inside it.
+    const reports_to = { id: " 04ecb9e8@iam.internal ", name: " pushkar saheb ", email: "pushkar@x", mobile_number: "0911111111" };
+    expect(toMeSession(me({ reports_to }))!.user.reportsTo).toEqual({ id: "04ecb9e8@iam.internal", name: "pushkar saheb", email: "pushkar@x", mobile: "0911111111" });
+    expect(toMeSession(me({ reports_to: { name: "Almaz", mobile_number: " " } }))!.user.reportsTo).toEqual({ name: "Almaz" });
+  });
+
+  it("falls back to a reports_to inside user, and the top-level one wins when both are sent", () => {
+    const user = { id: "u", name: "U", email: "u@x", reports_to: { name: "Inside", mobile_number: "0911000001" } };
+    expect(toMeSession(me({ user }))!.user.reportsTo).toEqual({ name: "Inside", mobile: "0911000001" });
+    expect(toMeSession(me({ user, reports_to: { name: "Top", mobile_number: "0911000002" } }))!.user.reportsTo).toEqual({ name: "Top", mobile: "0911000002" });
+    // A blank top-level one does not hide the one inside user.
+    expect(toMeSession(me({ user, reports_to: { name: " " } }))!.user.reportsTo).toEqual({ name: "Inside", mobile: "0911000001" });
+  });
+
+  it("leaves reportsTo out when /me names no one", () => {
     for (const empty of [null, undefined, { name: "", mobile_number: null }]) {
-      expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to: empty } }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
+      expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to: empty }, reports_to: empty }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
     }
   });
 
