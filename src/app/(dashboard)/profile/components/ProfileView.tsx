@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { AGENT_PROFILE } from "@/features/farmers";
 import { usePortalUser } from "@/features/auth";
-import { clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, submitChangeRequestGroups, type ChangeRequestGroup, type ChangeRequestInput, type DaProfile, type MyProfile } from "@/features/profile";
+import { clearMyProfileCache, createRequestOps, describeProfileError, fetchMyProfile, isPendingChange, submitChangeRequest, submitChangeRequestGroups, type ChangeRequestGroup, type ChangeRequestInput, type DaProfile, type MyProfile, useEditsNeedApproval } from "@/features/profile";
 import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { useAreaNames } from "@/features/geo";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -52,6 +52,7 @@ function withAreaNames(p: DaProfile, kebeleCode: string | null, names: Record<st
 // as a change request (POST /profile/change-requests) that waits for approval in the Approvals inbox. Every role
 // reads its own DA Registry profile (GET /profile/my_profile); the backend finds the record from the signed-in user.
 export function ProfileView() {
+  const needsApproval = useEditsNeedApproval();
   const role = useAuthStore((s) => s.role);
   const authUser = useAuthStore((s) => s.user);
   const authProfile = useAuthStore((s) => s.profile);
@@ -107,9 +108,8 @@ export function ProfileView() {
     reload();
     setEditing(false);
   };
-  /** An Executive only reads their profile: no edit form and no list changes. */
-  const canEdit = role !== "Executive";
-  const requestListChange = canEdit ? (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => sendRequest(request) : undefined;
+  /** Every role may edit their own profile and its lists (Dependents, Qualifications), each change as a request. */
+  const requestListChange = (request: Pick<ChangeRequestInput, "section" | "action" | "changes">) => sendRequest(request);
 
   const raw = loaded?.data ?? null;
   // The registry sometimes sends an area code without its name (e.g. kebele_name null): the name is read from geo
@@ -158,7 +158,7 @@ export function ProfileView() {
       <Modal
         isOpen={submitted}
         onClose={() => setSubmitted(false)}
-        title="Application submitted"
+        title={needsApproval ? "Application submitted" : "Changes saved"}
         icon={
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-brand-green">
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -168,14 +168,14 @@ export function ProfileView() {
         }
         footer={<Button variant="brand" onClick={() => setSubmitted(false)}>OK</Button>}
       >
-        <p className="text-[14px] leading-relaxed text-ink">Your application has been submitted. Please wait for approval.</p>
+        <p className="text-[14px] leading-relaxed text-ink">{needsApproval ? "Your application has been submitted. Please wait for approval." : "Your changes have been saved."}</p>
       </Modal>
 
       {my && (
         <>
-          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={canEdit ? startEditing : undefined} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
-          {/* The Admin's profile has no "My change requests". */}
-          {role !== "Admin" && <ChangeRequestsSection refreshKey={attempt} userId={userId} resolvingUser={resolvingUser} />}
+          <DaDemographicsSection editing={editing} profile={my.profile} onEdit={startEditing} onCancel={() => setEditing(false)} onSubmit={submitChanges} />
+          {/* Every role's own edits: "My change requests" where they wait for approval, else "My Edits". */}
+          <ChangeRequestsSection refreshKey={attempt} userId={userId} resolvingUser={resolvingUser} />
           <DependentsSection members={my.profile.family_members ?? []} onRequest={requestListChange} />
           <QualificationsSection qualifications={my.profile.qualifications ?? []} daId={my.profile.da_id || undefined} refreshKey={attempt} onRequest={requestListChange} />
         </>

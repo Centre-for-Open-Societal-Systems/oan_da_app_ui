@@ -9,7 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { RowAction } from "@/components/ui/RowAction";
 import { CODE_ATTRIBUTES, CodeSelect } from "@/features/codes";
 import { formatFileSize } from "@/features/farmers";
-import { describeChangeRequestError, MAX_CERTIFICATES_PER_RECORD, PROFILE_UPLOAD_MAX_BYTES, type EducationRecordInput, type ProfileCertificate, type ProfileQualification } from "@/features/profile";
+import { describeChangeRequestError, MAX_CERTIFICATES_PER_RECORD, PROFILE_UPLOAD_MAX_BYTES, type EducationRecordInput, type ProfileCertificate, type ProfileQualification, useEditsNeedApproval } from "@/features/profile";
 
 /** What the form sends: the record's level and year when they are new or changed, and a document when one was added. */
 export interface EducationDetails {
@@ -49,6 +49,7 @@ const TITLE_MAX = 100;
 // request carries one document. So a new record is sent with its level and year (its documents are added once it is
 // approved, from Edit), and an edit sends the changed level / year and, when a file was added, that one document.
 export function EducationDetailsModal({ isOpen, record = null, waiting = 0, onClose, onSubmit, onViewDocument, onRemoveDocument }: Props) {
+  const needsApproval = useEditsNeedApproval();
   const inputRef = useRef<HTMLInputElement>(null);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [level, setLevel] = useState("");
@@ -251,7 +252,7 @@ export function EducationDetailsModal({ isOpen, record = null, waiting = 0, onCl
           )}
         </div>
 
-        <Banner tone="warning">This is sent as a request for approval. The profile shows the change once it is approved.</Banner>
+        {needsApproval && <Banner tone="warning">This is sent as a request for approval. The profile shows the change once it is approved.</Banner>}
       </form>
     </Modal>
   );

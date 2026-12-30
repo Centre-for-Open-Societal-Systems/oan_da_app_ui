@@ -1,15 +1,13 @@
 "use client";
 
 import { useState, useEffect, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { cn } from "@/lib/utils";
 import { UserProfile } from "@/components/layout/UserProfile";
 import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { SearchModal, type SearchFn } from "@/components/layout/SearchModal";
-import { pageTitleFor } from "@/lib/rbac";
-import { useAuthStore } from "@/store/useAuthStore";
+import { SERVICE_NAME } from "@/lib/rbac";
 
 interface HeaderProps {
   /** The notification bell; it talks to the backend, so the layout passes it in (components never import features). */
@@ -24,9 +22,6 @@ interface HeaderProps {
 
 export function Header({ notifications, searchFarmers, searchAgents, searchKebeles, passwordChange }: HeaderProps) {
   const { toggle, isOpen, toggleMobile } = useSidebar();
-  const pathname = usePathname();
-  const role = useAuthStore((s) => s.role);
-  const pageTitle = pageTitleFor(pathname, role);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -64,11 +59,13 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
           <span className={cn("block h-[2px] rounded-full bg-current transition-all duration-300 ease-in-out", isOpen ? "w-4 sm:w-5" : "w-2.5 sm:w-3")} />
           <span className="block h-[2px] w-4 sm:w-5 rounded-full bg-current transition-all duration-300 ease-in-out" />
         </button>
-        <h2 
-          title={pageTitle}
-          className="truncate text-[16px] font-bold tracking-tight text-ink sm:text-[18px] md:text-[20px] lg:text-[22px]"
+        {/* The service's name on every page; each page names itself in its own heading. On narrow screens it takes
+            up to two short lines beside the bell, language and profile. */}
+        <h2
+          title={SERVICE_NAME}
+          className="line-clamp-2 min-w-0 text-[11px] font-bold leading-tight tracking-tight text-ink md:text-[12px] lg:text-[13px] xl:line-clamp-none xl:truncate xl:text-[16px] xl:leading-normal 2xl:text-[20px]"
         >
-          {pageTitle}
+          {SERVICE_NAME}
         </h2>
       </div>
 
