@@ -13,6 +13,19 @@ export const ROLE_LABELS: Record<Role, string> = {
   SuperAdmin: "Super Admin",
 };
 
+/** The service's name, shown in the header on every page. */
+export const SERVICE_NAME = "Development Agent Services";
+
+/** The signed-in user's role as the header names it before the service name, e.g. "DA · Development Agent Services". */
+export const ROLE_SHORT_LABELS: Record<Role, string> = {
+  DA: "DA",
+  Supervisor: "Supervisor",
+  Executive: "Executive",
+  Admin: "Admin",
+  CommsOfficer: "Communications Officer",
+  SuperAdmin: "Super Admin",
+};
+
 /** Scope line shown under the role in the sidebar footer (Appendix D: identity shown in the sidebar footer). */
 export const ROLE_SCOPES: Record<Role, string> = {
   DA: "Own record · Bako Tibe",

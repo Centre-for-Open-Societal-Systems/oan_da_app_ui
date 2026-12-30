@@ -1,14 +1,13 @@
 "use client";
 
 import { useState, useEffect, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { cn } from "@/lib/utils";
 import { UserProfile } from "@/components/layout/UserProfile";
 import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { SearchModal, type SearchFn } from "@/components/layout/SearchModal";
-import { pageTitleFor } from "@/lib/rbac";
+import { ROLE_SHORT_LABELS, SERVICE_NAME } from "@/lib/rbac";
 import { useAuthStore } from "@/store/useAuthStore";
 
 interface HeaderProps {
@@ -24,9 +23,9 @@ interface HeaderProps {
 
 export function Header({ notifications, searchFarmers, searchAgents, searchKebeles, passwordChange }: HeaderProps) {
   const { toggle, isOpen, toggleMobile } = useSidebar();
-  const pathname = usePathname();
+  // The header names the signed-in user's role and the service on every page; each page names itself in its own heading.
   const role = useAuthStore((s) => s.role);
-  const pageTitle = pageTitleFor(pathname, role);
+  const roleLabel = role ? ROLE_SHORT_LABELS[role] : null;
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -64,21 +63,29 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
           <span className={cn("block h-[2px] rounded-full bg-current transition-all duration-300 ease-in-out", isOpen ? "w-4 sm:w-5" : "w-2.5 sm:w-3")} />
           <span className="block h-[2px] w-4 sm:w-5 rounded-full bg-current transition-all duration-300 ease-in-out" />
         </button>
-        <h2 
-          title={pageTitle}
-          className="truncate text-[16px] font-bold tracking-tight text-ink sm:text-[18px] md:text-[20px] lg:text-[22px]"
+        {/* From xl up: the role and the service name on one line. Below that there is no room beside the bell, language
+            and profile, so only the service name shows, small, on up to two lines (the role is in the profile menu). */}
+        <h2
+          title={roleLabel ? `${roleLabel} · ${SERVICE_NAME}` : SERVICE_NAME}
+          className="line-clamp-2 min-w-0 text-[11px] font-bold leading-tight tracking-tight text-ink md:text-[12px] lg:text-[13px] xl:line-clamp-none xl:truncate xl:text-[14px] xl:leading-normal min-[1366px]:text-[15px] 2xl:text-[17px]"
         >
-          {pageTitle}
+          {roleLabel && (
+            <span className="hidden xl:inline">
+              <span className="text-brand-green">{roleLabel}</span>
+              <span aria-hidden={true} className="mx-1.5 text-subtle">·</span>
+            </span>
+          )}
+          <span>{SERVICE_NAME}</span>
         </h2>
       </div>
 
       {/* Right section — responsive across mobile, tablet, laptop, and desktop */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-2.5 lg:gap-3 xl:gap-3.5">
-        {/* Search input (visible on xl+ where there is ample horizontal space alongside the sidebar) */}
+        {/* Search input (visible on 2xl+ where there is room for it beside the one-line title) */}
         <button
           type="button"
           aria-label="Search portal"
-          className="relative hidden cursor-text xl:block xl:w-56 2xl:w-72"
+          className="relative hidden cursor-text 2xl:block 2xl:w-56"
           onClick={() => setIsSearchOpen(true)}
         >
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -94,7 +101,7 @@ export function Header({ notifications, searchFarmers, searchAgents, searchKebel
           type="button"
           onClick={() => setIsSearchOpen(true)}
           aria-label="Search portal"
-          className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-zinc-200 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green/40 xl:hidden"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-zinc-200 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green/40 2xl:hidden"
         >
           <svg className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
