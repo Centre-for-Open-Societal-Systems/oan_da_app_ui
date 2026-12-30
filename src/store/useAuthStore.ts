@@ -15,6 +15,16 @@ export interface AuthUser {
   email: string;
   /** The user's mobile from GET /me (DA Registry number, else the account's); absent when it has none. */
   mobile?: string | null;
+  /** Who the user reports to (GET /me user.reports_to): their supervisor; absent when /me names none. */
+  reportsTo?: AuthUserRef;
+}
+
+/** Another user as GET /me names them: each part only when /me gives it. */
+export interface AuthUserRef {
+  id?: string;
+  name?: string;
+  email?: string;
+  mobile?: string;
 }
 
 /** Bearer tokens from POST /v1/auth/login, rotated by /auth/refresh (see features/auth/session). */

@@ -131,9 +131,14 @@ const FARMER: IntakeSubject = {
 /** A farmer survey (Livestock, Crop Sown) on the registry intake form named `form`. */
 export function FarmerIntakeSurvey({ form }: { form: FarmerIntakeSurveyForm }) {
   // Who fills the form in is the signed-in user (GET /me): their name and mobile go into the surveyor fields of the live
-  // form, still editable. /me does not say who the supervisor is, so those fields stay for the user to fill.
+  // form, and their supervisor's (/me user.reports_to) into the supervisor fields, all read-only. A value /me does not
+  // give (no mobile, no supervisor) leaves its field empty: these fields come from /me only, never typed.
   const user = useAuthStore((s) => s.user);
-  const known = useMemo(() => ({ surveyor_name: user?.name, surveyor_mobile_number: user?.mobile }), [user?.name, user?.mobile]);
+  const supervisor = user?.reportsTo;
+  const known = useMemo(
+    () => ({ surveyor_name: user?.name, surveyor_mobile_number: user?.mobile, supervisor_name: supervisor?.name, supervisor_mobile_number: supervisor?.mobile }),
+    [user?.name, user?.mobile, supervisor?.name, supervisor?.mobile],
+  );
   const survey: SurveyConfig = FARMER_INTAKE_SURVEYS[form];
   return (
     <RegistryIntakeScreen
