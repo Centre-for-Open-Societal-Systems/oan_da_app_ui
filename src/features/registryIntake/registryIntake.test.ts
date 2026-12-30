@@ -3,7 +3,7 @@ import { resetMasterData } from "@/features/masterData";
 import { useAuthStore } from "@/store/useAuthStore";
 import { loadIntakeCatalogs, readCatalogRows, type IntakeCatalogs } from "./catalogs";
 import { catalogAttributes, readIntakeForm, sectionAttributes } from "./form";
-import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, fillKnownValues, isFieldRequired, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
+import { ageFrom, buildSectionRecords, deriveValues, emptyValues, fieldChoices, fieldId, fillKnownValues, isFieldRequired, knownFieldNames, isFieldVisible, pickerAccepts, validateIntake, type IntakeValues } from "./rules";
 import { listIntakeForms } from "./api";
 import { describeIntakeSubmitError, IntakeSubmitError, submitIntake, type IntakeProgress } from "./submit";
 import { loadIntakeForm } from "./useIntakeForm";
@@ -335,16 +335,22 @@ describe("the form's rules", () => {
     expect(breedError("GOATS", "B_ABERGELE")).toBeUndefined();
   });
 
-  it("puts what the screen knows into the empty fields of the one-row sections only", () => {
-    const one = form.sections.find((s) => !s.isList && s.fields.length > 1)!;
-    const [first, second] = one.fields;
+  it("puts what the screen knows into the fields of the one-row sections, over a draft's value, and names them all read-only", () => {
+    const one = form.sections.find((s) => !s.isList && s.fields.length > 2)!;
+    const [first, second, third] = one.fields;
     const list = form.sections.find((s) => s.isList)!;
-    const start = { ...emptyValues(form), [one.id]: [{ [second.name]: "kept" }] };
-    const filled = fillKnownValues(form, start, { [first.name]: " Suresh ", [second.name]: "new", [list.fields[0].name]: "x", missing_field: "y" });
-    expect(filled[one.id][0][first.name]).toBe("Suresh");
-    expect(filled[one.id][0][second.name]).toBe("kept");
+    const fourth = one.fields[3];
+    const start = { ...emptyValues(form), [one.id]: [{ [second.name]: "typed in a draft", [third.name]: "also typed", ...(fourth ? { [fourth.name]: "kept" } : {}) }] };
+    // No value for the third (no supervisor on /me): its field is emptied, and read-only all the same.
+    const known = { [first.name]: " Suresh ", [second.name]: "0911234411", [third.name]: " ", [list.fields[0].name]: "x", missing_field: "y" };
+    const filled = fillKnownValues(form, start, known);
+    expect(filled[one.id][0]).toEqual({ [first.name]: "Suresh", [second.name]: "0911234411", ...(fourth ? { [fourth.name]: "kept" } : {}) });
     expect(filled[list.id]).toEqual([]);
-    expect(fillKnownValues(form, start, { [first.name]: null })[one.id]).toEqual(start[one.id]);
+    expect(fillKnownValues(form, start, {})[one.id]).toEqual(start[one.id]);
+    // Read-only: every field of a one-row section named in `known`, blank or not; not a list section's or one the form lacks.
+    expect([...knownFieldNames(form, known)]).toEqual([first.name, second.name, third.name]);
+    expect([...knownFieldNames(form, { [first.name]: null })]).toEqual([first.name]);
+    expect(knownFieldNames(form, undefined).size).toBe(0);
   });
 
   it("offers no value of a filtered list for a species none of its rows is attributed to", () => {

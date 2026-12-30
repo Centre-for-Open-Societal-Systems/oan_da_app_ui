@@ -104,6 +104,15 @@ describe("toMeSession", () => {
     expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", mobile_number: null } }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
   });
 
+  it("keeps who the user reports to, trimmed and without blank parts, and leaves it out when /me names no one", () => {
+    const reports_to = { id: " sup-1 ", name: " Almaz Tesfaye ", email: "almaz@x", mobile_number: "0911223344" };
+    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to } }))!.user.reportsTo).toEqual({ id: "sup-1", name: "Almaz Tesfaye", email: "almaz@x", mobile: "0911223344" });
+    expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to: { name: "Almaz", mobile_number: " " } } }))!.user.reportsTo).toEqual({ name: "Almaz" });
+    for (const empty of [null, undefined, { name: "", mobile_number: null }]) {
+      expect(toMeSession(me({ user: { id: "u", name: "U", email: "u@x", reports_to: empty } }))!.user).toEqual({ id: "u", name: "U", email: "u@x" });
+    }
+  });
+
   it("rejects a role the portal does not know", () => {
     expect(toMeSession(me({ role: "Auditor" }))).toBeNull();
   });

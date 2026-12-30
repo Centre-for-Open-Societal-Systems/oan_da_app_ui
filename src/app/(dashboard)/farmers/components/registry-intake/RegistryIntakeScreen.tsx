@@ -31,6 +31,7 @@ import {
   emptyValues,
   fieldId,
   fillKnownValues,
+  knownFieldNames,
   formHasLandPicker,
   isFieldVisible,
   loadPlans,
@@ -130,8 +131,9 @@ export interface RegistryIntakeScreenProps {
   /** Leave out for a form that is not about one subject: it then opens straight away. */
   subject?: IntakeSubject;
   /**
-   * What the screen already knows, by field name of the live form (the signed-in user's name for the surveyor's name):
-   * put into those fields when they are empty, and still editable. A field the form does not have is ignored.
+   * What the screen already knows, by field name of the live form (the signed-in user's name and mobile for the
+   * surveyor's fields): put into those fields, which are shown read-only, also when the value is blank (the field is
+   * then empty). A field the form does not have is ignored.
    */
   known?: Record<string, string | null | undefined>;
   /**
@@ -583,6 +585,8 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
   // The form opens on the subject picked on the find step (read once: the screen mounts a new form for each opening).
   const [initial] = useState(() => (subject && subjectField && pick ? startFor(form, subject, subjectField, pick, draftKey) : null));
   const withKnown = (start: IntakeValues) => (knownValues ? fillKnownValues(form, start, knownValues) : start);
+  // The fields filled from what the screen knows (who is filling the form in): shown, never typed.
+  const knownFields = useMemo(() => knownFieldNames(form, knownValues), [form, knownValues]);
 
   const found: Found | null = initial?.found ?? null;
   const [values, setValues] = useState<IntakeValues>(() => withKnown(initial?.values ?? emptyValues(form)));
@@ -875,7 +879,7 @@ function LoadedForm({ formName, title, intro, subject, known: knownValues, earli
             field={field}
             // The subject's id comes from the search: shown, never typed again. The field keeps what the form says of
             // it (widget-required), so it is still marked mandatory.
-            locked={fromPlan.has(field.name) || (!!found && (field.name === subject?.field || found.locked.includes(field.name)))}
+            locked={fromPlan.has(field.name) || knownFields.has(field.name) || (!!found && (field.name === subject?.field || found.locked.includes(field.name)))}
             row={row}
             // A dropdown filtered by this field is emptied when it no longer offers what it holds (changeField).
             onChange={(value) => {

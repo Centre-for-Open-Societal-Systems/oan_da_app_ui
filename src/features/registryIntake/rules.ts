@@ -331,9 +331,9 @@ export function emptyValues(form: IntakeForm): IntakeValues {
 }
 
 /**
- * The form's values with what the screen already knows put into the fields still empty: `known` is field name → value
- * (the signed-in user's name for the surveyor's name). Only the one-row sections are filled; a value already there, from
- * a draft, is kept.
+ * The form's values with what the screen already knows: `known` is field name → value (the signed-in user's and their
+ * supervisor's name and mobile). Each field named in `known` of a one-row section holds exactly that value, also over
+ * one a draft holds, and is empty when the value is blank: the screen shows these fields read-only (knownFieldNames).
  */
 export function fillKnownValues(form: IntakeForm, values: IntakeValues, known: Record<string, string | null | undefined>): IntakeValues {
   const filled: IntakeValues = { ...values };
@@ -342,14 +342,28 @@ export function fillKnownValues(form: IntakeForm, values: IntakeValues, known: R
     const row = { ...(values[section.id]?.[0] ?? {}) };
     let changed = false;
     for (const field of section.fields) {
+      if (!Object.hasOwn(known, field.name)) continue;
       const value = known[field.name];
-      if (isBlank(value) || !isBlank(row[field.name])) continue;
-      row[field.name] = String(value).trim();
+      const text = isBlank(value) ? "" : String(value).trim();
+      if ((row[field.name] ?? "") === text) continue;
+      if (text) row[field.name] = text;
+      else delete row[field.name];
       changed = true;
     }
     if (changed) filled[section.id] = [row];
   }
   return filled;
+}
+
+/** The fields fillKnownValues sets (a one-row section's field named in `known`, with a value or not): read-only. */
+export function knownFieldNames(form: IntakeForm, known: Record<string, string | null | undefined> | undefined): Set<string> {
+  const names = new Set<string>();
+  if (!known) return names;
+  for (const section of form.sections) {
+    if (section.isList) continue;
+    for (const field of section.fields) if (Object.hasOwn(known, field.name)) names.add(field.name);
+  }
+  return names;
 }
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────────────────────────
