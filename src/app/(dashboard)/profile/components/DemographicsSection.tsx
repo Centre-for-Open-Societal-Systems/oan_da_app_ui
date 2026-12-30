@@ -154,7 +154,7 @@ export function DemographicsSection({ editing, onEdit, onCancel, onSubmit }: Dem
           <div className="flex flex-col gap-2.5">
             <span className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Profile Photo</span>
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-surface/40 p-5 text-center transition-colors hover:bg-surface">
-              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-brand-green to-emerald-700 text-[24px] font-bold text-white shadow-xs">
+              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-sidebar text-[24px] font-bold text-white shadow-xs">
                 {initials}
               </div>
               <p className="text-[12px] text-muted leading-relaxed">Change your photo from Edit profile. JPG or PNG up to 5MB.</p>
@@ -254,7 +254,7 @@ export function DemographicsSection({ editing, onEdit, onCancel, onSubmit }: Dem
                 showActions={true}
                 allowRemove={true}
                 fallback={
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-green to-emerald-700 text-[24px] font-bold text-white">
+                  <div className="flex h-full w-full items-center justify-center bg-sidebar text-[24px] font-bold text-white">
                     {initials}
                   </div>
                 }

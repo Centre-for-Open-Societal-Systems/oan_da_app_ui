@@ -179,7 +179,7 @@ export function AgentProfile({ agent, specialisationCode }: { agent: Agent; spec
       <Card className="p-4 sm:p-5 md:p-6 shadow-card rounded-2xl border border-line">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
-            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-green to-emerald-700 text-[18px] sm:text-[22px] font-bold text-white shadow-sm ring-4 ring-emerald-50">
+            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-sidebar text-[18px] sm:text-[22px] font-bold text-white shadow-sm ring-4 ring-emerald-50">
               {initials}
             </div>
             <div className="min-w-0 flex-1">

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_LANGUAGE, LANGUAGES, readLanguage, saveLanguage, subscribeLanguage } from "@/lib/language";
 import { cn } from "@/lib/utils";
+import { FlagIcon } from "./FlagIcon";
+import { ChevronDownIcon } from "./headerIcons";
 
 export function LanguageSelector({ className }: { className?: string }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -27,28 +29,17 @@ export function LanguageSelector({ className }: { className?: string }) {
         aria-label="Language selector"
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className="group flex h-9 sm:h-10 items-center justify-between gap-1.5 sm:gap-2 rounded-full md:rounded-lg border border-zinc-200 px-2 sm:px-2.5 md:px-3 py-1.5 font-medium text-slate-600 transition-all duration-300 hover:border-zinc-300 hover:bg-zinc-50 hover:shadow-sm focus:outline-none active:scale-95 shrink-0"
+        // Styled as the Grievance portal's language box
+        className={cn(
+          "flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-sm font-medium shadow-xs transition-all duration-200 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-green sm:px-3.5",
+          isOpen ? "border-brand-green bg-brand-green/5 text-brand-green" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+        )}
       >
-        <span className="flex items-center gap-1.5 sm:gap-2">
-          <span className="inline-block origin-bottom-right text-[18px] sm:text-[20px] leading-none transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110">
-            {current.flag}
-          </span>
-          <span translate="no" className="hidden truncate text-[13px] md:text-[14px] font-medium sm:inline">
-            {current.label}
-          </span>
+        <FlagIcon flag={current.flag} className="h-3.5 w-5 rounded-xs" />
+        <span translate="no" className="hidden text-sm font-medium sm:inline">
+          {current.label}
         </span>
-        <svg
-          className={cn(
-            "h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-300",
-            isOpen ? "rotate-180" : "group-hover:translate-y-0.5"
-          )}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2.5}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
-        </svg>
+        <ChevronDownIcon className={cn("h-4 w-4 shrink-0 text-gray-400 transition-transform duration-200", isOpen && "rotate-180 text-brand-green")} />
       </button>
 
       <div
@@ -78,7 +69,7 @@ export function LanguageSelector({ className }: { className?: string }) {
                 selected === lang.code ? "bg-emerald-50" : "hover:bg-slate-50"
               )}
             >
-              <span className="mr-3 sm:mr-4 text-[20px] sm:text-[22px] leading-none">{lang.flag}</span>
+              <FlagIcon flag={lang.flag} className="mr-3 h-4 w-6 sm:mr-4" />
               <span translate="no" className={cn("flex-1 text-[14px] sm:text-[16px] tracking-wide", selected === lang.code ? "font-semibold text-emerald-700" : "font-medium text-slate-700")}>
                 {lang.label}
               </span>

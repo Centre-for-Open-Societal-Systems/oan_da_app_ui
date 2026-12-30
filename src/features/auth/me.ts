@@ -1,6 +1,6 @@
 import { apiRequest } from "@/lib/api";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/rbac";
-import { useAuthStore, type AreaRef, type AuthProfile, type AuthUser, type ProfileLocation } from "@/store/useAuthStore";
+import { useAuthStore, type AreaRef, type AuthProfile, type AuthUser, type AuthUserRef, type ProfileLocation } from "@/store/useAuthStore";
 import { authRequest } from "./session";
 
 /**
@@ -10,7 +10,10 @@ import { authRequest } from "./session";
 export interface MeResponse {
   data: {
     /** mobile_number: the DA Registry number on the user's DA Hierarchy node, else the account's; null without one. */
-    user: { id: string; name: string; email: string; mobile_number?: string | null };
+    /** reports_to here is read only when the top-level one is absent (an older /me shape). */
+    user: { id: string; name: string; email: string; mobile_number?: string | null; reports_to?: MeUserRef | null };
+    /** The user's supervisor, beside `user` (not inside it); null or absent when they report to no one. */
+    reports_to?: MeUserRef | null;
     /** Portal role code, the same codes as lib/rbac (DA, Supervisor, Executive, Admin, CommsOfficer). */
     role: string;
     /** Backend role names, e.g. "Development Agent". */
@@ -28,6 +31,14 @@ export interface MeResponse {
   };
 }
 
+/** A user /me names beside the caller (reports_to). Any part can be missing or blank. */
+export interface MeUserRef {
+  id?: string | null;
+  name?: string | null;
+  email?: string | null;
+  mobile_number?: string | null;
+}
+
 export interface MeSession {
   user: AuthUser;
   role: Role;
@@ -35,6 +46,14 @@ export interface MeSession {
 }
 
 const isRole = (code: string): code is Role => (ROLES as readonly string[]).includes(code);
+
+/** reports_to as the session keeps it: its trimmed parts, without the blank ones; undefined when none is left. */
+function toUserRef(ref: MeUserRef | null | undefined): AuthUserRef | undefined {
+  if (!ref) return undefined;
+  const parts = { id: ref.id, name: ref.name, email: ref.email, mobile: ref.mobile_number };
+  const kept = Object.fromEntries(Object.entries(parts).flatMap(([key, value]) => (typeof value === "string" && value.trim() ? [[key, value.trim()]] : [])));
+  return Object.keys(kept).length ? (kept as AuthUserRef) : undefined;
+}
 
 /** The sidebar scope line for a role and its place in the hierarchy, e.g. "Woreda · Bako Tibe". */
 function scopeLabelFor(role: Role, at: ProfileLocation): string {
@@ -55,8 +74,16 @@ export function toMeSession({ data }: MeResponse): MeSession | null {
   if (!isRole(data.role)) return null;
   const location: ProfileLocation = { country: data.country ?? null, region: data.region ?? null, zone: data.zone ?? null, woreda: data.woreda ?? null, kebele: data.kebele ?? null };
   const codes = (area: AreaRef | null) => (area ? [area.id] : []);
+  // /me sends reports_to beside `user`; inside `user` is kept as a fallback, should a backend send it there.
+  const reportsTo = toUserRef(data.reports_to) ?? toUserRef(data.user.reports_to);
   return {
-    user: { id: data.user.id, name: data.user.name, email: data.user.email, ...(data.user.mobile_number?.trim() ? { mobile: data.user.mobile_number.trim() } : {}) },
+    user: {
+      id: data.user.id,
+      name: data.user.name,
+      email: data.user.email,
+      ...(data.user.mobile_number?.trim() ? { mobile: data.user.mobile_number.trim() } : {}),
+      ...(reportsTo ? { reportsTo } : {}),
+    },
     role: data.role,
     profile: {
       // The header shows the user's post from the DA Hierarchy as it is ("Woreda Supervisor"); the role name without one.
