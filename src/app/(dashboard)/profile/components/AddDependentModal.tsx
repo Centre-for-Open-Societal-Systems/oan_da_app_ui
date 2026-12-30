@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Banner } from "@/components/ui/Banner";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { CODE_ATTRIBUTES, CodeSelect } from "@/features/codes";
-import { describeChangeRequestError, type FamilyMemberInput, type ProfileFamilyMember } from "@/features/profile";
+import { describeChangeRequestError, type FamilyMemberInput, type ProfileFamilyMember, useEditsNeedApproval } from "@/features/profile";
 
 interface AddDependentModalProps {
   isOpen: boolean;
@@ -22,6 +22,7 @@ const FORM_ID = "add-dependent-form";
 // Add or edit a family member. The form sends a change request (section "Family members"); the member is on the
 // profile only after it is approved.
 export function AddDependentModal({ isOpen, member = null, onClose, onSubmit }: AddDependentModalProps) {
+  const needsApproval = useEditsNeedApproval();
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [name, setName] = useState("");
   const [relationship, setRelationship] = useState("");
@@ -79,7 +80,7 @@ export function AddDependentModal({ isOpen, member = null, onClose, onSubmit }: 
             Cancel
           </Button>
           <Button type="submit" form={FORM_ID} variant="brand" disabled={saving}>
-            {saving ? "Sending…" : "Submit for approval"}
+            {needsApproval ? (saving ? "Sending…" : "Submit for approval") : saving ? "Saving…" : "Save"}
           </Button>
         </>
       }
@@ -137,7 +138,7 @@ export function AddDependentModal({ isOpen, member = null, onClose, onSubmit }: 
           </FormField>
         </div>
 
-        <Banner tone="warning">This is sent as a request for approval. The profile shows the change once it is approved.</Banner>
+        {needsApproval && <Banner tone="warning">This is sent as a request for approval. The profile shows the change once it is approved.</Banner>}
       </form>
     </Modal>
   );

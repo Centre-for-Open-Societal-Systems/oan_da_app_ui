@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import { describeChangeRequestError } from "@/features/profile";
+import { describeChangeRequestError, useEditsNeedApproval } from "@/features/profile";
 
 interface Props {
   /** What is being removed; null keeps the dialog closed. */
@@ -17,6 +17,7 @@ interface Props {
 // Confirms a removal from the profile (a family member, an education record, a certificate). Nothing is removed at
 // once: confirming sends a change request, which waits for approval.
 export function ConfirmRequestModal({ subject, onClose, onConfirm }: Props) {
+  const needsApproval = useEditsNeedApproval();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +52,7 @@ export function ConfirmRequestModal({ subject, onClose, onConfirm }: Props) {
             Cancel
           </Button>
           <Button type="button" variant="danger" onClick={() => void confirm()} disabled={saving}>
-            {saving ? "Sending…" : "Send removal request"}
+            {needsApproval ? (saving ? "Sending…" : "Send removal request") : saving ? "Removing…" : "Remove"}
           </Button>
         </>
       }
@@ -59,7 +60,7 @@ export function ConfirmRequestModal({ subject, onClose, onConfirm }: Props) {
       <div className="flex flex-col gap-3">
         {error && <Banner tone="error">{error}</Banner>}
         <p className="text-[13.5px] leading-relaxed text-ink-soft">{subject?.message}</p>
-        <p className="text-[12.5px] text-muted">This sends a request for approval. The profile changes only after it is approved.</p>
+        {needsApproval && <p className="text-[12.5px] text-muted">This sends a request for approval. The profile changes only after it is approved.</p>}
       </div>
     </Modal>
   );

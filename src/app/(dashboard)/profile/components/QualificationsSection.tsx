@@ -24,8 +24,7 @@ import {
   type ProfileCertificateRow,
   type ProfileListRequest,
   type ProfileQualification,
-  type UnverifiedCertificate,
-} from "@/features/profile";
+  type UnverifiedCertificate, useEditsNeedApproval } from "@/features/profile";
 import { logFailedRequest } from "@/lib/devLog";
 import { ConfirmRequestModal } from "./ConfirmRequestModal";
 import { EducationDetailsModal, type EducationDetails } from "./EducationDetailsModal";
@@ -55,6 +54,7 @@ type Removal = { kind: "record"; record: ProfileQualification } | { kind: "certi
 // lives only about an hour. GET /profile/certificates is read for the documents that are not on the record: those
 // waiting for verification (they count towards a record's limit) and the rejected ones, listed under their record.
 export function QualificationsSection({ qualifications = [], daId, refreshKey = 0, onRequest, otherDa = false, whose = "your" }: Props) {
+  const needsApproval = useEditsNeedApproval();
   // An education level comes as its DA_EDUCATION_LEVEL code; its name is read from Master Data.
   const levelName = useCodeName(CODE_ATTRIBUTES.educationLevel);
   const [listed, setListed] = useState<{ key: string; rows: ProfileCertificateRow[] } | null>(null);
@@ -138,7 +138,7 @@ export function QualificationsSection({ qualifications = [], daId, refreshKey = 
       await onRequest(certificateAddRequest(editing.id, { document_id: uploaded.document_id, file_name: uploaded.file_name, title: document.title }), "certificate");
     } catch (err) {
       if (!recordSent) throw err;
-      throw new Error(`The education level and passout year were sent for approval. The document was not sent: ${describeChangeRequestError(err).replace(/\.$/, "")}. Press Save to send it again.`);
+      throw new Error(`The education level and passout year were ${needsApproval ? "sent for approval" : "saved"}. The document was not sent: ${describeChangeRequestError(err).replace(/\.$/, "")}. Press Save to send it again.`);
     }
   };
 
