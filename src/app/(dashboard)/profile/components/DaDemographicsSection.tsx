@@ -240,7 +240,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
           <div className="flex flex-col gap-2.5">
             <span className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">Profile Photo</span>
             {/* The photo fills the whole tile; a short-lived signed link, used straight from the response, never stored. */}
-            <div className="flex aspect-square w-full max-w-[220px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-brand-green to-emerald-700 text-[48px] font-bold text-white shadow-xs">
+            <div className="flex aspect-square w-full max-w-[220px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-sidebar text-[48px] font-bold text-white shadow-xs">
               {profile.photo ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={profile.photo} alt={fullName} className="h-full w-full object-cover" />
@@ -377,7 +377,7 @@ export function DaDemographicsSection({ editing, profile, onEdit, onCancel, onSu
                 }}
                 initialPreview={profile.photo ?? null}
                 fallback={
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-green to-emerald-700 text-[24px] font-bold text-white">
+                  <div className="flex h-full w-full items-center justify-center bg-sidebar text-[24px] font-bold text-white">
                     {initials}
                   </div>
                 }

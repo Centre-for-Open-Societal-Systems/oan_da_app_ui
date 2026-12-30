@@ -103,7 +103,7 @@ export function DependentsSection({ members = [], onRequest, whose = "your" }: P
           <p className="mt-0.5 text-[12.5px] text-ink-soft">{onRequest ? (needsApproval ? "Add, edit or remove a family member; each change needs approval" : "Add, edit or remove a family member") : `The family members on ${whose} registry record`}</p>
         </div>
         {onRequest && (
-          <Button type="button" variant="brandOutline" size="md" onClick={() => setForm({ member: null })} className="w-fit shrink-0">
+          <Button type="button" variant="brand" size="md" onClick={() => setForm({ member: null })} className="w-fit shrink-0">
             + Add family member
           </Button>
         )}
