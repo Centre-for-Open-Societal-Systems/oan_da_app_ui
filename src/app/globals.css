@@ -31,7 +31,7 @@
 
   /* Sidebar: ATI primary; the active link is primary dark, a hovered one takes the light tint */
   --color-sidebar: #008240;
-  --color-sidebar-line: rgb(255 255 255 / 0.18);
+  --color-sidebar-line: #00632f; /* as in the Grievance portal */
   --color-sidebar-hover: #e3f4ea;
   --color-sidebar-text: #ffffff;
   --color-sidebar-subtext: #ffffff;

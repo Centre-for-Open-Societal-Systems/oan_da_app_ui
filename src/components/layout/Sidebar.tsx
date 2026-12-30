@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { useAuthStore } from "@/store/useAuthStore";
 import { cn } from "@/lib/utils";
@@ -32,21 +32,22 @@ function NavItem({ item, active, expanded, onNavigate, onHover }: NavItemProps) 
   const disabled = item.part === 2;
   const label = disabled ? `${item.title} · Part 2 preview` : item.title;
   const className = cn(
-    "flex items-center gap-3.5 h-11 rounded-lg text-[14.5px] transition-all duration-200",
+    // Sized and coloured as the Grievance portal's sidebar links: 15px, py-3, 16px between icon and label, ink on hover
+    "flex items-center gap-4 py-3 rounded-lg text-[15px] transition-all duration-200",
     active ? "bg-brand-green-dark text-white font-semibold shadow-sm" : "text-sidebar-text",
-    !active && !disabled && "hover:bg-sidebar-hover hover:text-brand-green-dark",
+    !active && !disabled && "hover:bg-sidebar-hover hover:text-ink",
     disabled && "cursor-not-allowed opacity-45",
     // Collapsed rail: the icon is centred in the link and the (hidden) label leaves no gap behind it.
     expanded ? "px-4" : "px-4 lg:justify-center lg:gap-0 lg:px-0"
   );
   const content = (
     <>
-      <div className="shrink-0"><NavIcon href={item.href} /></div>
+      <div className="shrink-0"><NavIcon href={item.href} className="h-[22px] w-[22px]" strokeWidth={1.5} /></div>
       <span
         className={cn(
           "flex min-w-0 items-center gap-2 whitespace-nowrap transition-all duration-300 ease-in-out",
           active ? "font-semibold" : "font-medium",
-          expanded ? "max-w-[170px] opacity-100 translate-x-0" : "max-w-[170px] opacity-100 translate-x-0 lg:max-w-0 lg:opacity-0 lg:-translate-x-2"
+          expanded ? "max-w-[180px] opacity-100 translate-x-0" : "max-w-[180px] opacity-100 translate-x-0 lg:max-w-0 lg:opacity-0 lg:-translate-x-2"
         )}
       >
         <span className="truncate">{item.title}</span>
@@ -97,8 +98,8 @@ function SectionHeader({ title, open, expanded, onToggle }: { title: string; ope
       )}
       onClick={onToggle}
     >
-      <span className="text-[11px] font-semibold text-sidebar-subtext tracking-wider uppercase group-hover:text-brand-green-dark">{title}</span>
-      <svg className={cn("w-4 h-4 text-sidebar-subtext transition-transform group-hover:text-brand-green-dark", !open && "-rotate-90")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <span className="text-[11px] font-semibold text-sidebar-subtext tracking-wider uppercase group-hover:text-ink">{title}</span>
+      <svg className={cn("w-4 h-4 text-sidebar-subtext transition-transform group-hover:text-ink", !open && "-rotate-90")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
       </svg>
     </button>
@@ -112,10 +113,10 @@ function IdentityFooter({ expanded }: { expanded: boolean }) {
   const name = user?.name ?? "Tadesse Alemu";
   const initials = name.split(" ").map((p) => p[0]).slice(0, 2).join("");
   return (
-    <div className={cn("shrink-0 border-t border-sidebar-line transition-[padding] duration-300", expanded ? "px-5 py-3.5" : "px-5 py-3.5 lg:px-[18px]")}>
+    <div className={cn("shrink-0 border-t border-sidebar-line transition-[padding] duration-300", expanded ? "px-5 py-3.5" : "px-5 py-3.5 lg:px-[26px]")}>
       <div className="flex items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-gold text-[13px] font-bold text-brand-green-deep" title={`${name} · ${profile?.roleLabel ?? ROLE_LABELS[role]}`}>{initials}</div>
-        <div className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-all duration-300", expanded ? "max-w-[170px] opacity-100" : "max-w-[170px] opacity-100 lg:max-w-0 lg:opacity-0")}>
+        <div className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-all duration-300", expanded ? "max-w-[190px] opacity-100" : "max-w-[190px] opacity-100 lg:max-w-0 lg:opacity-0")}>
           <p className="truncate text-[13px] font-semibold text-sidebar-text">{name}</p>
           <p className="truncate text-[11px] text-sidebar-subtext">{profile?.scopeLabel ?? ROLE_SCOPES[role]}</p>
         </div>
@@ -157,6 +158,49 @@ export function Sidebar() {
     closeMobile();
   }, [pathname, closeMobile]);
 
+  // The open drawer behaves as a modal dialog, as in the Grievance portal: it takes focus, keeps Tab inside, closes on
+  // Escape or when the window widens past lg, and hands focus back to whatever opened it.
+  const drawerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const trigger = document.activeElement as HTMLElement | null;
+    drawerRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeMobile();
+        return;
+      }
+      const drawer = drawerRef.current;
+      if (event.key !== "Tab" || !drawer) return;
+      const active = document.activeElement;
+      // Focus another dialog has taken is left alone.
+      if (active !== document.body && !drawer.contains(active)) return;
+      const focusable = drawer.querySelectorAll<HTMLElement>("a[href], button:not([disabled])");
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (active === first || active === drawer || active === document.body)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (active === last || active === document.body)) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    const wide = window.matchMedia?.("(min-width: 1024px)");
+    const onWiden = (event: MediaQueryListEvent) => {
+      if (event.matches) closeMobile();
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    wide?.addEventListener("change", onWiden);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      wide?.removeEventListener("change", onWiden);
+      if (trigger?.isConnected) trigger.focus();
+    };
+  }, [isMobileOpen, closeMobile]);
+
   // Nested routes (/farmers/123, /visits/5/outcome, /agents/daid) keep their parent link active. The longest
   // matching href wins so /farmers/crop-report can't be claimed by a shorter sibling.
   const items = groups.flatMap((g) => g.items);
@@ -179,7 +223,7 @@ export function Sidebar() {
       {!isOpen && tooltip && (
         <div
           role="tooltip"
-          className="pointer-events-none fixed left-[72px] z-[90] hidden -translate-y-1/2 items-center lg:flex"
+          className="pointer-events-none fixed left-[88px] z-[90] hidden -translate-y-1/2 items-center lg:flex"
           style={{ top: tooltip.top }}
         >
           <span className="h-0 w-0 border-y-[6px] border-r-[6px] border-y-transparent border-r-brand-green-deep" />
@@ -199,12 +243,20 @@ export function Sidebar() {
         )}
       />
 
+      {/* 280px, or an 88px rail when collapsed, with Grievance's shadow and no edge line. Below lg it is a drawer of at most
+          85% of the screen that acts as a modal dialog while open, and is invisible (out of the Tab order) while closed. */}
       <aside
+        ref={drawerRef}
+        tabIndex={isMobileOpen ? -1 : undefined}
+        role={isMobileOpen ? "dialog" : undefined}
+        aria-modal={isMobileOpen ? true : undefined}
+        aria-label={isMobileOpen ? "Menu" : undefined}
         className={cn(
-          "fixed inset-y-0 left-0 z-[80] flex h-full w-[260px] shrink-0 flex-col border-r border-sidebar-line bg-sidebar text-sidebar-text shadow-xl lg:shadow-none transition-[transform,width] duration-300 ease-in-out",
-          "lg:static lg:translate-x-0",
-          isMobileOpen ? "translate-x-0" : "-translate-x-full",
-          isOpen ? "lg:w-[260px]" : "lg:w-[72px]"
+          "fixed inset-y-0 left-0 z-[80] flex h-full w-[280px] max-w-[85vw] shrink-0 flex-col bg-sidebar text-sidebar-text shadow-xl outline-none duration-300 ease-in-out",
+          "lg:static lg:max-w-none lg:translate-x-0",
+          // Opening shows it at once (so it can take focus); closing keeps it visible until the slide-out ends.
+          isMobileOpen ? "translate-x-0 transition-[transform,width]" : "max-lg:invisible -translate-x-full transition-[transform,width,visibility]",
+          isOpen ? "lg:w-[280px]" : "lg:w-[88px]"
         )}
       >
         {/* Brand Header */}
@@ -230,7 +282,7 @@ export function Sidebar() {
         {/* On the collapsed rail the scrollbar is hidden: its 6px would narrow the links from the right and push the icons off-centre. */}
         <nav
           onScroll={() => setTooltip(null)}
-          className={cn("flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-3 sidebar-scrollbar", !isOpen && "lg:[scrollbar-width:none]! lg:[&::-webkit-scrollbar]:hidden")}
+          className={cn("flex flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-4 py-3 sidebar-scrollbar", !isOpen && "lg:[scrollbar-width:none]! lg:[&::-webkit-scrollbar]:hidden")}
         >
           {groups.map((group) => {
             const open = !closedGroups.has(group.title);
@@ -238,7 +290,7 @@ export function Sidebar() {
               <div key={group.title || "top"} className="flex flex-col">
                 {group.title && <SectionHeader title={group.title} open={open} expanded={isOpen} onToggle={() => toggleGroup(group.title)} />}
                 {(open || !isOpen) && (
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-2">
                     {group.items.map((item) => (
                       <NavItem key={item.href} item={item} active={item.href === activeHref} {...navItemProps} />
                     ))}
