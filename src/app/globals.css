@@ -39,6 +39,7 @@
 
   /* Text */
   --color-ink: #1a1d1a; /* headings and primary text */
+  --color-ink-slate: #1e293b; /* the header's service name, as in the Grievance portal */
   --color-ink-soft: #4a5568; /* body copy */
   --color-muted: #64748b; /* secondary text, labels */
   --color-subtle: #94a3b8; /* hints, timestamps, placeholders */
@@ -55,6 +56,7 @@
 
   /* Status */
   --color-danger: #db2727;
+  --color-danger-ink: #aa1919; /* red text, e.g. Logout in the profile menu, as in the Grievance portal */
   --color-danger-wash: color-mix(in srgb, #db2727 10%, #ffffff);
   --color-danger-tint: color-mix(in srgb, #db2727 10%, #ffffff);
   --color-danger-border: color-mix(in srgb, #db2727 30%, #ffffff);

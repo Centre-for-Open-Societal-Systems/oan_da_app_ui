@@ -208,11 +208,11 @@ export function Sidebar() {
         )}
       >
         {/* Brand Header */}
-        {/* The brand band stays white so the logo keeps its own colours. */}
-        <div className={cn("relative flex items-center justify-center gap-3 shrink-0 bg-white text-ink h-16 transition-[padding] duration-300 ease-in-out", isOpen ? "px-4" : "px-4 lg:px-[17px]")}>
-          <Image src="/images/ethiopian-arti-logo.png" alt="Ethiopian ARTI" width={720} height={142} preload className={cn("h-auto w-[200px] max-w-none", !isOpen && "lg:hidden")} />
+        {/* The brand band stays white so the logo keeps its own colours; logo 36px tall with a line under it, as in the Grievance portal. */}
+        <div className={cn("relative flex items-center justify-center gap-3 shrink-0 border-b border-line bg-white text-ink h-16 transition-[padding] duration-300 ease-in-out", isOpen ? "px-6" : "px-6 lg:px-4")}>
+          <Image src="/images/ethiopian-arti-logo.png" alt="Ethiopian ARTI" width={720} height={142} preload className={cn("h-9 w-auto max-w-full object-contain", !isOpen && "lg:hidden")} />
           {/* Collapsed rail: only the emblem. */}
-          <Image src="/images/arti-emblem.png" alt="Ethiopian ARTI" width={145} height={127} className={cn("hidden h-auto w-[42px] max-w-none", !isOpen && "lg:block")} />
+          <Image src="/images/arti-emblem.png" alt="Ethiopian ARTI" width={145} height={127} className={cn("hidden h-9 w-auto max-w-full object-contain", !isOpen && "lg:block")} />
           {/* Close (mobile drawer only) */}
           <button
             type="button"
