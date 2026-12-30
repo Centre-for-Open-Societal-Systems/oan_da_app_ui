@@ -10,8 +10,10 @@ import { authRequest } from "./session";
 export interface MeResponse {
   data: {
     /** mobile_number: the DA Registry number on the user's DA Hierarchy node, else the account's; null without one. */
-    /** reports_to: the user's supervisor; null or absent when they report to no one. */
+    /** reports_to here is read only when the top-level one is absent (an older /me shape). */
     user: { id: string; name: string; email: string; mobile_number?: string | null; reports_to?: MeUserRef | null };
+    /** The user's supervisor, beside `user` (not inside it); null or absent when they report to no one. */
+    reports_to?: MeUserRef | null;
     /** Portal role code, the same codes as lib/rbac (DA, Supervisor, Executive, Admin, CommsOfficer). */
     role: string;
     /** Backend role names, e.g. "Development Agent". */
@@ -72,13 +74,15 @@ export function toMeSession({ data }: MeResponse): MeSession | null {
   if (!isRole(data.role)) return null;
   const location: ProfileLocation = { country: data.country ?? null, region: data.region ?? null, zone: data.zone ?? null, woreda: data.woreda ?? null, kebele: data.kebele ?? null };
   const codes = (area: AreaRef | null) => (area ? [area.id] : []);
+  // /me sends reports_to beside `user`; inside `user` is kept as a fallback, should a backend send it there.
+  const reportsTo = toUserRef(data.reports_to) ?? toUserRef(data.user.reports_to);
   return {
     user: {
       id: data.user.id,
       name: data.user.name,
       email: data.user.email,
       ...(data.user.mobile_number?.trim() ? { mobile: data.user.mobile_number.trim() } : {}),
-      ...(toUserRef(data.user.reports_to) ? { reportsTo: toUserRef(data.user.reports_to) } : {}),
+      ...(reportsTo ? { reportsTo } : {}),
     },
     role: data.role,
     profile: {
