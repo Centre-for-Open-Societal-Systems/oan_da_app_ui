@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } fr
 import { cn } from "@/lib/utils";
 
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const BYTES_PER_MB = 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png"];
 
 interface ProfilePhotoUploadProps {
@@ -17,10 +18,15 @@ interface ProfilePhotoUploadProps {
   allowRemove?: boolean;
   /** Shown in the circle while no photo is picked, e.g. the initials avatar; defaults to a person icon. */
   fallback?: ReactNode;
+  /** The largest file accepted, in bytes (5 MB when left out). */
+  maxBytes?: number;
+  /** Called with the file once an accepted photo is picked, and with null when the photo is removed. */
+  onChange?: (file: File | null) => void;
   className?: string;
 }
 
-export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, fallback, className }: ProfilePhotoUploadProps) {
+export function ProfilePhotoUpload({ initialPreview = null, showActions = true, name, allowRemove = true, fallback, maxBytes = MAX_SIZE_BYTES, onChange, className }: ProfilePhotoUploadProps) {
+  const maxMb = Math.round((maxBytes / BYTES_PER_MB) * 10) / 10;
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(initialPreview);
   const [isDragging, setIsDragging] = useState(false);
@@ -37,13 +43,14 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
       setError("Only JPG or PNG files are supported.");
       return;
     }
-    if (file.size > MAX_SIZE_BYTES) {
-      setError("File must be 5MB or smaller.");
+    if (file.size > maxBytes) {
+      setError(`File must be ${maxMb}MB or smaller.`);
       return;
     }
     setError(null);
     revokePreview();
     setPreview(URL.createObjectURL(file));
+    onChange?.(file);
   };
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -64,6 +71,8 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
     revokePreview();
     setPreview(null);
     setError(null);
+    if (inputRef.current) inputRef.current.value = "";
+    onChange?.(null);
   };
 
   return (
@@ -112,33 +121,36 @@ export function ProfilePhotoUpload({ initialPreview = null, showActions = true, 
 
         <p className="mt-5 text-[14px] font-semibold text-ink">Drag &amp; drop your photo here</p>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-gray-500">
-          Supports JPG, PNG up to 5MB.
+          Supports JPG, PNG up to {maxMb}MB.
           <br />
           Minimum 200×200px.
         </p>
         {error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
 
         {showActions && (
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md bg-brand-green px-3.5 text-[13px] font-semibold text-white shadow-sm transition-all hover:bg-brand-green-dark active:scale-95"
+              className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg bg-brand-green px-3 text-[12.5px] font-semibold text-white shadow-xs transition-colors hover:bg-brand-green-dark cursor-pointer active:scale-95"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
               </svg>
               Upload Photo
             </button>
             {allowRemove && (
-            <button
-              type="button"
-              onClick={handleRemove}
-              disabled={!preview}
-              className="h-9 rounded-md border border-line bg-white px-3.5 text-[13px] font-medium text-ink-soft transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              Remove
-            </button>
+              <button
+                type="button"
+                onClick={handleRemove}
+                disabled={!preview}
+                className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[12.5px] font-medium text-ink-soft transition-colors hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white disabled:hover:border-line disabled:hover:text-ink-soft cursor-pointer"
+              >
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Remove
+              </button>
             )}
           </div>
         )}

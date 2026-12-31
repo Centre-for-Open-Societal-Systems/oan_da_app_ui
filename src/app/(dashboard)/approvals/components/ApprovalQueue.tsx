@@ -4,67 +4,94 @@ import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Spinner } from "@/components/ui/Spinner";
+import { TablePagination } from "@/components/ui/TablePagination";
 import { cn } from "@/lib/utils";
-import { APPROVAL_KEBELES, APPROVAL_TABS, type ApprovalRequest, type ApprovalTab } from "@/features/agents";
+import { APPROVAL_TABS, type ApprovalTab } from "@/features/agents";
+import type { WorkflowAction, WorkflowActionStatus } from "@/features/workflow";
 import { ApprovalQueueItem } from "./ApprovalQueueItem";
+import { APPROVAL_STATUS_FILTERS } from "./useApprovals";
 
 interface ApprovalQueueProps {
   tab: ApprovalTab;
   onTabChange: (tab: ApprovalTab) => void;
-  kebele: string;
-  onKebeleChange: (kebele: string) => void;
-  list: ApprovalRequest[];
+  statusFilter: WorkflowActionStatus;
+  onStatusFilterChange: (status: WorkflowActionStatus) => void;
+  /** The rows of the current page (GET /approvals). */
+  list: WorkflowAction[];
+  /** The page is being read. */
+  listLoading: boolean;
+  page: number;
+  pageSize: number;
+  /** Rows across all pages for the tab and status (the API's total). */
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  /** The Workflow Action id of the row shown beside the list. */
   selectedId: string | undefined;
   onSelect: (id: string) => void;
+  /** Checked documents, by reference_name. */
   checked: Set<string>;
   onToggle: (id: string) => void;
   onToggleAll: () => void;
   allChecked: boolean;
-  checkableCount: number;
-  checkedInView: ApprovalRequest[];
+  /** The rows of the page that can be decided, each document once. */
+  checkable: WorkflowAction[];
+  checkedInView: WorkflowAction[];
+  /** False while a decision is being saved or for a role that may only read the queue. */
+  canDecide: boolean;
   onApprove: (ids: string[]) => void;
   onReject: (ids: string[]) => void;
 }
 
-// Queue: bulk actions, kind tabs, kebele filter and the request list.
+// Queue: bulk actions, the Request Type tabs, the Status filter, the request list and its pages (server paging).
 export function ApprovalQueue({
   tab,
   onTabChange,
-  kebele,
-  onKebeleChange,
+  statusFilter,
+  onStatusFilterChange,
   list,
+  listLoading,
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  onPageSizeChange,
   selectedId,
   onSelect,
   checked,
   onToggle,
   onToggleAll,
   allChecked,
-  checkableCount,
+  checkable,
   checkedInView,
+  canDecide,
   onApprove,
   onReject,
 }: ApprovalQueueProps) {
-  const ids = checkedInView.map((r) => r.id);
+  const ids = checkedInView.map((a) => a.reference_name);
+  const canCheck = new Set(checkable.map((a) => a.name));
+  const bulkDisabled = checkedInView.length === 0 || !canDecide;
   return (
     <Card className="flex flex-col overflow-hidden p-0 shadow-card">
       {/* Bulk actions */}
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <label className="flex items-center gap-2.5 text-[13px] font-semibold text-brand-green">
-          <Checkbox checked={allChecked} disabled={checkableCount === 0} aria-label="Select all open requests" onChange={onToggleAll} />
+          <Checkbox checked={allChecked} disabled={checkable.length === 0} aria-label="Select all open requests" onChange={onToggleAll} />
           <span className={cn(checkedInView.length === 0 && "text-muted")}>{checkedInView.length} selected</span>
         </label>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={checkedInView.length === 0}
+            disabled={bulkDisabled}
             onClick={() => onApprove(ids)}
             className="h-8 rounded-md bg-brand-green px-3 text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-green-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Approve &amp; publish
+            Approve
           </button>
           <button
             type="button"
-            disabled={checkedInView.length === 0}
+            disabled={bulkDisabled}
             onClick={() => onReject(ids)}
             className="h-8 rounded-md border border-danger bg-white px-3 text-[12.5px] font-semibold text-danger transition-colors hover:bg-danger-wash disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -73,7 +100,7 @@ export function ApprovalQueue({
         </div>
       </div>
 
-      {/* Kind tabs */}
+      {/* Request Type */}
       <div role="tablist" className="flex flex-wrap border-y border-line">
         {APPROVAL_TABS.map((t) => {
           const active = t.key === tab;
@@ -95,38 +122,45 @@ export function ApprovalQueue({
         })}
       </div>
 
-      <div className="px-3 py-3">
+      {/* Status: Open (default), Completed or All. */}
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+        <label htmlFor="approval-status" className="text-[13px] font-medium text-ink-soft">Status</label>
         <Dropdown
-          value={kebele}
-          onChange={onKebeleChange}
-          options={[{ value: "", label: "All Assigned kebeles" }, ...APPROVAL_KEBELES.map((k) => ({ value: k, label: k }))]}
-          className="[&>button]:h-10"
-          renderValue={(o) => (
-            <span className="flex items-center gap-2 text-[13px] text-ink">
-              <svg className="h-4 w-4 shrink-0 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0z" /><circle cx="12" cy="10" r="3" />
-              </svg>
-              Assigned kebele: {o.label}
-            </span>
-          )}
+          id="approval-status"
+          className="w-[190px]"
+          value={statusFilter}
+          onChange={(v) => onStatusFilterChange(v as WorkflowActionStatus)}
+          options={APPROVAL_STATUS_FILTERS}
+          align="right"
         />
       </div>
 
-      {list.length === 0 ? (
-        <EmptyState title="Queue is clear" hint="No requests match this tab and kebele." />
+      {listLoading ? (
+        <p className="flex items-center justify-center gap-2 border-t border-line px-4 py-10 text-[13px] text-muted">
+          <Spinner className="h-4 w-4" /> Loading requests…
+        </p>
+      ) : list.length === 0 ? (
+        <EmptyState
+          title={statusFilter === "Open" ? "Queue is clear" : "No requests"}
+          hint={statusFilter === "Open" ? "No request is waiting for your decision in this tab." : "No requests match this tab and status."}
+        />
       ) : (
         <ul className="divide-y divide-line border-t border-line">
-          {list.map((r) => (
+          {list.map((a) => (
             <ApprovalQueueItem
-              key={r.id}
-              request={r}
-              active={selectedId === r.id}
-              checked={checked.has(r.id)}
-              onToggle={() => onToggle(r.id)}
-              onSelect={() => onSelect(r.id)}
+              key={a.name}
+              action={a}
+              active={selectedId === a.name}
+              checked={canCheck.has(a.name) && checked.has(a.reference_name)}
+              checkable={canCheck.has(a.name)}
+              onToggle={() => onToggle(a.reference_name)}
+              onSelect={() => onSelect(a.name)}
             />
           ))}
         </ul>
+      )}
+      {total > 0 && !listLoading && (
+        <TablePagination page={page} pageSize={pageSize} total={total} itemLabel="requests" stacked onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} />
       )}
     </Card>
   );

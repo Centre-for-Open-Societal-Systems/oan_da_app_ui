@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAnchoredPopover } from "@/components/ui/useAnchoredPopover";
 import type { SupervisorKpiHelp } from "@/features/performance";
 
 const CARD_WIDTH = 340;
@@ -12,19 +13,8 @@ export function KpiHelp({ title, help }: { title: string; help: SupervisorKpiHel
   const btnRef = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
-  useEffect(() => {
-    if (!pos) return;
-    const close = () => setPos(null);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [pos]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useAnchoredPopover({ open: pos !== null, onClose: () => setPos(null), anchorRef: btnRef, popoverRef: cardRef });
 
   const open = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -56,8 +46,8 @@ export function KpiHelp({ title, help }: { title: string; help: SupervisorKpiHel
       {pos &&
         createPortal(
           <>
-            <div className="fixed inset-0 z-[120]" onClick={() => setPos(null)} />
             <div
+              ref={cardRef}
               role="dialog"
               aria-label={title}
               style={{ top: pos.top, left: pos.left, width: CARD_WIDTH }}

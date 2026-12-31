@@ -19,10 +19,12 @@ interface FileDropInputProps {
   name?: string;
   /** Second line in the drop bar; defaults to the accepted types and size. */
   hint?: string;
+  /** Marks the field as required (a red star) instead of "(optional)". */
+  required?: boolean;
 }
 
 // Compact drag-and-drop bar for optional PDF / JPG / PNG attachments (5 MB each), with a removable file list.
-export function FileDropInput({ label, actionLabel, files, onChange, name, hint = "PDF, JPG or PNG up to 5 MB each" }: FileDropInputProps) {
+export function FileDropInput({ label, actionLabel, files, onChange, name, hint = "PDF, JPG or PNG up to 5 MB each", required }: FileDropInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -50,7 +52,7 @@ export function FileDropInput({ label, actionLabel, files, onChange, name, hint 
   return (
     <div className="flex flex-col gap-2">
       <p className="text-[14px] font-medium text-ink">
-        {label} <span className="font-normal text-muted">(optional)</span>
+        {label} {required ? <span className="text-danger">*</span> : <span className="font-normal text-muted">(optional)</span>}
       </p>
       <div
         role="button"

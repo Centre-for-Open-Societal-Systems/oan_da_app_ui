@@ -227,7 +227,7 @@ const EMPTY_FILTERS: ReviewFilters = {
 };
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({
     value,
     label: value,
     count: values.filter((item) => item === value).length,
@@ -264,7 +264,7 @@ export function ReviewsWorkspace({
   const [agent, setAgent] = useState("");
   const [cycle, setCycle] = useState("Quarterly");
   const [period, setPeriod] = useState("Q4 2026 (Oct–Dec)");
-  const [due, setDue] = useState("2026-12-31");
+  const [due] = useState("2026-12-31");
   const [newRating, setNewRating] = useState("");
   const [newComments, setNewComments] = useState("");
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0];
@@ -574,6 +574,7 @@ export function ReviewsWorkspace({
           </Card>
 
           <AdvancedFiltersDrawer
+            showDateRange={false}
             isOpen={isFiltersOpen}
             onClose={() => setIsFiltersOpen(false)}
             fields={filterFields}
@@ -843,7 +844,7 @@ export function ReviewsWorkspace({
       >
         <form className="space-y-4" onSubmit={completeReview}>
           <label className="block text-sm font-medium text-ink">
-            Overall rating (1–5)
+            Overall rating (1–5)<span className="ml-1 text-danger">*</span>
             <input
               className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
               type="number"
@@ -856,7 +857,7 @@ export function ReviewsWorkspace({
             />
           </label>
           <label className="block text-sm font-medium text-ink">
-            Strengths
+            Strengths<span className="ml-1 text-danger">*</span>
             <textarea
               className="mt-1.5 min-h-20 w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm"
               value={editStrengths}
@@ -865,7 +866,7 @@ export function ReviewsWorkspace({
             />
           </label>
           <label className="block text-sm font-medium text-ink">
-            Improvement areas
+            Improvement areas<span className="ml-1 text-danger">*</span>
             <textarea
               className="mt-1.5 min-h-20 w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm"
               value={editAreas}
@@ -874,7 +875,7 @@ export function ReviewsWorkspace({
             />
           </label>
           <label className="block text-sm font-medium text-ink">
-            Agreed goal
+            Agreed goal<span className="ml-1 text-danger">*</span>
             <textarea
               className="mt-1.5 min-h-20 w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm"
               value={editGoals}

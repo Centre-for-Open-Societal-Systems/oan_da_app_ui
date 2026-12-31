@@ -1,20 +1,31 @@
 "use client";
 
 import { StatCard } from "@/components/ui/StatCard";
-import { useAuthStore } from "@/store/useAuthStore";
-import { VISIT_STATS, supervisorVisitsFor, visitStatsFor } from "@/features/visits";
+import { visitTiles, type ApiVisit } from "@/features/visits";
 
-export function VisitsStats() {
-  // A DA's figures cover only the visits their supervisor assigned to them.
-  const isDA = useAuthStore((s) => s.role === "DA");
-  const daName = useAuthStore((s) => s.user?.name ?? "");
-  const stats = isDA ? visitStatsFor(supervisorVisitsFor(daName)) : VISIT_STATS;
+interface VisitsStatsProps {
+  /** The visits the table shows for the picked day (or all dates), before its filters; null when they could not be read. */
+  visits: ApiVisit[] | null;
+  loading: boolean;
+  /** More visits exist than were read, so the counts are a lower bound. */
+  capped?: boolean;
+  /** What the counts cover: "today", a day such as "04 Dec 2026", or "all dates". */
+  scope: string;
+}
+
+// The Visits page tiles, counted over the same visits as the table below, so the numbers match its total.
+export function VisitsStats({ visits, loading, capped = false, scope }: VisitsStatsProps) {
+  const tiles = visits ? visitTiles(visits) : null;
+  // "…" while loading, "—" when the visits could not be read, "N+" when there were more visits than were read.
+  const show = (n: number | undefined) => (loading ? "…" : tiles === null ? "—" : `${n?.toLocaleString()}${capped ? "+" : ""}`);
+  const hint = loading ? undefined : `For ${scope}`;
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       <StatCard
-        label="Planned this week"
-        value={String(stats.plannedThisWeek)}
+        label="Planned"
+        value={show(tiles?.planned)}
+        hint={hint}
         accent="border-l-blue-600"
         tile="bg-info-tint text-blue-600"
         icon={
@@ -25,8 +36,23 @@ export function VisitsStats() {
         }
       />
       <StatCard
+        label="Overdue"
+        value={show(tiles?.overdue)}
+        hint={hint}
+        accent="border-l-amber-600"
+        tile="bg-warning-wash text-amber-700"
+        valueClassName="text-amber-700"
+        icon={
+          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+        }
+      />
+      <StatCard
         label="Completed"
-        value={String(stats.completed)}
+        value={show(tiles?.completed)}
+        hint={hint}
         accent="border-l-brand-green"
         tile="bg-brand-tint text-brand-green"
         valueClassName="text-brand-green"
@@ -39,7 +65,8 @@ export function VisitsStats() {
       />
       <StatCard
         label="Missed / rescheduled"
-        value={String(stats.missed)}
+        value={show(tiles?.missed)}
+        hint={hint}
         accent="border-l-danger"
         tile="bg-danger-tint text-danger"
         valueClassName="text-orange-700"
@@ -47,19 +74,6 @@ export function VisitsStats() {
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3l10 18H2L12 3z" />
             <path d="M12 10v4M12 17.5h.01" />
-          </svg>
-        }
-      />
-      <StatCard
-        label="On-time rate"
-        value={stats.onTimeRate}
-        accent="border-l-brand-green"
-        tile="bg-brand-tint text-brand-green"
-        icon={
-          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M3 17l6-6 4 4 8-8v4h2V3h-8v2h4l-6 6-4-4-7 7z" />
-            <circle cx="5" cy="20" r="1.2" /><circle cx="9" cy="20" r="1.2" /><circle cx="13" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /><circle cx="21" cy="20" r="1.2" />
-            <circle cx="17" cy="16" r="1.2" /><circle cx="21" cy="16" r="1.2" /><circle cx="21" cy="12" r="1.2" />
           </svg>
         }
       />

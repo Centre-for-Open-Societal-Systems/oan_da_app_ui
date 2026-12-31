@@ -1,4 +1,4 @@
-// Thin fetch wrapper for the backend. Requests go to this app's /api/v1, which next.config proxies to the
+// Thin fetch wrapper for the backend. Requests go to this app's /v1, which next.config proxies to the
 // backend, so the browser never makes a cross-origin call.
 import { readCookie } from "@/lib/cookies";
 
@@ -11,6 +11,8 @@ export class ApiError extends Error {
     readonly details?: Record<string, string>,
     /** The error `code` the backend sent, e.g. VALIDATION_ERROR or PERMISSION_DENIED. */
     readonly code?: string,
+    /** The parsed error body as sent, for routes that put a result in it (e.g. a batch's 400 with `data.failed`). */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -41,7 +43,7 @@ export function currentCsrfToken(): string | undefined {
   return csrfProvider() ?? readCookie("X-CSRF-Token") ?? undefined;
 }
 
-export async function apiRequest<T>(path: string, { method = "GET", body, accessToken, csrfToken, prefix = "/api/v1" }: ApiRequest = {}): Promise<T> {
+export async function apiRequest<T>(path: string, { method = "GET", body, accessToken, csrfToken, prefix = "/v1" }: ApiRequest = {}): Promise<T> {
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const headers: Record<string, string> = { Accept: "application/json" };
   // A FormData body sets its own multipart Content-Type, boundary included.
@@ -59,7 +61,7 @@ export async function apiRequest<T>(path: string, { method = "GET", body, access
   }
 
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(errorMessage(data) ?? `Request failed (${res.status}).`, res.status, errorDetails(data), errorCode(data));
+  if (!res.ok) throw new ApiError(errorMessage(data) ?? `Request failed (${res.status}).`, res.status, errorDetails(data), errorCode(data), data);
   return data as T;
 }
 

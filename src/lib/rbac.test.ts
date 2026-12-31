@@ -19,12 +19,11 @@ describe("navForRole", () => {
   });
 
   it("keeps admin-only pages away from every other role", () => {
-    for (const role of ROLES.filter((r) => r !== "Admin")) {
-      expect(hrefsFor(role)).not.toContain("/admin/users");
-      expect(hrefsFor(role)).not.toContain("/admin/settings");
-      expect(hrefsFor(role)).not.toContain("/approvals");
-      expect(hrefsFor(role)).not.toContain("/registry-sync");
-    }
+    for (const role of ROLES.filter((r) => r !== "Admin")) expect(hrefsFor(role)).not.toContain("/admin/users");
+  });
+
+  it("gives Approvals to the two approval levels only: Supervisor (level 1) and Admin (level 2)", () => {
+    for (const role of ROLES) expect(hrefsFor(role).includes("/approvals")).toBe(role === "Supervisor" || role === "Admin");
   });
 
   it("gives the DA no officer-only areas", () => {
@@ -39,6 +38,16 @@ describe("navForRole", () => {
   it("shows My Teams to the DA only, under Agent Registry", () => {
     expect(navForRole("DA").find((g) => g.title === "Agent Registry")?.items.map((i) => i.href)).toContain("/my-teams");
     for (const role of ROLES.filter((r) => r !== "DA")) expect(hrefsFor(role)).not.toContain("/my-teams");
+  });
+
+  it("names the agents registry My Teams for the Supervisor, with no performance team item", () => {
+    const items = navForRole("Supervisor").flatMap((g) => g.items);
+    expect(items.find((i) => i.href === "/agents")?.title).toBe("My Teams");
+    expect(items.map((i) => i.href)).not.toContain("/performance/teams");
+    expect(items.filter((i) => i.title === "My Teams")).toHaveLength(1);
+    expect(navForRole("Admin").flatMap((g) => g.items).find((i) => i.href === "/agents")?.title).toBe("Agents");
+    expect(pageTitleFor("/agents", "Supervisor")).toBe("My Teams");
+    expect(pageTitleFor("/agents", "Admin")).toBe("Agents");
   });
 
   it("drops groups with nothing visible", () => {
@@ -75,19 +84,22 @@ describe("pageTitleFor", () => {
   it.each([
     ["/dashboard", "Dashboard"],
     ["/farmers", "My Farmers"],
-    ["/farmers/new", "Register Farmer"],
     ["/farmers/f-1", "Farmer Profile"],
     ["/farmers/f-1/services", "Farmer Services"],
     ["/visits/v-1/outcome", "Visit Outcome"],
     ["/visits/v-1", "Visit Planner"],
     ["/agents/daid", "Agents"],
     ["/agents/fayda", "Agents"],
-    ["/registry-sync", "Agents"],
     ["/agents/a-7", "DA Profile"],
     ["/performance/kpi-entry", "KPI Entry"],
     ["/admin/users", "Users & Roles"],
     ["/my-teams", "My Teams"],
     ["/performance/teams", "My Teams"],
+    ["/grievances", "Grievances"],
+    ["/knowledge", "Knowledge Base"],
+    ["/knowledge/article-1", "Knowledge Base"],
+    ["/notifications", "Notifications"],
+    ["/404-error", "Page not found"],
     ["/nowhere", "Dashboard"],
   ])("%s → %s", (path, title) => {
     expect(pageTitleFor(path)).toBe(title);

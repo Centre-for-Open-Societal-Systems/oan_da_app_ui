@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/Select";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { FilterDropdown, type FilterOption } from "@/components/ui/FilterDropdown";
 import { AdvancedFiltersDrawer, type FilterFieldConfig, type FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
+import { areaFilterOptions } from "@/features/geo";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { ISSUE_CATEGORIES, ISSUE_SEVERITIES, type IssueCategory, type IssueSeverity } from "../types";
 
@@ -56,7 +57,6 @@ type Action = "assign" | "info" | "resolve" | "reopen";
 const OPEN: QueueStatus[] = ["New", "In Review", "Assigned", "In Progress", "Needs more info", "Reopened"];
 
 const STATUSES: QueueStatus[] = ["New", "In Review", "Assigned", "In Progress", "Needs more info", "Reopened", "Resolved", "Closed", "Rejected"];
-const WOREDAS = ["Bako Tibe"];
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Ref", "Subject", "Category", "Severity", "Reporter", "Assignee", "Status"]);
 
@@ -92,7 +92,8 @@ export function IssueQueue() {
   const severityOptions = optionsOf(issues.map((i) => i.severity), ISSUE_SEVERITIES);
   const statusOptions = optionsOf(issues.map((i) => i.status), STATUSES);
   const assigneeOptions = optionsOf(issues.map((i) => i.assignee), ASSIGNEES);
-  const woredaOptions = optionsOf(issues.map((i) => i.woreda), WOREDAS);
+  // The Woredas the issues hold (the table's own values).
+  const woredaOptions = areaFilterOptions(issues.map((i) => i.woreda));
   const filterFields: FilterFieldConfig[] = [
     { key: "category", label: "Category", allLabel: "All categories", placeholder: "All Categories", options: categoryOptions },
     { key: "severity", label: "Severity", allLabel: "All severities", placeholder: "All Severities", options: severityOptions },
@@ -209,6 +210,7 @@ export function IssueQueue() {
         </div>
 
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}
@@ -241,9 +243,10 @@ export function IssueQueue() {
                 </Select>
               </FormField>
             )}
-            <FormField label={action.type === "assign" ? "Note (optional)" : action.type === "info" ? "What do you need from the reporter?" : action.type === "resolve" ? "Resolution note" : "Why is this being reopened?"} htmlFor="note" required={action.type !== "assign"} hint="Added to the audit history and sent to the reporter by app/SMS.">
+            <FormField label={action.type === "assign" ? "Note (optional)" : action.type === "info" ? "What do you need from the reporter?" : action.type === "resolve" ? "Resolution note" : "Why is this being reopened?"} htmlFor="note" required={action.type !== "assign"} hint={`${action.type === "assign" ? "" : "At least 3 characters. "}Added to the audit history and sent to the reporter by app/SMS.`} hintTone={action.type !== "assign" && note.trim().length > 0 && note.trim().length < 3 ? "error" : "muted"}>
               <Textarea id="note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
             </FormField>
+            {action.type !== "assign" && note.trim().length < 3 && <p className="text-[12.5px] text-muted">Complete every field marked * to enable {{ assign: "Assign", info: "Send request", resolve: "Mark resolved", reopen: "Reopen" }[action.type]}.</p>}
             <div className="rounded-lg border border-line bg-surface p-3">
               <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">History</p>
               <ul className="mt-1.5 space-y-1 text-[12.5px] text-ink-soft">

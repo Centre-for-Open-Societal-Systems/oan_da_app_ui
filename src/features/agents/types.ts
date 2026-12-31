@@ -1,21 +1,30 @@
+import type { TodayAttendance } from "./attendance";
+
 // DA Registry domain (FSD Part 1 §3.2, §3.3, §4.1, §5).
 
 export type FaydaStatus = "Verified" | "Pending" | "Mismatch";
 export type ActiveStatus = "Active" | "On-leave" | "Separated" | "Unassigned";
-export type EducationTier = "Certificate" | "Diploma" | "Degree" | "Masters";
+// The APIs send the DA_EDUCATION_LEVEL code (DIPLOMA); a screen shows its Master Data name. The known names stay for the sample data.
+export type EducationTier = "Certificate" | "Diploma" | "Degree" | "Masters" | "MSc" | "PhD" | (string & {});
 export type ApprovalStatus = "Draft" | "Awaiting review" | "Changes requested" | "Approved" | "Published" | "Rejected";
 
 export interface Agent {
   daId: string;
+  /** The portal User (email) bound to this DA record; absent when the registry has none. */
+  user?: string;
   fullName: string;
   faydaId: string;
   faydaStatus: FaydaStatus;
   activeStatus: ActiveStatus;
   educationTier: EducationTier;
   kebele: string;
+  /** The assigned Kebele's geo code, for Farmer Registry lookups; absent when the DA has no Kebele. */
+  kebeleCode?: string;
   woreda: string;
   region: string;
   farmerCount: number;
+  /** Today's check in / out when the My Team row carries it; undefined otherwise (read per DA). */
+  today?: TodayAttendance;
   approvalStatus: ApprovalStatus;
   /** Separate from approval (§4.1): MoA publication has its own receipt / retry state. */
   moaPublication: "Published" | "Pending" | "Failed" | "Not sent";
@@ -23,7 +32,7 @@ export interface Agent {
   specialisation: string;
   joinedAt: string;
   updatedAt: string;
-  source: "Bulk import" | "MoA sync";
+  source: "Bulk import" | "MoA sync" | "DA Registry";
 }
 
 export type IssuanceState = "Generated" | "Queued" | "Exception" | "Failed-retry";
@@ -83,16 +92,3 @@ export interface OnboardingRecord {
   audit: AuditEntry[];
 }
 
-export type SyncDirection = "OAN → MoA" | "MoA → OAN";
-export type SyncOutcome = "Success" | "Failed" | "Pending" | "Reconciled";
-
-export interface SyncEvent {
-  id: string;
-  entityType: "DA record" | "Kebele assignment" | "Lifecycle" | "Approval";
-  entityRef: string;
-  direction: SyncDirection;
-  outcome: SyncOutcome;
-  detail: string;
-  retryCount: number;
-  at: string;
-}

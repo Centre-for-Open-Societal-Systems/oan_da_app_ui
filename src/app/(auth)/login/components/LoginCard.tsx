@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import { beginKeycloakLogin, login, mockLogin } from "@/features/auth";
+import { forgetBrowserCredential, login, mockLogin, rememberedEmail, savedBrowserCredential, setRememberedEmail, storeBrowserCredential } from "@/features/auth";
 import { ApiError } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AUTH_INPUT, AUTH_LABEL, AuthCard, PasswordInput } from "../../components/AuthCard";
@@ -28,6 +28,41 @@ export function LoginCard() {
   const signIn = useAuthStore((s) => s.signIn);
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // "Remember me": the form opens with the remembered email, and with the password the browser saved for it (Chrome /
+  // Edge hand it over through the Credential Management API; other browsers autofill the fields themselves).
+  useEffect(() => {
+    const email = rememberedEmail();
+    if (!email) return;
+    let current = true;
+    const field = (name: string) => formRef.current?.elements.namedItem(name) as HTMLInputElement | null;
+    const emailField = field("email");
+    if (emailField && !emailField.value) emailField.value = email;
+    // The box starts unticked; it is ticked only on a browser where the user chose "Remember me" before.
+    const rememberField = field("remember");
+    if (rememberField) rememberField.checked = true;
+    void savedBrowserCredential().then((saved) => {
+      if (!current || !saved || saved.email.toLowerCase() !== email.toLowerCase()) return;
+      const passwordField = field("password");
+      if (passwordField && !passwordField.value) passwordField.value = saved.password;
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  // After a successful sign-in: remember the email and offer the password to the browser, or forget both.
+  const rememberLogin = (form: FormData, name?: string) => {
+    const email = String(form.get("email") ?? "").trim();
+    if (form.get("remember")) {
+      setRememberedEmail(email);
+      void storeBrowserCredential(email, String(form.get("password") ?? ""), name);
+    } else {
+      setRememberedEmail(null);
+      forgetBrowserCredential();
+    }
+  };
 
   // A live session skips the form — refreshing /login should not ask a signed-in agent to sign in again.
   useEffect(() => {
@@ -45,26 +80,15 @@ export function LoginCard() {
       // Mock-data roles (Super Admin) sign in locally; everyone else goes to the backend.
       const mock = mockLogin(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
       if (mock) {
+        rememberLogin(form, mock.user.name);
         signIn(mock.user, mock.role, undefined, mock.profile);
         router.push("/dashboard");
         return;
       }
       const { user, role, tokens, profile } = await login(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
+      rememberLogin(form, user.name);
       signIn(user, role, tokens, profile);
       router.push("/dashboard");
-    } catch (err) {
-      setError(loginErrorMessage(err));
-      setIsSubmitting(false);
-    }
-  };
-
-  // Standard redirect sign-in: IAM hands back the Keycloak URL, the browser leaves for it and returns at /auth/callback.
-  const handleKeycloak = async () => {
-    if (isSubmitting) return;
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      await beginKeycloakLogin();
     } catch (err) {
       setError(loginErrorMessage(err));
       setIsSubmitting(false);
@@ -81,11 +105,11 @@ export function LoginCard() {
   return (
     <>
       <AuthCard tab="Agent Sign-In" title="Sign in to your account" subtitle="Enter your credentials to access the agent portal.">
-        <form className="flex flex-col gap-4 short:gap-3" onSubmit={handleLogin}>
+        <form ref={formRef} className="flex flex-col gap-4 short:gap-3" onSubmit={handleLogin}>
           {error && <ErrorAlert message={error} />}
 
           <div className="flex flex-col gap-1.5">
-            <label className={AUTH_LABEL} htmlFor="email">Email or username</label>
+            <label className={AUTH_LABEL} htmlFor="email">Email or username<span className="ml-1 text-danger">*</span></label>
             <Input
               id="email"
               name="email"
@@ -104,7 +128,7 @@ export function LoginCard() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label className={AUTH_LABEL} htmlFor="password">Password</label>
+            <label className={AUTH_LABEL} htmlFor="password">Password<span className="ml-1 text-danger">*</span></label>
             <PasswordInput id="password" name="password" autoComplete="current-password" />
           </div>
 
@@ -114,8 +138,7 @@ export function LoginCard() {
                 <input
                   type="checkbox"
                   name="remember"
-                  defaultChecked
-                  className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(22,163,74,0.12)] group-active:scale-95"
+                  className="peer h-[18px] w-[18px] cursor-pointer appearance-none rounded border-2 border-zinc-300 bg-white transition-all duration-300 checked:border-brand-green checked:bg-brand-green group-hover:border-emerald-500 group-hover:shadow-[0_0_0_4px_rgba(0,130,64,0.12)] group-active:scale-95"
                 />
                 <svg
                   className="pointer-events-none absolute h-3.5 w-3.5 scale-50 text-white opacity-0 transition-all duration-300 ease-out peer-checked:scale-100 peer-checked:opacity-100"
@@ -140,7 +163,7 @@ export function LoginCard() {
             </button>
           </div>
 
-          <Button type="submit" variant="brand" size="lg" disabled={isSubmitting} className="group/submit mt-2 short:mt-1 h-11 short:h-10 w-full gap-2 rounded-md shadow-[0_8px_20px_-8px_rgba(22,163,74,0.6)] transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_12px_24px_-8px_rgba(22,163,74,0.7)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 disabled:hover:scale-100">
+          <Button type="submit" variant="brand" size="lg" disabled={isSubmitting} className="group/submit mt-2 short:mt-1 h-11 short:h-10 w-full gap-2 rounded-md shadow-[0_8px_20px_-8px_rgba(0,130,64,0.6)] transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_12px_24px_-8px_rgba(0,130,64,0.7)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-80 disabled:hover:scale-100">
             {isSubmitting ? (
               <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity={0.3} strokeWidth={3} />
@@ -170,15 +193,6 @@ export function LoginCard() {
             Secure sign-in · Ministry of Agriculture — Ethiopia
           </div>
         </form>
-
-        <div className="flex items-center gap-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
-          <span className="h-px flex-1 bg-zinc-200" />
-          or
-          <span className="h-px flex-1 bg-zinc-200" />
-        </div>
-        <Button type="button" variant="outline" size="lg" disabled={isSubmitting} onClick={handleKeycloak} className="h-11 w-full gap-2 rounded-md font-semibold">
-          Sign in with Keycloak
-        </Button>
       </AuthCard>
 
       <ForgotPasswordModal

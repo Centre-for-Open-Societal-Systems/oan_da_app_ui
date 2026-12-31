@@ -58,6 +58,7 @@ export function DeferSlaModal({ onClose, onSubmit }: DeferSlaModalProps) {
   return createPortal(
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px]"
+      role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -80,8 +81,13 @@ export function DeferSlaModal({ onClose, onSubmit }: DeferSlaModalProps) {
               <p className="mt-0.5 text-[12.5px] text-muted">Requires approval from a Senior Nodal Officer (L2)</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-subtle transition-colors hover:bg-zinc-100 hover:text-ink">
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-slate-100 text-slate-500 transition-all duration-200 hover:scale-105 hover:border-red-400 hover:bg-red-50 hover:text-red-600 active:scale-95 cursor-pointer shadow-2xs hover:shadow-xs"
+          >
+            <svg className="h-3.5 w-3.5 transition-transform duration-300 ease-in-out group-hover:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
 
@@ -147,6 +153,7 @@ export function DeferSlaModal({ onClose, onSubmit }: DeferSlaModalProps) {
             )}
           </div>
 
+          {!canSubmit && <p className="text-[12.5px] text-muted">Complete every field marked * to enable Submit for Approval.</p>}
           <Banner tone="warning">Deferral requests are logged in the audit trail. The approver will be notified and must explicitly approve or reject
               the request. SLA clock continues until approval is granted.</Banner>
         </div>

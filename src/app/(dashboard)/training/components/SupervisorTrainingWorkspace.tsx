@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SegmentTabs } from "@/components/ui/SegmentTabs";
 import { StatCard } from "@/components/ui/StatCard";
-import { AGRILEARN_URL, COURSES, INCENTIVE_CRITERIA, TEAM_COMPLIANCE, UPCOMING_SESSIONS } from "@/features/performance";
+import { AGRILEARN_URL, COURSES, INCENTIVE_CRITERIA, UPCOMING_SESSIONS, type TeamComplianceRow } from "@/features/performance";
 import { CoursesTable } from "./CoursesTable";
 import { TeamComplianceTable } from "./TeamComplianceTable";
 import { TrainingCalendar } from "./TrainingCalendar";
@@ -56,10 +56,12 @@ function TeamIncentiveEligibility() {
 export function SupervisorTrainingWorkspace() {
   const [tab, setTab] = useState<SupervisorTab>("compliance");
 
-  const agents = TEAM_COMPLIANCE.length;
-  const compliance = Math.round(TEAM_COMPLIANCE.reduce((sum, r) => sum + r.compliance, 0) / agents);
-  const eligible = TEAM_COMPLIANCE.filter((r) => r.incentive === "Eligible").length;
-  const certificates = TEAM_COMPLIANCE.reduce((sum, r) => sum + r.certificates, 0);
+  // No API for the team's training compliance yet: its tiles show "—" instead of sample numbers.
+  const team: TeamComplianceRow[] = [];
+  const agents = team.length;
+  const compliance = agents ? `${Math.round(team.reduce((sum, r) => sum + r.compliance, 0) / agents)}%` : "—";
+  const eligible = agents ? `${team.filter((r) => r.incentive === "Eligible").length} / ${agents}` : "—";
+  const certificates = agents ? String(team.reduce((sum, r) => sum + r.certificates, 0)) : "—";
   const mandatory = COURSES.filter((c) => c.mandatory);
   const mandatoryDone = mandatory.filter((c) => c.status === "Completed").length;
   const coursesDone = COURSES.filter((c) => c.status === "Completed").length;
@@ -94,8 +96,8 @@ export function SupervisorTrainingWorkspace() {
           </>
         ) : (
           <>
-            <StatCard label="Team compliance" value={`${compliance}%`} hint="Mandatory courses completed" accent="border-l-brand-green" tile="bg-brand-tint text-brand-green" icon={<Icon d={CHECK_FILE} />} />
-            <StatCard label="Incentive eligible" value={`${eligible} / ${agents}`} hint="Agents meeting training criteria" accent="border-l-orange-500" tile="bg-orange-50 text-orange-600" icon={<Icon d={CERT} />} />
+            <StatCard label="Team compliance" value={compliance} hint="Mandatory courses completed" accent="border-l-brand-green" tile="bg-brand-tint text-brand-green" icon={<Icon d={CHECK_FILE} />} />
+            <StatCard label="Incentive eligible" value={eligible} hint="Agents meeting training criteria" accent="border-l-orange-500" tile="bg-orange-50 text-orange-600" icon={<Icon d={CERT} />} />
             <StatCard label="Certificates" value={String(certificates)} hint="Agrilearn-auto, verified" accent="border-l-blue-600" tile="bg-blue-50 text-blue-600" icon={<Icon d={CERT_FILE} />} />
             <StatCard label="Upcoming sessions" value={String(UPCOMING_SESSIONS.length)} hint="Next 90 days" accent="border-l-violet-600" tile="bg-violet-50 text-violet-600" icon={<Icon d={CALENDAR} />} />
           </>

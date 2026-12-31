@@ -10,21 +10,23 @@ export type GrievanceStatus =
   | "Pending Submitter"
   | "Closed";
 
-export type GrievancePriority = "Low" | "Medium" | "High" | "Critical";
-
 export type GrievanceCategory = "Inputs" | "Schemes" | "Payments" | "Markets" | "Extension" | "Land";
 
 export interface Grievance {
   ticketId: string;
+  /** The farmer the grievance was raised for; empty when raised for the DA or not sent by the list. */
+  farmerId?: string;
   title: string;
   submitter: string;
   region: string;
   woreda: string;
+  /** Free-text location label from the Grievance Service list (e.g. a Kebele name). */
+  location?: string;
   type: string;
   /** A sample category, or the Grievance Service category name (e.g. "Supply Chain") for API records. */
   category: string;
-  status: GrievanceStatus;
-  priority: GrievancePriority;
+  /** The Grievance Service status code/label (its own vocabulary); sample rows use the names below. */
+  status: string;
   submittedAt: string; // e.g. "May 28, 2026, 10:42 AM"
   attachments: number;
   responses: number;
@@ -32,6 +34,8 @@ export interface Grievance {
   raisedBy: "OnBehalf" | "Farmer" | "DA";
   /** Set on records loaded from GET /grievances: the detail modal then reads the ticket from the API. */
   fromApi?: boolean;
+  /** The original ticket's number, on a grievance an officer confirmed as a duplicate (duplicate_of). */
+  duplicateOf?: string;
 }
 
 /** Statuses the table, its filter and the stat cards work with. */

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Assign and reassign Development Agents to kebeles with geofence validation.",
 };
 
-// The page header lives in AssignmentsWorkspace so its "Assign agent" action can open the workspace's modal.
+// The page header lives in AssignmentsWorkspace so its "Assign Farmer" / "Assign Kebele" actions can open the workspace's modal.
 export default function AssignmentsPage() {
   return (
     <div className="flex w-full flex-col gap-4">

@@ -16,6 +16,7 @@ import { matchesQuery } from "@/lib/search";
 import { KeyDates } from "../lifecycle/components/KeyDates";
 import { ICONS } from "../lifecycle/components/shared";
 import { PageIntro, SELECT_CLASS, SummaryTile, has, optionsOf } from "../leave-admin/shared";
+import { areaFilterOptions } from "@/features/geo";
 
 interface RegionRow {
   region: string;
@@ -51,8 +52,9 @@ export function LeaveOverview() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
+  // Every Region from the geo Master Data, then those the rows hold.
   const options = {
-    region: optionsOf(ROWS.map((r) => r.region)),
+    region: areaFilterOptions(ROWS.map((r) => r.region)),
     leaveYear: optionsOf(ROWS.map((r) => r.leaveYear)),
     policy: optionsOf(ROWS.map((r) => r.policy)),
   };
@@ -117,6 +119,7 @@ export function LeaveOverview() {
             </div>
             <DataTable columns={columns} rows={shown} rowKey={(r) => r.region} itemLabel="regions" minWidth="640px" emptyTitle="No regions match these filters" emptyHint="Clear a filter or search for another region." />
             <AdvancedFiltersDrawer
+              showDateRange={false}
               isOpen={isFiltersOpen}
               onClose={() => setIsFiltersOpen(false)}
               fields={fields}

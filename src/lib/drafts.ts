@@ -1,4 +1,4 @@
-// Form drafts (farmer registration, KPI entry, issues, visit outcomes) hold personal data, so they live in
+// Form drafts (registry intake forms, KPI entry, issues, visit outcomes) hold personal data, so they live in
 // sessionStorage — gone when the tab closes — and are wiped on sign-out. Replace with a drafts API when one exists.
 
 const PREFIX = "oan:draft:";

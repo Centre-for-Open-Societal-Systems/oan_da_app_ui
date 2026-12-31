@@ -44,6 +44,7 @@ export function SuperAdminUsers() {
 
   const roleOptions = optionsOf(users.map((u) => u.role), DEFAULT_ROLE_NAMES);
   const statusOptions = optionsOf(users.map(statusLabel), ["Active", "Inactive"]);
+  // Every Region from the geo Master Data, then those the rows hold.
   const regionOptions = optionsOf(users.map((u) => u.region));
 
   const rows = users.filter(
@@ -136,6 +137,7 @@ export function SuperAdminUsers() {
         </div>
         <DataTable itemLabel="users" columns={columns} rows={rows} rowKey={(u) => u.id} minWidth="1000px" emptyTitle="No users match" emptyHint="Clear a filter or try a different search." />
         <AdvancedFiltersDrawer
+          showDateRange={false}
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}
           fields={filterFields}

@@ -42,12 +42,12 @@ export function LeaveConfigure() {
 
   const saveType = (row: LeaveTypeRow) => {
     const isNew = !types.some((t) => t.id === row.id);
-    setTypes((prev) => (isNew ? [...prev, row] : prev.map((t) => (t.id === row.id ? row : t))));
+    setTypes((prev) => (isNew ? [row, ...prev] : prev.map((t) => (t.id === row.id ? row : t))));
     if (isNew) setChanges((c) => ({ ...c, types: c.types + 1 }));
     setTypeForm(null);
   };
   const saveRule = (row: RuleRow) => {
-    setRules((prev) => (prev.some((r) => r.id === row.id) ? prev.map((r) => (r.id === row.id ? row : r)) : [...prev, row]));
+    setRules((prev) => (prev.some((r) => r.id === row.id) ? prev.map((r) => (r.id === row.id ? row : r)) : [row, ...prev]));
     setChanges((c) => ({ ...c, rules: c.rules + 1 }));
     setRuleForm(null);
   };

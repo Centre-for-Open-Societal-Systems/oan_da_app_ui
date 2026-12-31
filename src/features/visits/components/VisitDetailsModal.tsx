@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { getFarmer } from "@/features/farmers";
-import { canAddEvidence, fetchVisit, formatVisitTime, type ApiVisitDetail } from "../api";
+import { useAuthStore } from "@/store/useAuthStore";
+import { canAddEvidence, fetchVisit, formatVisitTime, toVisitRecord, visitStatusLabel, type ApiVisitDetail } from "../api";
 import { VISIT_TIMELINE } from "../data";
 import type { VisitRecord, VisitTimelineEntry } from "../types";
+import { AdvisoryQaList } from "./AdvisoryQaList";
 import { VisitFarmerCard } from "./VisitFarmerCard";
 import { VisitStatusPill } from "./VisitStatusPill";
 import { VisitEvidence } from "./VisitEvidence";
@@ -17,26 +18,46 @@ interface VisitDetailsModalProps {
   visit: VisitRecord | null;
   onClose: () => void;
   onReschedule: (visit: VisitRecord) => void;
+  /** Whether Reschedule is offered (the visit is still open and the caller may act on it). */
+  canReschedule?: boolean;
 }
 
-export function VisitDetailsModal({ visit, onClose, onReschedule }: VisitDetailsModalProps) {
+export function VisitDetailsModal({ visit, ...rest }: VisitDetailsModalProps) {
   if (!visit) return null;
-  return <VisitDetails visit={visit} onClose={onClose} onReschedule={onReschedule} />;
+  return <VisitDetails visit={visit} {...rest} />;
 }
 
-const toTimeline = (detail: ApiVisitDetail): VisitTimelineEntry[] =>
-  detail.timeline.map((e) => ({ label: e.label, by: e.by ?? undefined, when: formatVisitTime(e.when), done: e.done }));
+const toTimeline = (detail: ApiVisitDetail, actorName: (by: string | null) => string | undefined): VisitTimelineEntry[] =>
+  detail.timeline.map((e) => ({ label: e.label, by: actorName(e.by), when: formatVisitTime(e.when), done: e.done }));
 
-function VisitDetails({ visit, onClose, onReschedule }: VisitDetailsModalProps & { visit: VisitRecord }) {
-  const farmer = getFarmer(visit.farmerId);
+function VisitDetails({ visit: row, onClose, onReschedule, canReschedule = true }: VisitDetailsModalProps & { visit: VisitRecord }) {
+  const farmer = getFarmer(row.farmerId);
+  const me = useAuthStore((s) => s.user);
+  // The timeline's "by" is the actor's internal user id, or "you" for the signed-in user (the backend's answer for a visit
+  // they planned): shown as their name, and never as the raw id.
+  const actorName = (by: string | null): string | undefined => {
+    if (!by) return undefined;
+    const b = by.toLowerCase();
+    if (b === "you") return me?.name || "You";
+    if (me && [me.id, me.email].some((x) => !!x && x.toLowerCase() === b)) return me.name;
+    if (row.ownerUser && row.ownerUser.toLowerCase() === b) return row.agent;
+    return /@iam\.internal$/i.test(by) ? undefined : by;
+  };
   // Backend visits carry a physical status; their timeline and stored evidence come from GET /visits/{id}.
-  const isApiVisit = visit.physicalStatus !== undefined;
+  const isApiVisit = row.physicalStatus !== undefined;
   const [detail, setDetail] = useState<ApiVisitDetail | null>(null);
+  // The fresh copy from GET /visits/{id} once read (the row may be older); the row's avatar / email, and its Kebele
+  // (the list's fallback when the visit has none), are kept.
+  const fresh = detail ? toVisitRecord(detail) : null;
+  const visit: VisitRecord = fresh
+    ? { ...fresh, kebele: fresh.kebele === "—" ? row.kebele : fresh.kebele, farmerAvatar: row.farmerAvatar, farmerEmail: row.farmerEmail }
+    : row;
+  const status = visitStatusLabel(visit);
 
   useEffect(() => {
     if (!isApiVisit) return;
     let current = true;
-    fetchVisit(visit.id)
+    fetchVisit(row.id)
       .then((d) => current && setDetail(d))
       .catch(() => {
         // The table row is enough to show the modal; the timeline stays empty.
@@ -44,17 +65,25 @@ function VisitDetails({ visit, onClose, onReschedule }: VisitDetailsModalProps &
     return () => {
       current = false;
     };
-  }, [isApiVisit, visit.id]);
+  }, [isApiVisit, row.id]);
 
-  const timeline = isApiVisit ? (detail ? toTimeline(detail) : []) : VISIT_TIMELINE;
+  const timeline = isApiVisit ? (detail ? toTimeline(detail, actorName) : []) : VISIT_TIMELINE;
+  const hasLocation = detail?.location_lat != null && detail?.location_lng != null;
 
+  // Rows without a value (older visits, or before GET /visits/{id} answers) are left out.
   const info: { label: string; value: string; highlight?: boolean; small?: boolean }[] = [
     { label: "Agent", value: visit.agent },
+    { label: "Farmer ID", value: visit.farmerId, small: true },
+    ...(visit.visitType ? [{ label: "Visit type", value: visit.visitType }] : []),
     { label: "Purpose", value: visit.purpose },
     { label: "Date & time", value: isApiVisit ? `${visit.date}, ${visit.time}` : `Today - ${visit.time}`, highlight: true },
-    { label: "Plot reference", value: visit.plotRef, small: true },
-    { label: "Kebele", value: visit.kebele, small: true },
     { label: "Estimated duration", value: `${visit.durationMin} min`, highlight: true },
+    ...(detail?.priority ? [{ label: "Priority", value: detail.priority_reason ? `${detail.priority} · ${detail.priority_reason}` : detail.priority }] : []),
+    // The plot's name as planned, never its id (plot_ref); a visit planned without a name shows none.
+    { label: "Plot reference", value: visit.plotName ?? "—", small: true },
+    ...(hasLocation ? [{ label: "Location (lat, lng)", value: `${detail!.location_lat}, ${detail!.location_lng}`, small: true }] : []),
+    { label: "Kebele", value: visit.kebele, small: true },
+    ...(visit.assignedBy ? [{ label: "Assigned by", value: visit.assignedBy, small: true }] : []),
   ];
 
   return (
@@ -62,22 +91,18 @@ function VisitDetails({ visit, onClose, onReschedule }: VisitDetailsModalProps &
       isOpen
       onClose={onClose}
       title="Visit Details"
-      titleAddon={<VisitStatusPill status={visit.status} className="min-w-0" />}
+      titleAddon={<VisitStatusPill status={status} className="min-w-0" />}
       size="xl"
       footer={
         <>
-          <Link
-            href={`/visits/${visit.id}`}
-            className="mr-auto text-[13.5px] font-semibold text-brand-green hover:underline"
-          >
-            Open visit planner &rarr;
-          </Link>
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            Close
           </Button>
-          <Button type="button" variant="brand" onClick={() => onReschedule(visit)}>
-            Reschedule
-          </Button>
+          {canReschedule && (
+            <Button type="button" variant="brand" onClick={() => onReschedule(visit)}>
+              Reschedule
+            </Button>
+          )}
         </>
       }
     >
@@ -130,6 +155,14 @@ function VisitDetails({ visit, onClose, onReschedule }: VisitDetailsModalProps &
             </ol>
           </section>
         </div>
+
+        {/* An Advisory visit's questions and the advice given, from GET /visits/{id}. */}
+        {detail?.advisory_qa && detail.advisory_qa.length > 0 && (
+          <section className="overflow-hidden rounded-lg border border-line">
+            <h3 className="border-b border-line bg-surface px-4 py-3 text-[14.5px] font-semibold text-ink">Questions &amp; answers</h3>
+            <AdvisoryQaList items={detail.advisory_qa} />
+          </section>
+        )}
 
         {/* Visits from the API only: sample records have no backend id to attach evidence to. */}
         {canAddEvidence(visit) && <VisitEvidence visitId={visit.id} existing={detail?.attachments} />}

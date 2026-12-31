@@ -1,23 +1,27 @@
 "use client";
 
 import { useState, useEffect, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
 import { useSidebar } from "@/contexts/SidebarContext";
-import { cn } from "@/lib/utils";
 import { UserProfile } from "@/components/layout/UserProfile";
+import type { PasswordChangeApi } from "@/components/layout/ChangePasswordModal";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
-import { SearchModal } from "@/components/layout/SearchModal";
-import { pageTitleFor } from "@/lib/rbac";
+import { SearchModal, type SearchFn } from "@/components/layout/SearchModal";
+import { SERVICE_NAME } from "@/lib/rbac";
+import { MenuIcon } from "./headerIcons";
 
 interface HeaderProps {
   /** The notification bell; it talks to the backend, so the layout passes it in (components never import features). */
   notifications?: ReactNode;
+  /** Global search's farmer, agent and kebele lookups; the layout passes them in for the same reason. */
+  searchFarmers?: SearchFn;
+  searchAgents?: SearchFn;
+  searchKebeles?: SearchFn;
+  /** The profile menu's "Change password" calls; passed in for the same reason. */
+  passwordChange?: PasswordChangeApi;
 }
 
-export function Header({ notifications }: HeaderProps) {
+export function Header({ notifications, searchFarmers, searchAgents, searchKebeles, passwordChange }: HeaderProps) {
   const { toggle, isOpen, toggleMobile } = useSidebar();
-  const pathname = usePathname();
-  const pageTitle = pageTitleFor(pathname);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -31,65 +35,77 @@ export function Header({ notifications }: HeaderProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const handleToggleSidebar = () => {
+    if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+      toggle();
+    } else {
+      toggleMobile();
+    }
+  };
+
   return (
-    <header className="relative z-[60] flex h-16 items-center justify-between gap-3 bg-white px-4 shadow-md md:px-6">
-      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+    <header className="relative z-[60] flex h-16 items-center justify-between gap-2 bg-white px-3 shadow-md sm:px-6">
+      {/* Left section: Hamburger + Page Title */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
         <button
           type="button"
           // Below lg the sidebar is an off-canvas drawer; on desktop the button collapses the rail
-          onClick={() => (window.matchMedia("(min-width: 1024px)").matches ? toggle() : toggleMobile())}
+          onClick={handleToggleSidebar}
           aria-label={isOpen ? "Collapse sidebar" : "Expand sidebar"}
           aria-expanded={isOpen}
-          className="-ml-2 flex h-10 w-10 flex-col items-start justify-center gap-[5px] rounded-lg px-2.5 text-ink transition-colors duration-200 hover:bg-brand-green-bright hover:text-white active:scale-95"
+          className="-ml-1.5 shrink-0 rounded-lg p-1.5 text-slate-800 transition-all duration-300 hover:bg-brand-green-dark hover:text-white focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-green"
         >
-          <span className="block h-[2px] w-5 rounded-full bg-current transition-all duration-300 ease-in-out" />
-          <span className={cn("block h-[2px] rounded-full bg-current transition-all duration-300 ease-in-out", isOpen ? "w-5" : "w-3")} />
-          <span className="block h-[2px] w-5 rounded-full bg-current transition-all duration-300 ease-in-out" />
+          <MenuIcon className="h-6 w-6" strokeWidth={2.5} />
         </button>
-        <h2 className="truncate text-[18px] font-bold tracking-tight text-ink sm:text-[22px]">{pageTitle}</h2>
+        {/* The service's name on every page, styled as the Grievance portal's header title; each page names itself in
+            its own heading. On narrow screens it takes up to two lines beside the bell, language and profile. */}
+        <h2 title={SERVICE_NAME} className="line-clamp-2 min-w-0 text-base font-bold leading-tight tracking-tight text-ink-slate sm:text-lg xl:text-[22px]">
+          {SERVICE_NAME}
+        </h2>
       </div>
 
-      {/* Right section — laid out like the Grievance Management portal header */}
-      <div className="flex shrink-0 items-center gap-3 lg:gap-5">
-        {/* Search */}
-        <div className="relative hidden w-80 cursor-text lg:block xl:w-[400px]" onClick={() => setIsSearchOpen(true)}>
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+      {/* Right section — responsive across mobile, tablet, laptop, and desktop */}
+      <div className="flex shrink-0 items-center gap-2 sm:gap-5">
+        {/* Search box from 85rem (1360px); below that, the search icon, so the title keeps its full 22px at xl as in the Grievance portal */}
+        <button
+          type="button"
+          aria-label="Search portal"
+          className="relative hidden cursor-text min-[85rem]:block min-[85rem]:w-56 2xl:w-72"
+          onClick={() => setIsSearchOpen(true)}
+        >
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
             <svg className="h-4 w-4 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
-          <input
-            type="text"
-            readOnly
-            placeholder="Search portal..."
-            className="pointer-events-none block w-full cursor-text rounded-lg border border-transparent bg-slate-100 py-2.5 pl-10 pr-4 text-sm text-slate-700 placeholder:text-slate-500 focus:outline-none"
-          />
-        </div>
+          <span className="block w-full rounded-lg border border-transparent bg-slate-100 py-2 pl-9 pr-3 text-left text-sm text-slate-500">Search portal...</span>
+        </button>
         
-        {/* Search (icon only below lg) */}
+        {/* Search icon (below 85rem), a plain icon like the bell beside it */}
         <button
           type="button"
           onClick={() => setIsSearchOpen(true)}
           aria-label="Search portal"
-          className="flex items-center justify-center text-slate-500 transition-colors hover:text-slate-700 lg:hidden"
+          className="rounded text-slate-500 transition-colors hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-green-dark/40 min-[85rem]:hidden"
         >
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <svg className="h-[22px] w-[22px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
         </button>
 
-        <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+        <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} searchFarmers={searchFarmers} searchAgents={searchAgents} searchKebeles={searchKebeles} />
 
         {/* Notifications */}
         {notifications}
 
         {/* Vertical divider */}
-        <div className="mx-1 hidden h-7 w-px bg-zinc-200 md:block" />
+        <div className="mx-1 hidden h-7 w-px bg-gray-200 sm:block" />
 
-        <LanguageSelector className="hidden md:block" />
+        {/* Language selector */}
+        <LanguageSelector />
 
         {/* User Profile */}
-        <UserProfile />
+        <UserProfile passwordChange={passwordChange} />
       </div>
     </header>
   );

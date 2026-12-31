@@ -8,6 +8,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { FormField } from "@/components/ui/FormField";
 import { cn } from "@/lib/utils";
 import { FarmerAvatar } from "@/features/farmers";
+import { useAreaText } from "@/features/geo";
 import { CASE_STATUSES, DEPARTMENTS, OFFICERS } from "../data";
 import type { GrievanceCase } from "../types";
 
@@ -64,7 +65,7 @@ function SlaTracker({ sla, pendingDeferral, onDefer }: SlaTrackerProps) {
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 text-center">
         <div className="rounded-lg bg-surface px-3 py-2.5">
-          <p className="text-[12px] text-muted">Submitted</p>
+          <p className="text-[12px] text-muted">Submitted on</p>
           <p className="mt-0.5 text-[13.5px] font-semibold text-ink">{sla.submittedOn}</p>
         </div>
         <div className="rounded-lg bg-red-50 px-3 py-2.5">
@@ -95,7 +96,7 @@ function CaseManagement({ onSaved }: { onSaved: (summary: string) => void }) {
 
   const save = () => {
     if (!canSave) return;
-    const parts = [status && `status → ${status}`, officer && `assigned to ${officer}`, department && department, escalated && "escalated"].filter(Boolean);
+    const parts = [status && `status → ${status}`, officer && `assigned to ${officer}`, department, escalated && "escalated"].filter(Boolean);
     onSaved(parts.join(" · "));
   };
 
@@ -118,6 +119,7 @@ function CaseManagement({ onSaved }: { onSaved: (summary: string) => void }) {
           <Checkbox checked={escalated} onChange={(e) => setEscalated(e.target.checked)} />
           Escalated
         </label>
+        {!canSave && <p className="text-[12.5px] text-muted">Set at least one field above to enable Save Assignment.</p>}
         <Button type="button" variant="brand" onClick={save} disabled={!canSave} className="w-full gap-2">
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" />
@@ -137,13 +139,15 @@ const DetailIcon = ({ d }: { d: string }) => (
 
 function SubmitterDetails({ data }: { data: GrievanceCase }) {
   const { grievance, submitter } = data;
+  // Region, Woreda and Kebele may come as geo codes: they are shown by name.
+  const areaText = useAreaText([grievance.region, grievance.woreda, submitter.kebele]);
   const rows: { icon: string; label: string; value: string }[] = [
     { icon: "M20.6 13.4L13.4 20.6a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7 7h.01", label: "Category", value: grievance.category },
     { icon: "M12 22a10 10 0 100-20 10 10 0 000 20zM12 8v4M12 16h.01", label: "Type", value: grievance.type },
-    { icon: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0zM12 13a3 3 0 100-6 3 3 0 000 6z", label: "Location", value: `${grievance.region} / ${grievance.woreda}` },
-    { icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", label: "Kebele", value: submitter.kebele },
+    { icon: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0116 0zM12 13a3 3 0 100-6 3 3 0 000 6z", label: "Location", value: [areaText(grievance.region), areaText(grievance.woreda)].filter(Boolean).join(" / ") || "—" },
+    { icon: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6", label: "Kebele", value: areaText(submitter.kebele) || "—" },
     { icon: "M4 4h16v16H4zM4 9h16", label: "Channel", value: submitter.channel },
-    { icon: "M3 5h18v16H3zM8 3v4M16 3v4M3 10h18", label: "Submitted", value: submitter.submittedOn },
+    { icon: "M3 5h18v16H3zM8 3v4M16 3v4M3 10h18", label: "Submitted on", value: submitter.submittedOn },
   ];
 
   return (

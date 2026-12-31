@@ -1,30 +1,58 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { tabClass } from "./PageTabs";
+import { useAnchoredPopover } from "./useAnchoredPopover";
 
 export interface SegmentTab<K extends string> {
   key: K;
   label: string;
   count?: number;
+  icon?: ReactNode;
 }
 
 // In-page state tabs (no routing). Same look as PageTabs so hub link-tabs and local tabs read alike.
 // Page-level tabs go in PageHeader's `tabBar`; `actions` sits at the right end of the bar (e.g. an "Add" button for the whole card).
 // `more` adds a last tab that opens a menu of further tabs; while one of them is active the tab shows its label.
-export function SegmentTabs<K extends string>({ tabs, active, onChange, className, actions, label, more }: { tabs: SegmentTab<K>[]; active: K; onChange: (key: K) => void; className?: string; actions?: ReactNode; label?: string; more?: SegmentTab<K>[] }) {
+// `readOnly` shows where the user is (a step-by-step form moved by its own buttons) without letting a click change it.
+export function SegmentTabs<K extends string>({ tabs, active, onChange, className, actions, label, more, readOnly }: { tabs: SegmentTab<K>[]; active: K; onChange: (key: K) => void; className?: string; actions?: ReactNode; label?: string; more?: SegmentTab<K>[]; readOnly?: boolean }) {
   return (
     <div className={cn("flex w-full items-center justify-between rounded-t-xl border border-line bg-white shadow-card overflow-hidden", className)}>
-      <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 items-center overflow-x-auto no-scrollbar">
+      <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 items-center overflow-x-auto no-scrollbar scroll-smooth">
         {tabs.map((tab) => {
           const isActive = tab.key === active;
           return (
-            <button key={tab.key} type="button" role="tab" aria-selected={isActive} onClick={() => onChange(tab.key)} className={tabClass(isActive)}>
-              {tab.label}
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-disabled={readOnly || undefined}
+              tabIndex={readOnly && !isActive ? -1 : undefined}
+              onClick={readOnly ? undefined : () => onChange(tab.key)}
+              className={cn(tabClass(isActive), "select-none transition-all duration-200", readOnly ? "cursor-default hover:bg-transparent hover:text-ink-soft" : "cursor-pointer", readOnly && isActive && "hover:bg-brand-wash hover:text-brand-green")}
+            >
+              {tab.icon && (
+                <span className={cn("shrink-0 transition-colors", isActive ? "text-brand-green" : "text-muted")}>
+                  {tab.icon}
+                </span>
+              )}
+              <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", isActive ? "bg-brand-green text-white" : "bg-line-soft text-slate-600")}>{tab.count}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-bold tracking-tight transition-all",
+                    isActive
+                      ? "bg-brand-green text-white shadow-2xs"
+                      : tab.count === 0
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200/80"
+                        : "bg-slate-100 border border-slate-200/80 text-slate-600"
+                  )}
+                >
+                  {tab.count}
+                </span>
               )}
             </button>
           );
@@ -43,31 +71,17 @@ function MoreTab<K extends string>({ tabs, active, onChange }: { tabs: SegmentTa
   const menuRef = useRef<HTMLUListElement>(null);
   const selected = tabs.find((t) => t.key === active);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!buttonRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
-    };
-    const close = () => setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    // The menu is fixed to the viewport, so a scroll or resize would leave it behind: close it instead.
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open]);
+  // The menu is fixed to the viewport, so a scroll or resize would leave it behind: it closes instead.
+  useAnchoredPopover({ open, onClose: () => setOpen(false), anchorRef: buttonRef, popoverRef: menuRef });
 
   const toggle = () => {
     if (open) return setOpen(false);
     const rect = buttonRef.current?.getBoundingClientRect();
-    if (rect) setStyle({ top: rect.bottom + 4, left: rect.left, minWidth: rect.width });
+    if (rect) {
+      const menuWidth = 150;
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
+      setStyle({ top: rect.bottom + 4, left, minWidth: Math.max(rect.width, 140) });
+    }
     setOpen(true);
   };
 

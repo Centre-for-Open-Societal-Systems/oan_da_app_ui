@@ -16,10 +16,11 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { ACCENTS, type Accent } from "../lifecycle/components/LeaveHistory";
 import { KeyDates } from "../lifecycle/components/KeyDates";
 import { ICONS, Icon } from "../lifecycle/components/shared";
-import { HelpDot, PageIntro } from "../leave-admin/shared";
+import { PageIntro } from "../leave-admin/shared";
 import { returnDate } from "../lifecycle/components/leave";
-import { TEAM_SIZE, mockTeam, type TeamLeaveRow, type WaitingRequest } from "./data";
+import type { TeamLeaveRow, WaitingRequest } from "./data";
 import { ApproveDialog, CoverDialog, SuggestDatesDialog } from "./TeamLeaveDialogs";
+import { areaFilterOptions } from "@/features/geo";
 
 /** An agent this close to their last day of leave counts as returning. */
 const RETURNING_WITHIN_DAYS = 3;
@@ -35,7 +36,7 @@ function statusOf(row: TeamLeaveRow, today: string): { kind: StatusKind; label: 
 }
 
 const optionsOf = (values: string[]): FilterOption[] =>
-  [...new Set(values)].sort().map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 interface Month {
   key: string;
@@ -90,9 +91,9 @@ export function TeamLeave() {
   // The Waiting Requests section is part of the Team Leave layout for the DA as well as the Supervisor.
   const showWaiting = role === "DA" || canApprove;
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
-  const [initial] = useState(() => mockTeam(today));
-  const [rows, setRows] = useState<TeamLeaveRow[]>(initial.rows);
-  const [waiting, setWaiting] = useState<WaitingRequest[]>(initial.waiting);
+  // No team leave API yet: the leave list and the waiting requests start empty (no sample rows).
+  const [rows, setRows] = useState<TeamLeaveRow[]>([]);
+  const [waiting, setWaiting] = useState<WaitingRequest[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const months = monthsAround(today);
   const [monthKey, setMonthKey] = useState(months[2].key);
@@ -131,7 +132,7 @@ export function TeamLeave() {
   const uncovered = inMonth.filter((r) => !r.cover);
   const oldest = waiting.reduce((max, w) => Math.max(max, w.daysAgo), 0);
 
-  const kebeleOptions = optionsOf(rows.map((r) => r.kebele));
+  const kebeleOptions = areaFilterOptions(rows.map((r) => r.kebele));
   const typeOptions = optionsOf(rows.map((r) => r.type));
   const statusOptions = optionsOf(rows.map((r) => statusOf(r, today).kind));
   const filterFields: FilterFieldConfig[] = [
@@ -204,7 +205,7 @@ export function TeamLeave() {
       </PageIntro>
 
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${showWaiting ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
-        <StatTile label={`On leave in ${monthName}`} value={inMonth.length} note={`of ${TEAM_SIZE} agents`} accent="emerald" icon={ICONS.calendar} />
+        <StatTile label={`On leave in ${monthName}`} value={inMonth.length} note="Team size not available yet" accent="emerald" icon={ICONS.calendar} />
         {showWaiting && <StatTile label="Waiting for you" value={waiting.length} note={waiting.length === 0 ? "Nothing waiting" : `Oldest ${oldest} day${oldest === 1 ? "" : "s"}`} accent="blue" icon="M6 2h12M6 22h12M7 2v4a5 5 0 002 4l3 2-3 2a5 5 0 00-2 4v4M17 2v4a5 5 0 01-2 4l-3 2 3 2a5 5 0 012 4v4" />}
         <StatTile label={`Returning in ${monthName}`} value={returning.length} note={listNames(returning.map((r) => r.agent))} accent="amber" icon="M21 12a9 9 0 11-2.64-6.36L21 8M21 3v5h-5" />
         <StatTile label="Kebele without cover" value={uncovered.length} note={listNames(uncovered.map((r) => r.kebele))} accent="violet" icon="M12 2l9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5" />
@@ -245,7 +246,7 @@ export function TeamLeave() {
             <AdvancedFiltersButton activeCount={activeFilterCount} onClick={() => setIsFiltersOpen(true)} />
           </div>
         </div>
-        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="agents" minWidth="860px" emptyTitle="No team leave matches these filters" emptyHint="Clear a filter or try another search." />
+        <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} itemLabel="agents" minWidth="860px" emptyTitle={rows.length === 0 ? "No data yet" : "No team leave matches these filters"} emptyHint={rows.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try another search."} />
         <AdvancedFiltersDrawer
           isOpen={isFiltersOpen}
           onClose={() => setIsFiltersOpen(false)}

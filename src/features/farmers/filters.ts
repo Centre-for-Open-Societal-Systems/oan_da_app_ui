@@ -1,19 +1,22 @@
 import type { FilterFieldConfig, FilterSelection } from "@/components/ui/AdvancedFiltersDrawer";
 import type { FilterOption } from "@/components/ui/FilterDropdown";
-import type { Farmer } from "./types";
+import { FARMER_RECORD_STATUSES, type Farmer, type FarmerActivity, type FarmerStatus } from "./types";
 
 export type { FilterOption };
 
-// Option lists (with registry-wide counts) for the column filter dropdowns and the Advanced Filters panel.
-export const KEBELE_OPTIONS: FilterOption[] = [
-  { value: "Bako Tibe 01", label: "Bako Tibe 01", count: 482 },
-  { value: "Bako Tibe 02", label: "Bako Tibe 02", count: 319 },
-  { value: "Dendi 03", label: "Dendi 03", count: 206 },
-  { value: "Gedo 01", label: "Gedo 01", count: 116 },
-  { value: "Adea 04", label: "Adea 04", count: 100 },
-  { value: "Lume 02", label: "Lume 02", count: 61 },
-];
+const ACTIVITY: Record<string, FarmerActivity> = { ACTIVE: "Active", INACTIVE: "Inactive", ARCHIVED: "Archived" };
 
+/**
+ * The status a farmer shows: their record_status (ACTIVE → Active, INACTIVE → Inactive, ARCHIVED → Archived). A
+ * farmer without one reads from the registration state: an approved farmer is Active, every other one Inactive.
+ */
+export function farmerActivity(status: FarmerStatus, recordStatus?: string | null): FarmerActivity {
+  const known = ACTIVITY[(recordStatus ?? "").trim().toUpperCase()];
+  if (known) return known;
+  return status === "Verified" ? "Active" : "Inactive";
+}
+
+// Option lists (with registry-wide counts) for the column filter dropdowns and the Advanced Filters panel.
 export const CROP_OPTIONS: FilterOption[] = [
   { value: "Teff", label: "Teff", count: 482 },
   { value: "Maize", label: "Maize", count: 319 },
@@ -30,13 +33,8 @@ export const LIVESTOCK_OPTIONS: FilterOption[] = [
   { value: "Poultry", label: "Poultry", count: 197 },
 ];
 
-export const STATUS_OPTIONS: FilterOption[] = [
-  { value: "Verified", label: "Verified", count: 109 },
-  { value: "Pending", label: "Pending approval", count: 109 },
-  { value: "Enrolling", label: "Enrolling", count: 109 },
-  { value: "Inactive", label: "Inactive", count: 109 },
-  { value: "Flagged", label: "Flagged", count: 2 },
-];
+/** The Status filter: the registry's record_status values, by their code. */
+export const STATUS_OPTIONS: FilterOption[] = FARMER_RECORD_STATUSES.map((value) => ({ value, label: ACTIVITY[value] }));
 
 export const EDUCATION_OPTIONS: FilterOption[] = [
   { value: "None", label: "No formal education", count: 512 },
@@ -47,7 +45,6 @@ export const EDUCATION_OPTIONS: FilterOption[] = [
 
 // Fields shown in the Advanced Filters drawer on the My Farmers page.
 export const FARMER_FILTER_FIELDS: FilterFieldConfig[] = [
-  { key: "kebele", label: "Kebele", allLabel: "All kebeles", placeholder: "All", options: KEBELE_OPTIONS },
   { key: "crop", label: "Crop", allLabel: "All crops", placeholder: "All", options: CROP_OPTIONS },
   { key: "livestock", label: "Livestock", allLabel: "All livestock", placeholder: "All", options: LIVESTOCK_OPTIONS },
   { key: "status", label: "Status", allLabel: "All Status", placeholder: "All Status", options: STATUS_OPTIONS },
@@ -68,16 +65,22 @@ export function countActiveFilters(filters: FarmerFilters): number {
   return (Object.keys(filters) as (keyof FarmerFilters)[]).filter((key) => filters[key].size > 0).length;
 }
 
-// Kebele options carry a sub-code ("Bako Tibe 01") while farmer records only store the kebele name.
-const matchesKebele = (farmer: Farmer, selected: Set<string>) =>
-  selected.size === 0 || [...selected].some((value) => value.startsWith(farmer.kebele));
+// Kebele options are geo Master Data names, which can carry a sub-code ("Bako Tibe 01") that farmer records do not
+// ("Bako Tibe"); the rows' own names are offered as they are. A farmer matches a picked name equal to theirs, or theirs
+// followed by a numeric sub-code ("Bako Tibe 01"), so "Bako" does not match "Bako Tibe 01". No Kebele matches nothing.
+export const matchesKebele = (farmer: Pick<Farmer, "kebele">, selected: Set<string>) => {
+  if (selected.size === 0) return true;
+  const k = farmer.kebele?.trim();
+  if (!k || k === "—") return false;
+  return [...selected].some((value) => value === k || (value.startsWith(`${k} `) && /^\d+$/.test(value.slice(k.length + 1))));
+};
 
 export function applyFilters(farmers: Farmer[], filters: FarmerFilters): Farmer[] {
   return farmers.filter(
     (farmer) =>
       matchesKebele(farmer, filters.kebele) &&
       (filters.crop.size === 0 || filters.crop.has(farmer.crop)) &&
-      (filters.livestock.size === 0 || filters.livestock.has(farmer.livestock)) &&
-      (filters.status.size === 0 || filters.status.has(farmer.status)),
+      // Status is not checked here: the list asks the backend for it (filter_by.record_status).
+      (filters.livestock.size === 0 || filters.livestock.has(farmer.livestock)),
   );
 }

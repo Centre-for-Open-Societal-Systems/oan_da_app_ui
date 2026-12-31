@@ -12,14 +12,9 @@ import { RowAction } from "@/components/ui/RowAction";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { TablePagination, usePagination } from "@/components/ui/TablePagination";
 import {
-  COMPLIANCE_AGENT_OPTIONS,
   COMPLIANCE_FILTER_FIELDS,
-  COMPLIANCE_INCENTIVE_OPTIONS,
-  COMPLIANCE_KEBELE_OPTIONS,
-  COMPLIANCE_WOREDA_OPTIONS,
   INCENTIVE_STATUS_TONE,
   MANDATORY_COURSE_COUNT,
-  TEAM_COMPLIANCE,
   type TeamComplianceRow,
 } from "@/features/performance";
 import { ExportButton } from "@/components/ui/ExportButton";
@@ -27,8 +22,12 @@ import { fileDate, type CsvColumn } from "@/lib/download";
 import { downloadTable, formatLabel } from "@/lib/export";
 import { matchesQuery, searchPlaceholder } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import { useAreaFilterOptions, useOwnArea, withFieldOptions } from "@/features/geo";
 
 const SEARCH_PLACEHOLDER = searchPlaceholder(["Agent name", "DA-ID"]);
+const NO_ROWS: TeamComplianceRow[] = [];
+/** Filter options from the rows' own values, with counts. */
+const valueOptions = (values: string[]) => [...new Set(values)].map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 const EXPORT_COLUMNS: CsvColumn<TeamComplianceRow>[] = [
   { header: "DA-ID", value: (r) => r.daId },
@@ -66,15 +65,25 @@ function ComplianceBar({ value, className }: { value: number; className?: string
 
 // Supervisor's agent-by-agent Agrilearn compliance with column filters, search, the shared Advanced Filters drawer and export.
 export function TeamComplianceTable() {
+  // A Kebele or Woreda /me gives is the user's own: its header is plain text, not a filter.
+  const own = useOwnArea();
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<ComplianceFilters>(EMPTY);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  // Every Kebele and Woreda of the user's own area from the geo Master Data, then those the rows hold.
+  // No API for the team's training compliance yet: the grid and its filters hold no sample rows.
+  const data = NO_ROWS;
+  const kebeleOptions = useAreaFilterOptions(data.map((r) => r.kebele));
+  const woredaOptions = useAreaFilterOptions(data.map((r) => r.woreda));
+  const agentOptions = valueOptions(data.map((r) => r.name));
+  const incentiveOptions = valueOptions(data.map((r) => r.incentive));
+  const filterFields = withFieldOptions(COMPLIANCE_FILTER_FIELDS, { kebele: kebeleOptions, woreda: woredaOptions, agent: agentOptions, incentive: incentiveOptions });
   const [notice, setNotice] = useState<string | null>(null);
   const activeFilterCount = Object.values(filters).filter((set) => set.size > 0).length;
 
   const setFilter = (key: keyof ComplianceFilters) => (next: Set<string>) => setFilters((prev) => ({ ...prev, [key]: next }));
 
-  const rows = TEAM_COMPLIANCE.filter(
+  const rows = data.filter(
     (r) =>
       (filters.agent.size === 0 || filters.agent.has(r.name)) &&
       (filters.kebele.size === 0 || filters.kebele.has(r.kebele)) &&
@@ -113,13 +122,13 @@ export function TeamComplianceTable() {
             <tr className="border-y border-line bg-surface text-[14px] font-semibold text-slate-500">
               <th className="whitespace-nowrap px-4 py-3 font-semibold">DA-ID</th>
               <th className="px-4 py-3 font-semibold">
-                <FilterDropdown label="Agent" allLabel="All agents" options={COMPLIANCE_AGENT_OPTIONS} selected={filters.agent} onApply={setFilter("agent")} />
+                <FilterDropdown label="Agent" allLabel="All agents" options={agentOptions} selected={filters.agent} onApply={setFilter("agent")} />
               </th>
               <th className="px-4 py-3 font-semibold">
                 <span className="flex items-center gap-1">
-                  <FilterDropdown label="Kebele" allLabel="All kebeles" options={COMPLIANCE_KEBELE_OPTIONS} selected={filters.kebele} onApply={setFilter("kebele")} />
+                  {own.isFilter("kebele") ? <FilterDropdown label="Kebele" allLabel="All kebeles" options={kebeleOptions} selected={filters.kebele} onApply={setFilter("kebele")} /> : "Kebele"}
                   <span>/</span>
-                  <FilterDropdown label="Woreda" allLabel="All woredas" options={COMPLIANCE_WOREDA_OPTIONS} selected={filters.woreda} onApply={setFilter("woreda")} />
+                  {own.isFilter("woreda") ? <FilterDropdown label="Woreda" allLabel="All woredas" options={woredaOptions} selected={filters.woreda} onApply={setFilter("woreda")} /> : "Woreda"}
                 </span>
               </th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Mandatory Done</th>
@@ -127,7 +136,7 @@ export function TeamComplianceTable() {
               <th className="px-4 py-3 font-semibold">Certificates</th>
               <th className="whitespace-nowrap px-4 py-3 font-semibold">Last Sync</th>
               <th className="px-4 py-3 text-center font-semibold">
-                <FilterDropdown label="Incentive" allLabel="All statuses" options={COMPLIANCE_INCENTIVE_OPTIONS} selected={filters.incentive} onApply={setFilter("incentive")} />
+                <FilterDropdown label="Incentive" allLabel="All statuses" options={incentiveOptions} selected={filters.incentive} onApply={setFilter("incentive")} />
               </th>
               <th className="px-4 py-3 text-center font-semibold">Action</th>
             </tr>
@@ -135,7 +144,7 @@ export function TeamComplianceTable() {
           <tbody className="text-[14px] text-slate-700">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-6"><EmptyState title="No agents match the selected filters" hint="Clear a filter or try a different search." /></td>
+                <td colSpan={9} className="px-4 py-6"><EmptyState title={data.length === 0 ? "No data yet" : "No agents match the selected filters"} hint={data.length === 0 ? "This list fills in once its API is connected." : "Clear a filter or try a different search."} /></td>
               </tr>
             )}
             {pageRows.map((r) => (
@@ -161,9 +170,10 @@ export function TeamComplianceTable() {
       <TablePagination {...paginationProps} itemLabel="DA identifiers" />
 
       <AdvancedFiltersDrawer
+        showDateRange={false}
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
-        fields={COMPLIANCE_FILTER_FIELDS}
+        fields={filterFields}
         filters={filters}
         onApply={(next) =>
           setFilters({

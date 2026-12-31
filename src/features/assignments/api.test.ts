@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/store/useAuthStore";
-import { assignAgent, fetchCoverage, fetchMyAssignment, formatAssignmentDate, listAssignments, listKebeles, toAgentAssignment, type ApiAssignmentRow } from "./api";
+import { assignAgent, assignFarmer, formatAssignmentDate, listAssignments, listFarmerAssignments, toAgentAssignment, type ApiAssignmentRow } from "./api";
+import { areaLabel, listGeo } from "./api";
 
 // Minimal in-memory Storage so the persisted auth store runs under Node.
 class MemoryStorage implements Storage {
@@ -49,33 +50,57 @@ describe("assignments api", () => {
     fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { total: 1, limit: 500, start: 0, summary } }));
 
     await expect(listAssignments()).resolves.toEqual({ rows: [row], total: 1, summary });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/da-services/assignments?limit=500");
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/assignments?limit=500");
   });
 
-  it("asks for coverage, kebeles and the DA's own posting", async () => {
-    fetchMock.mockImplementation(async () => json({ data: {} }));
+  it("lists one geo level under its parent's code, in a single call", async () => {
+    const zone = { id: "ET1202", code: "ET1202", name: "Agnewak", field_name: "zone", parent: "ET12", sort_order: 0 };
+    fetchMock.mockResolvedValueOnce(json({ status: "success", data: [zone], meta: { current_page: 1, total_pages: 1, total: 1 } }));
 
-    await fetchCoverage();
-    await fetchCoverage("ET04-W01");
-    await listKebeles("ET04-W01");
-    await fetchMyAssignment();
+    await expect(listGeo({ fieldName: "zone", parent: "ET12" })).resolves.toEqual([zone]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/get_master_data?data_type=geo&field_name=zone&parent=ET12");
+  });
 
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/v1/da-services/assignments/coverage",
-      "/api/v1/da-services/assignments/coverage?woreda=ET04-W01",
-      "/api/v1/da-services/master/kebeles?woreda=ET04-W01",
-      "/api/v1/da-services/assignments/me",
-    ]);
+  it("lists the farmer assignments of one DA", async () => {
+    const row = { id: "FA-2026-0000001", region: "ET04", zone: "ET0401", woreda: "ET04-W01", kebele: "ET04-W01-K01", agent: "da1@x", da_id: "DA-000001", agent_name: "Tadesse Alemu", farmer_id: "38ef1bcb", farmer_name: "Aster Mulugeta", assigned_by: "sup@x", assigned_at: "2026-12-04 10:00:00" };
+    fetchMock.mockResolvedValueOnce(json({ data: { assignments: [row], total: 1, page: { limit: 500, start: 0 } } }));
+    await expect(listFarmerAssignments({ daId: "DA-000001" })).resolves.toEqual({ rows: [row], total: 1 });
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmer-assignments?da_id=DA-000001&limit=500&start=0");
+  });
+
+  it("lists a DA's own farmer assignments by their User, and reads a plain list too", async () => {
+    const row = { id: "FA-1", agent: "da1@iam.internal", da_id: "DA-1", farmer_id: "FR-1", farmer_name: "Abebe", agent_name: "Hana", assigned_by: "sup@x", assigned_at: "2026-12-05 10:00:00", region: "R", zone: "Z", woreda: "W", kebele: "K" };
+    fetchMock.mockResolvedValueOnce(json({ data: [row], meta: { total: 1 } }));
+    await expect(listFarmerAssignments({ agent: "da1@iam.internal", search: " Abebe " })).resolves.toEqual({ rows: [row], total: 1 });
+    expect(fetchMock.mock.calls[0][0]).toBe("/v1/da-services/farmer-assignments?agent=da1%40iam.internal&search=Abebe&limit=500&start=0");
   });
 
   it("posts an assignment", async () => {
     fetchMock.mockResolvedValueOnce(json({ data: { name: "DA-ASG-0002", state: "Effective", geofence_result: "Not checked" } }, 201));
-    const body = { da_id: "DA-000001", kebele: "ET04-W01-K01", effective_date: "2026-10-20", reason: "Coverage gap", mode: "Automatic" as const, client_op_id: "op-1" };
+    const body = { user: "da1@example.org", kebele: "ET04-W01-K01", region: "ET04", zone: "ET0401", woreda: "ET04-W01", effective_date: "2026-10-20", reason: "Coverage gap", client_op_id: "op-1" };
 
     await expect(assignAgent(body)).resolves.toMatchObject({ state: "Effective" });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/da-services/assignments");
+    expect(url).toBe("/v1/da-services/assignments");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init!.body as string)).toEqual(body);
+  });
+
+  it("reads the assign answer in the list-row shape the backend returns", async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { da_id: "DA-000001", agent: "Marta Bekele", kebele: "ET04-W01-K03", woreda: "ET04-W01", farmers: 120, status: "Active", assignment_status: "Flagged", assignment_id: "DA-KAS-2026-0000009", effective_date: "2026-12-10", geofence: "Out-of-bounds", geofence_reason: null, mode: "Automatic", assigned_by: "Abebe Kebede", flagged: { reason: "2.4 km outside" } } }, 201));
+    const body = { user: "da1@example.org", kebele: "ET04-W01-K03", effective_date: "2026-12-10", reason: "Coverage gap", client_op_id: "op-2" };
+    await expect(assignAgent(body)).resolves.toMatchObject({ name: "DA-KAS-2026-0000009", state: "Flagged", geofence_result: "Out-of-bounds", geofence_reason: "2.4 km outside", mode: "Automatic", effective_date: "2026-12-10" });
+  });
+
+  it("assignFarmer POSTs the area chain, agent and farmer to /farmer-assignments", async () => {
+    const body = { region: "ET04", zone: "ET0401", woreda: "ET04-W01", kebele: "ET04-W01-K01", da_id: "DA-000001", farmer_id: "38ef1bcb", farmer_name: "Aster Mulugeta" };
+    fetchMock.mockResolvedValueOnce(json({ data: { ...body, id: "FA-2026-0000001", agent: "da1@x", agent_name: "Tadesse Alemu", assigned_by: "sup@x", assigned_at: "2026-12-04 10:00:00" } }, 201));
+    await expect(assignFarmer(body)).resolves.toMatchObject({ id: "FA-2026-0000001" });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/v1/da-services/farmer-assignments");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual(body);
   });
@@ -84,6 +109,7 @@ describe("assignments api", () => {
 describe("toAgentAssignment", () => {
   it("shows names and keeps codes for the form", () => {
     expect(toAgentAssignment(row, { "ET04-W01": "Bako Tibe" })).toEqual({
+      assignmentId: "DA-ASG-0001",
       daId: "DA-000001",
       agent: "Tadesse Alemu",
       woreda: "Bako Tibe",
@@ -94,6 +120,7 @@ describe("toAgentAssignment", () => {
       status: "Active",
       assignmentStatus: "Effective",
       effectiveDate: "20 Oct 2026",
+      effectiveIso: "2026-10-20",
       geofence: "In-boundary",
       geofenceReason: undefined,
       mode: "Automatic",
@@ -109,5 +136,15 @@ describe("toAgentAssignment", () => {
   it("formats dates", () => {
     expect(formatAssignmentDate("2026-10-20")).toBe("20 Oct 2026");
     expect(formatAssignmentDate(null)).toBe("—");
+  });
+});
+
+describe("scope area helpers", () => {
+  it("labels known codes with their name only and leaves other values alone", () => {
+    const names = { ET04: "Oromia", ET010101: "Tahtay Adiyabo" };
+    expect(areaLabel(names, "ET04")).toBe("Oromia");
+    expect(areaLabel(names, "ET010101")).toBe("Tahtay Adiyabo");
+    expect(areaLabel(names, "Bako Tibe")).toBe("Bako Tibe");
+    expect(areaLabel(names, "")).toBe("—");
   });
 });

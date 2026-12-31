@@ -36,7 +36,7 @@ describe("logout", () => {
     useAuthStore.getState().logout();
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/auth/logout");
+    expect(url).toBe("/v1/auth/logout");
     expect(JSON.parse(init!.body as string)).toEqual({ refresh_token: "refresh-1" });
     expect(useAuthStore.getState().tokens).toBeNull();
   });

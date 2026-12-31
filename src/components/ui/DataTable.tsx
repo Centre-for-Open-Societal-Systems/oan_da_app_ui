@@ -10,7 +10,7 @@ import { TablePagination, usePagination } from "./TablePagination";
 export interface Column<T> {
   key: string;
   header: ReactNode;
-  cell: (row: T) => ReactNode;
+  cell: (row: T, index: number) => ReactNode;
   className?: string;
   align?: "left" | "center" | "right";
 }
@@ -27,6 +27,8 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   minWidth?: string;
   selectedKey?: string | null;
+  /** Extra classes for a row, e.g. to highlight one that needs attention. */
+  rowClassName?: (row: T) => string | undefined;
   /** Adds a search box above the table that matches any value in a row (for tables with no toolbar search of their own). */
   searchable?: boolean;
   searchPlaceholder?: string;
@@ -36,12 +38,23 @@ interface DataTableProps<T> {
   itemLabel?: string;
   /** Set false for tiny fixed lists that should not page. */
   paginate?: boolean;
+  /** A list that is not paged shows "Showing 1–N of N" under its rows; false hides it (e.g. when the caller pages the list itself). */
+  showCount?: boolean;
+  tableClassName?: string;
 }
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" };
 
+/** The search as the "No rows match" title quotes it: a long one is cut short so the message stays readable (DA-565). */
+const QUOTED_SEARCH_MAX = 40;
+const quotedSearch = (query: string) => {
+  const text = [...query.trim()];
+  return text.length > QUOTED_SEARCH_MAX ? `${text.slice(0, QUOTED_SEARCH_MAX).join("")}…` : text.join("");
+};
+
 // Generic bordered table used by the registry / queue screens. Header + zebra-free rows match FarmersTable.
-export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitle = "Nothing to show", emptyHint, onRetry, onRowClick, minWidth = "900px", selectedKey, searchable, searchPlaceholder: placeholderOverride, title, itemLabel = "records", paginate = true }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitle = "Nothing to show", emptyHint, onRetry, onRowClick, minWidth = "900px", selectedKey, rowClassName, searchable, searchPlaceholder: placeholderOverride, title, itemLabel = "records", paginate = true, showCount = true, tableClassName }: DataTableProps<T>) {
+  const isClassMinWidth = typeof minWidth === "string" && (minWidth.startsWith("min-w") || minWidth.startsWith("w-"));
   const [query, setQuery] = useState("");
   const visibleRows = searchable ? rows.filter((row) => matchesQuery(query, row)) : rows;
   const isFiltered = !!searchable && query.trim() !== "";
@@ -66,18 +79,21 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
       </div>
     )}
     {!searchable && title && <div className="px-4 py-3">{title}</div>}
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left" style={{ minWidth }}>
+    <div className="overflow-x-auto min-w-0 max-w-full">
+      <table
+        className={cn("w-full border-collapse text-left", isClassMinWidth && minWidth, tableClassName)}
+        style={!isClassMinWidth && minWidth ? { minWidth } : undefined}
+      >
         <thead>
-          <tr className="border-y border-line bg-surface text-[14px] font-semibold text-slate-500">
+          <tr className="border-y border-line bg-surface text-[13.5px] sm:text-[14px] font-semibold text-slate-500">
             {columns.map((c) => (
-              <th key={c.key} className={cn("whitespace-nowrap px-4 py-3 font-semibold", ALIGN[c.align ?? "left"], c.className)}>
+              <th key={c.key} className={cn("whitespace-nowrap px-3 sm:px-4 py-3 font-semibold", ALIGN[c.align ?? "left"], c.className)}>
                 {c.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="text-[14px] text-slate-700">
+        <tbody className="text-[13.5px] sm:text-[14px] text-slate-700">
           {state === "loading" &&
             // Fixed placeholder rows that never reorder, so the index is a stable key here.
             [0, 1, 2, 3, 4].map((i) => (
@@ -92,7 +108,7 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
           {state === "error" && (
             <tr>
               <td colSpan={columns.length} className="px-4 py-6">
-                <EmptyState tone="error" title="Couldn't load this list" hint="The service did not respond. Retry, or check the sync queue." actionLabel={onRetry ? "Retry" : undefined} onAction={onRetry} />
+                <EmptyState tone="error" title="Couldn't load this list" hint="The service did not respond. Retry in a moment." actionLabel={onRetry ? "Retry" : undefined} onAction={onRetry} />
               </td>
             </tr>
           )}
@@ -100,14 +116,14 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
             <tr>
               <td colSpan={columns.length} className="px-4 py-6">
                 <EmptyState
-                  title={isFiltered ? `No rows match “${query.trim()}”` : emptyTitle}
+                  title={isFiltered ? `No rows match “${quotedSearch(query)}”` : emptyTitle}
                   hint={isFiltered ? "Try a different word, ID or number." : emptyHint}
                 />
               </td>
             </tr>
           )}
           {state === "ready" &&
-            shownRows.map((row) => {
+            shownRows.map((row, index) => {
               const key = rowKey(row);
               return (
                 <tr
@@ -117,11 +133,12 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
                     "border-b border-line-soft transition-colors last:border-b-0 hover:bg-surface",
                     onRowClick && "cursor-pointer",
                     selectedKey === key && "bg-brand-wash",
+                    rowClassName?.(row),
                   )}
                 >
                   {columns.map((c) => (
-                    <td key={c.key} className={cn("px-4 py-3.5 align-middle", ALIGN[c.align ?? "left"], c.className)}>
-                      {c.cell(row)}
+                    <td key={c.key} className={cn("px-3 sm:px-4 py-3 sm:py-3.5 align-middle", ALIGN[c.align ?? "left"], c.className)}>
+                      {c.cell(row, index)}
                     </td>
                   ))}
                 </tr>
@@ -131,6 +148,11 @@ export function DataTable<T>({ columns, rows, rowKey, state = "ready", emptyTitl
       </table>
     </div>
     {paginate && state === "ready" && visibleRows.length > 0 && <TablePagination {...paginationProps} itemLabel={itemLabel} />}
+    {!paginate && showCount && state === "ready" && visibleRows.length > 0 && (
+      <div className="border-t border-line px-3.5 py-3 text-[12.5px] text-slate-600 sm:px-6 sm:py-3.5 sm:text-[13.5px]">
+        Showing 1–{visibleRows.length.toLocaleString()} of {visibleRows.length.toLocaleString()} {itemLabel}
+      </div>
+    )}
     </>
   );
 }

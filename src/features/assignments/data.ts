@@ -8,6 +8,8 @@ export type AssociationMode = "Automatic" | "Manual";
 export type Geofence = "In-boundary" | "Out-of-bounds" | "Not checked";
 
 export interface AgentAssignment {
+  /** The DA Kebele Assignment (e.g. "DA-KAS-2026-0000001"); one DA can have several (older ones Superseded). */
+  assignmentId?: string;
   daId: string;
   agent: string;
   woreda: string;
@@ -20,6 +22,8 @@ export interface AgentAssignment {
   status: AgentAssignStatus;
   assignmentStatus: AssignmentStatus;
   effectiveDate: string;
+  /** ISO effective date, for sorting and the activity. */
+  effectiveIso?: string | null;
   geofence: Geofence | null;
   geofenceReason?: string;
   mode: AssociationMode | null;

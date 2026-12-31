@@ -1,4 +1,4 @@
-// Backend auth calls that run outside the sign-in form. Paths are relative to this app's /api/v1, which is
+// Backend auth calls that run outside the sign-in form. Paths are relative to this app's /v1, which is
 // expected to proxy to the backend (see next.config).
 import { currentCsrfToken } from "@/lib/api";
 
@@ -8,13 +8,13 @@ const csrfHeader = (): Record<string, string> => {
 };
 
 /**
- * POST /api/v1/auth/logout — revokes the refresh token so it can no longer mint access tokens. The backend
+ * POST /v1/auth/logout — revokes the refresh token so it can no longer mint access tokens. The backend
  * answers 200 even for an already-revoked token. Best effort: the local session is cleared regardless, so
  * a failure here never keeps anyone signed in.
  */
 export async function revokeRefreshToken(refreshToken: string): Promise<void> {
   try {
-    await fetch("/api/v1/auth/logout", {
+    await fetch("/v1/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", ...csrfHeader() },
       body: JSON.stringify({ refresh_token: refreshToken }),

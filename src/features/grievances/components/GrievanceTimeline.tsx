@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Pill, type PillTone } from "@/components/ui/Pill";
-import type { GrievanceStatus, ThreadMessage } from "../types";
+import type { ThreadMessage } from "../types";
 import { GrievanceStatusPill } from "./GrievancePills";
 
-const CLOSED: GrievanceStatus[] = ["Resolved", "Closed"];
+/** The case is complete once its status reads as resolved/closed (the service's own wording varies). */
+const isClosedStatus = (status: string) => /resolv|close|complete|done/i.test(status);
 
 interface Step {
   id: string;
@@ -15,7 +16,8 @@ interface Step {
   remark?: string;
 }
 
-function toStep(m: ThreadMessage): Step {
+/** `submissionExtra` is shown under the description (the voice recordings). */
+function toStep(m: ThreadMessage, submissionExtra?: ReactNode): Step {
   switch (m.kind) {
     case "submission":
       return {
@@ -33,6 +35,7 @@ function toStep(m: ThreadMessage): Step {
                 ))}
               </ul>
             )}
+            {submissionExtra}
           </>
         ),
       };
@@ -78,17 +81,20 @@ function toStep(m: ThreadMessage): Step {
   }
 }
 
-/** Numbered audit trail of a grievance; the last step turns into a green tick once the case is resolved or closed. */
-export function GrievanceTimeline({ messages, status }: { messages: ThreadMessage[]; status: GrievanceStatus }) {
-  const steps = messages.map(toStep);
-  const done = CLOSED.includes(status);
+/**
+ * Numbered audit trail of a grievance, latest first (`messages` come sorted that way). Steps keep their chronological
+ * number, so the top one has the highest; it turns into a green tick once the case is resolved or closed.
+ */
+export function GrievanceTimeline({ messages, status, submissionExtra }: { messages: ThreadMessage[]; status: string; submissionExtra?: ReactNode }) {
+  const steps = messages.map((m) => toStep(m, submissionExtra));
+  const done = isClosedStatus(status);
 
   return (
     <ol className="relative flex flex-col gap-3">
       {/* Spine behind the step circles */}
       <span aria-hidden="true" className="absolute bottom-6 left-[17px] top-6 w-px bg-line" />
       {steps.map((s, i) => {
-        const isFinal = done && i === steps.length - 1;
+        const isFinal = done && i === 0;
         return (
           <li key={s.id} className="relative flex items-start gap-4">
             <span
@@ -100,7 +106,7 @@ export function GrievanceTimeline({ messages, status }: { messages: ThreadMessag
               {isFinal ? (
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>
               ) : (
-                i + 1
+                steps.length - i
               )}
             </span>
             <div className="min-w-0 flex-1 rounded-xl border border-line bg-white px-4 py-3.5 shadow-card">

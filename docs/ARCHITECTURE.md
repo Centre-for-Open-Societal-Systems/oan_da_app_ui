@@ -36,9 +36,20 @@ Pages and layouts are server components. Put `"use client"` only on the componen
 
 Colors come from theme tokens in `src/app/globals.css` (`@theme`): `text-ink`, `text-ink-soft`, `text-muted`, `text-subtle`, `bg-surface`, `border-line`, `border-line-soft`, `text-danger`, `bg-brand-tint`, `bg-brand-green`, … Never write a hex value in a class (`text-[#1a2b3c]`). A new color gets a named token in `@theme` first.
 
+## Languages
+
+The portal is in English or Amharic; the user picks one in the header (`LanguageSelector`). The choice is kept in the `portal_language` cookie, and the `/v1` proxy sends it to the backend as `Accept-Language`, so backend messages come in the same language.
+
+Screen texts are written in English in the code, as before. They are not wrapped in a `t()` call. The app's JSX runtime (`src/lib/i18n`, set by `jsxImportSource` in `tsconfig.json`) looks up the text of every HTML element in `src/lib/i18n/am.json` and shows the Amharic when the row exists. A text with no row stays as it is, so names, ids and other data are never changed.
+
+- `am.json` is generated from the Translation Strings sheet (tab "DA Services"): English source, Amharic. To add or fix a text, change the sheet and regenerate the file. The match is on the exact English text.
+- Only texts that reach an HTML element are translated (its content, `placeholder`, `title`, `aria-label`, `alt`). Props of our own components are left alone, so a component can still compare `status === "Active"`.
+- Put `translate="no"` on an element whose text must not change, such as a language's own name.
+- A sentence built from pieces (`{count} of {total} plots`) is translated piece by piece: each piece needs its own row in the sheet.
+
 ## Personal data in the browser
 
-Form drafts (farmer registration, KPI entry, issues, visit outcomes) go through `src/lib/drafts.ts`. That module uses `sessionStorage` and is wiped on sign-out. Don't write personal data to `localStorage`. The persisted auth store holds only identity and role.
+Form drafts (registry intake forms, KPI entry, issues, visit outcomes) go through `src/lib/drafts.ts`. That module uses `sessionStorage` and is wiped on sign-out. Don't write personal data to `localStorage`. The persisted auth store holds only identity and role.
 
 ## State management: decision pending
 

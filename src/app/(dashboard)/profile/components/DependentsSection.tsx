@@ -1,95 +1,133 @@
 "use client";
 
 import { useState } from "react";
+import { familyAddRequest, familyDeleteRequest, familyUpdateRequest, type FamilyMemberInput, type ProfileFamilyMember, type ProfileListRequest, useEditsNeedApproval } from "@/features/profile";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { DataTable, type Column } from "@/components/ui/DataTable";
-import { Pill, type PillTone } from "@/components/ui/Pill";
+import { MENU_ICONS, RowMenu } from "@/components/ui/RowMenu";
+import { CODE_ATTRIBUTES, useCodeName } from "@/features/codes";
 import { getInitials } from "@/features/farmers";
-import { AddDependentModal, type NewDependent } from "./AddDependentModal";
-
-type DependentStatus = "Verified" | "Pending approval";
-
-interface Dependent {
-  id: string;
-  name: string;
-  relationship: string;
-  dateOfBirth: string; // ISO yyyy-mm-dd
-  status: DependentStatus;
-}
-
-const SAMPLE_DEPENDENTS: Dependent[] = [
-  { id: "1", name: "Meselech Alemu", relationship: "Spouse", dateOfBirth: "1993-09-22", status: "Verified" },
-  { id: "2", name: "Yohannes Alemu", relationship: "Son", dateOfBirth: "2016-01-03", status: "Verified" },
-  { id: "3", name: "Hana Alemu", relationship: "Daughter", dateOfBirth: "2019-11-18", status: "Pending approval" },
-];
-
-const STATUS_TONES: Record<DependentStatus, PillTone> = {
-  Verified: "green",
-  "Pending approval": "amber",
-};
+import { AddDependentModal } from "./AddDependentModal";
+import { ConfirmRequestModal } from "./ConfirmRequestModal";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// "1993-09-22" -> "22 Sep 1993"
-function formatDate(iso: string) {
-  const [year, month, day] = iso.split("-");
-  return `${day} ${MONTHS[Number(month) - 1]} ${year}`;
+// "1993-09-22" -> "22 Sep 1993"; anything else is shown as sent, an empty value as "—".
+function formatDate(iso: string | null | undefined) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  if (!m) return iso || "—";
+  return `${m[3]} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
 }
 
-const COLUMNS: Column<Dependent>[] = [
-  {
-    key: "name",
-    header: "Family Member Name",
-    cell: (dep) => (
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[11px] font-semibold text-indigo-600">
-          {getInitials(dep.name)}
-        </span>
-        <span className="font-medium text-ink">{dep.name}</span>
-      </div>
-    ),
-  },
-  { key: "relationship", header: "Relationship", cell: (dep) => dep.relationship },
-  { key: "dob", header: "Date of birth", cell: (dep) => formatDate(dep.dateOfBirth) },
-  { key: "status", header: "Status", cell: (dep) => <Pill tone={STATUS_TONES[dep.status]}>{dep.status}</Pill> },
-];
+interface Props {
+  /** `profile.family_members` from GET /profile/my_profile; empty when the profile could not be read. */
+  members?: ProfileFamilyMember[];
+  /** Sends a change request for the record shown; left out for a viewer who only reads it. */
+  onRequest?: (request: ProfileListRequest, label: string) => Promise<void>;
+  /** Whose record the texts speak of: "your" on My Profile (the default), "this DA's" on another DA's profile. */
+  whose?: string;
+}
 
-export function DependentsSection() {
-  const [dependents, setDependents] = useState<Dependent[]>(SAMPLE_DEPENDENTS);
-  const [isAdding, setIsAdding] = useState(false);
+// The family members on the registry record. Adding, editing and removing one each send a change request (section
+// "Family members"); the table shows the approved record, and a request still waiting is listed under "My change
+// requests".
+export function DependentsSection({ members = [], onRequest, whose = "your" }: Props) {
+  const needsApproval = useEditsNeedApproval();
+  // The form: closed, open for a new member, or open on the member being edited.
+  const [form, setForm] = useState<{ member: ProfileFamilyMember | null } | null>(null);
+  const [removing, setRemoving] = useState<ProfileFamilyMember | null>(null);
+  // A relationship is held as its DA_RELATIONSHIP code; its name is read from Master Data.
+  const relationshipName = useCodeName(CODE_ATTRIBUTES.relationship);
 
-  // New entries always start as pending — the Woreda officer verifies them
-  const handleAdd = (dep: NewDependent) => {
-    setDependents((prev) => [...prev, { id: `${Date.now()}`, ...dep, status: "Pending approval" }]);
+  const save = async (input: FamilyMemberInput) => {
+    if (!onRequest) return;
+    await onRequest(form?.member ? familyUpdateRequest(form.member, input) : familyAddRequest(input), "family member");
   };
+
+  const columns: Column<ProfileFamilyMember>[] = [
+    {
+      key: "sno",
+      header: "S.No.",
+      className: "w-16 min-w-[64px] text-center",
+      cell: (m) => <span className="text-center font-mono text-[13px] text-muted">{members.indexOf(m) + 1}</span>,
+    },
+    {
+      key: "name",
+      header: "Family Member Name",
+      cell: (m) => (
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[11px] font-semibold text-indigo-600">
+            {getInitials(m.name || "—")}
+          </span>
+          <span className="font-semibold text-ink">{m.name || "—"}</span>
+        </div>
+      ),
+    },
+    { key: "relationship", header: "Relationship", cell: (m) => <span className="text-ink-soft">{relationshipName(m.relationship) || "—"}</span> },
+    { key: "dob", header: "Date of birth", cell: (m) => <span className="text-ink-soft">{formatDate(m.date_of_birth)}</span> },
+    ...(onRequest
+      ? [
+          {
+            key: "actions",
+            header: "Action",
+            align: "center" as const,
+            className: "w-20 text-center",
+            cell: (m: ProfileFamilyMember) => (
+              <div className="flex items-center justify-center">
+                <RowMenu
+                  openOnHover
+                  label={`Actions for ${m.name || "family member"}`}
+                  items={[
+                    { label: "Edit", onSelect: () => setForm({ member: m }) },
+                    { label: "Remove", icon: MENU_ICONS.cancel, tone: "danger", onSelect: () => setRemoving(m) },
+                  ]}
+                />
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Card className="overflow-hidden p-0 shadow-card">
-      <div className="flex flex-col gap-3 border-b border-line px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-line bg-surface/40 px-5 py-3.5 sm:px-6 sm:py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Family members / dependents</h2>
-          <p className="mt-1 text-[12.5px] text-ink-soft">Add or update dependents; new entries need approval</p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-ink">Family members / dependents</h2>
+            <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-soft shadow-2xs">
+              {members.length}
+            </span>
+          </div>
+          <p className="mt-0.5 text-[12.5px] text-ink-soft">{onRequest ? (needsApproval ? "Add, edit or remove a family member; each change needs approval" : "Add, edit or remove a family member") : `The family members on ${whose} registry record`}</p>
         </div>
-        <Button type="button" variant="brandOutline" size="md" onClick={() => setIsAdding(true)} className="w-fit shrink-0">
-          + Add dependent
-        </Button>
+        {onRequest && (
+          <Button type="button" variant="brand" size="md" onClick={() => setForm({ member: null })} className="w-fit shrink-0">
+            + Add family member
+          </Button>
+        )}
       </div>
 
-      <div className="p-5">
-        <div className="overflow-hidden rounded-lg border border-line [&_thead_tr]:border-t-0">
       <DataTable
-        columns={COLUMNS}
-        rows={dependents}
-        rowKey={(dep) => dep.id}
-        minWidth="640px"
-        itemLabel="dependents"
-        emptyTitle="No dependents yet"
-        emptyHint="Add a family member to start their approval."
+        columns={columns}
+        rows={members}
+        rowKey={(m) => m.id}
+        minWidth="680px"
+        paginate={false}
+        itemLabel="family members"
+        emptyTitle="No family members yet"
+        emptyHint={onRequest ? (needsApproval ? "Add a family member to send it for approval." : "Add a family member.") : undefined}
       />
-        </div>
-      </div>
-      <AddDependentModal isOpen={isAdding} onClose={() => setIsAdding(false)} onSubmit={handleAdd} />
+
+      <AddDependentModal isOpen={form !== null} member={form?.member} onClose={() => setForm(null)} onSubmit={save} />
+      <ConfirmRequestModal
+        subject={removing ? { title: "Remove Family Member", message: `Ask to remove ${removing.name || "this family member"} from ${whose} record?` } : null}
+        onClose={() => setRemoving(null)}
+        onConfirm={async () => {
+          if (removing && onRequest) await onRequest(familyDeleteRequest(removing), "family member");
+        }}
+      />
     </Card>
   );
 }

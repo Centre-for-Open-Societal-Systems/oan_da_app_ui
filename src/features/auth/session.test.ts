@@ -40,7 +40,7 @@ describe("refreshSession", () => {
     expect(results).toEqual(["access-1", "access-1", "access-1"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/auth/refresh");
+    expect(url).toBe("/v1/auth/refresh");
     expect(JSON.parse(init!.body as string)).toEqual({ refresh_token: "refresh-0" });
     expect(useAuthStore.getState().tokens?.refreshToken).toBe("refresh-1");
   });

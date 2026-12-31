@@ -8,7 +8,8 @@ import { StatCard } from "@/components/ui/StatCard";
 import { fileDate } from "@/lib/download";
 import { downloadTable, type ExportFormat } from "@/lib/export";
 import { FarmerAvatar } from "@/features/farmers";
-import { fetchActivityReport, formatVisitTime, type ActivityReportData } from "@/features/visits";
+import { useAreaText } from "@/features/geo";
+import { fetchActivityReport, formatVisitTime, visitFarmerLabel, type ActivityReportData } from "@/features/visits";
 
 // One CSV: the week's metrics first, then every submitted outcome row.
 type ReportRow = { section: string; farmer: string; kebele: string; purpose: string; summary: string; date: string; metric: string; value: string };
@@ -57,10 +58,11 @@ export function ActivityReport() {
 
   const value = (n: number | undefined) => (n === undefined ? "—" : String(n));
   const weekLabel = report ? weekLabelOf(report) : "this week";
-  // The API carries the farmer's registry id only; it stands in for the name.
+  // An outcome's Kebele comes as a geo code: it is shown (and exported) by name.
+  const kebeleText = useAreaText((report?.outcomes ?? []).map((o) => o.kebele));
   const outcomes: OutcomeRow[] = (report?.outcomes ?? []).map((o) => ({
-    farmerName: o.farmer_id,
-    kebele: o.kebele ?? "—",
+    farmerName: visitFarmerLabel(o),
+    kebele: kebeleText(o.kebele) || "—",
     purpose: o.purpose,
     summary: o.summary ?? "",
     date: formatVisitTime(o.completed_at),
