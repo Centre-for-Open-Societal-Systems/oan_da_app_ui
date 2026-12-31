@@ -94,15 +94,12 @@ The Super Admin demo accounts in [accounts.ts](src/features/auth/accounts.ts) si
 ### Flow
 
 1. `/login` renders [AutoKeycloakLogin.tsx](src/app/(auth)/login/components/AutoKeycloakLogin.tsx), which calls `beginKeycloakLogin()` ([keycloak.ts](src/features/auth/keycloak.ts)) at once.
-2. The host decides which Keycloak flow runs ([loginProvider.ts](src/lib/loginProvider.ts)):
-   - **Host under IAM's cookie domain** (`NEXT_PUBLIC_IAM_COOKIE_DOMAIN`, default `.development.oanstaging.com`): IAM flow. `POST /v1/auth/iam/login` returns the Keycloak URL, IAM sets its session cookies, and the `/v1` proxy sends them to the backend as Bearer and renews them.
-   - **Any other host** (e.g. `da-registry-development.oanstaging.com`, `localhost`): direct Keycloak, authorization code + PKCE with the public client `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID` (default `da_registry`) ([oidc.ts](src/lib/oidc.ts)). The token pair is stored and renewed at Keycloak.
-3. Keycloak returns the browser to `/auth/callback` ([KeycloakCallback.tsx](src/app/(auth)/auth/callback/KeycloakCallback.tsx)), which reads `/da-services/me` and opens the dashboard.
+2. `POST /v1/auth/iam/login` returns the Keycloak URL, IAM sets its session cookies, and the `/v1` proxy sends them to the backend as Bearer and renews them (`POST /v1/auth/refresh`). Logout calls `POST /v1/auth/logout`.
+3. Keycloak returns the browser to IAM, and IAM to `/auth/callback` ([KeycloakCallback.tsx](src/app/(auth)/auth/callback/KeycloakCallback.tsx)), which reads `/da-services/me` and opens the dashboard.
 
 ### Requirements
 
-- The Keycloak client must list `https://<portal host>/auth/callback` as a Valid Redirect URI and `https://<portal host>` as a Web Origin.
-- Optional settings: `NEXT_PUBLIC_KEYCLOAK_URL` (default `https://keycloak.development.oanstaging.com/realms/staff`), `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID`, `NEXT_PUBLIC_IAM_COOKIE_DOMAIN`.
+- The portal must be served on a host under IAM's cookie domain (`.development.oanstaging.com` on dev), or the browser never sends IAM's cookies and `/auth/callback` answers "IAM's session cookie did not reach this portal". On any other host (e.g. `da-registry-development.oanstaging.com`, `localhost`) use the form login.
 - Host and cookie-domain details for DevOps: [docs/DEVOPS-IAM-LOGIN.md](docs/DEVOPS-IAM-LOGIN.md).
 
 ---
