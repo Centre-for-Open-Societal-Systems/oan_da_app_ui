@@ -25,8 +25,9 @@ import { useAuthStore } from "@/store/useAuthStore";
 import type { Role } from "@/lib/rbac";
 
 /** Roles that may ask for a change to another DA's profile (POST /profile/change-requests with the DA's user_id): the
- * backend takes it only from the Supervisor of the DA's Woreda. */
-const REQUEST_UPDATE_ROLES: readonly Role[] = ["Supervisor"];
+ * backend takes it only from the Supervisor of the DA's Woreda. Empty: "Request update" is hidden for every role for
+ * now; add "Supervisor" back to show it again. */
+const REQUEST_UPDATE_ROLES: readonly Role[] = [];
 
 type Tab = "overview" | "documents";
 
