@@ -36,7 +36,7 @@ describe("validateSection", () => {
     expect(errors["identity.fayda_fan_id"]).toContain("exactly 16 digits");
     expect(errors["identity.crop_year"]).toContain("four-digit year");
     expect(errors["identity.farmer_name"]).toContain("1 to 100 letters");
-    const ok = { ...values, ...v("identity", "farmer_id", "FR-913731039093"), ...v("identity", "fayda_fan_id", "5837 2910 4628 3715"), ...v("identity", "crop_year", "2026"), ...v("identity", "farmer_name", "Lelise Gudeta") };
+    const ok = { ...values, ...v("identity", "farmer_id", "FR-913731039093"), ...v("identity", "fayda_fan_id", "5837 2910 4628 3715"), ...v("identity", "crop_year", String(new Date().getFullYear())), ...v("identity", "farmer_name", "Lelise Gudeta") };
     expect(validateSection(section("identity"), ok)).toEqual({});
   });
 
