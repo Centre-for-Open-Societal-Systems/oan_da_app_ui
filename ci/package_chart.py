@@ -10,7 +10,7 @@ Run by the Jenkins stages "Package chart" and "Publish chart" of every develop a
     package_chart.py release-uat   main only: opens the oan-helm pull request that points UAT at the release candidate
 
 On main every action is the one of oan-helm's scripts/ci/app_chart.py, with RELEASE_CANDIDATE below: the version is
-<version>-rc.<BUILD_NUMBER>, promote takes the staging chart of this source tree, and publish adds it to repository/staging/.
+<version>-rc.<BUILD_NUMBER>, promote takes the staging chart of this source tree, and publish adds it to repository/main/.
 
 The Chart.yaml annotations and the publisher come from scripts/ci of oan-helm, so this chart is listed like the registry
 charts. The version is 0.0.1-develop.N, which publish_chart.py sends to repository/develop/. The chart keeps its ui-service dependency vendored in helm/oan-da-app-ui/charts,
@@ -51,7 +51,7 @@ RELEASE_CANDIDATE = {
 	"promote": {"release_name": RELEASE, "release_namespace": NAMESPACE},
 	"release_candidate": {
 		"values_overlay": "helm/environments/uat/%s.yaml" % CHART,
-		"install": "Then run environments/ati/install/da-app.sh with ONLY=da-app-ui from an up-to-date oan-helm main.",
+		"install": "The same Jenkins build installs it on UAT; merge once that build is green.",
 	},
 }
 
